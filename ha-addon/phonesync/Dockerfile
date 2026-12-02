@@ -5,12 +5,15 @@ FROM ${BUILD_FROM}
 RUN apk add --no-cache nginx libstdc++ libgcc
 
 COPY app /tmp/app
-RUN apk add --no-cache --virtual .build g++ make \
+# Strip Windows CRLF line endings in case the files were copied via Windows.
+RUN find /tmp/app -type f \( -name "*.cpp" -o -name "*.h" -o -name "Makefile" -o -name "*.js" -o -name "*.html" -o -name "*.css" \) -exec sed -i "s/\r$//" {} + \
+ && apk add --no-cache --virtual .build g++ make \
  && make -C /tmp/app/server CXXFLAGS="-std=c++17 -O2" \
  && install -D -m 0755 /tmp/app/server/phonesync-server /usr/local/bin/phonesync-server \
  && mkdir -p /opt/phonesync && cp -r /tmp/app/www /opt/phonesync/www \
  && apk del .build && rm -rf /tmp/app
 
 COPY rootfs /
-RUN chmod +x /run.sh
+RUN find /run.sh /etc -type f \( -name "*.sh" -o -name "run" -o -name "finish" -o -name "*.conf" -o -name "*.template" \) -exec sed -i "s/\r$//" {} + 2>/dev/null; \
+    sed -i "s/\r$//" /run.sh && chmod +x /run.sh
 CMD [ "/run.sh" ]
