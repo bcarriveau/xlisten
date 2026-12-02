@@ -29,7 +29,7 @@ plain FPP MultiSync, but with coarser timing.
 Until it is listed in the Plugin Manager: Content Setup → Plugin Manager → install from the URL of this repo's
 `pluginInfo.json`. Or by hand:
 ```bash
-cd /home/fpp/media/plugins && git clone <repo-url> fpp-phone-sync && cd fpp-phone-sync && scripts/fpp_install.sh
+cd /home/fpp/media/plugins && git clone https://github.com/bcarriveau/xlisten.git && cd xlisten && bash scripts/fpp_install.sh
 ```
 On FPP 9.x, restart fppd afterwards (the plugin ships `callbacks.sh`, which fppd needs in order to `dlopen` the library). Then:
 1. On the **player**, enable *Send MultiSync* (Status/Control → MultiSync), or run the plugin on a **remote**.

@@ -1,8 +1,8 @@
 <?php
 // Settings page (Content Setup -> Phone Sync). Uses FPP's plugin settings
 // helpers (same signatures on FPP 9.5 and 10.x); values land in
-// config/plugin.fpp-phone-sync as  Key = "value".
-$pluginName = "fpp-phone-sync";
+// config/plugin.xlisten as  Key = "value".
+$pluginName = "xlisten";
 ?>
 <div class="settings">
 <h2>Phone Sync settings</h2>

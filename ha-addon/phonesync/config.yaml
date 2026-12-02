@@ -4,7 +4,7 @@ slug: phonesync
 description: >-
   Local PulseMesh-style phone audio for Falcon Player shows. Serves the show
   audio and a browser player to visitors' phones; timing comes from FPP.
-url: https://github.com/REPLACE_ME/fpp-phone-sync
+url: https://github.com/bcarriveau/xlisten
 arch:
   - aarch64
   - amd64

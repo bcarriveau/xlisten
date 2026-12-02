@@ -1,5 +1,5 @@
 <?php
-$pluginName = "fpp-phone-sync";
+$pluginName = "xlisten";
 $cfg = @parse_ini_file($settings['mediaDirectory'] . "/config/plugin." . $pluginName);
 $port = isset($cfg['Port']) && $cfg['Port'] != "" ? intval($cfg['Port']) : 8099;
 $forwardTo = isset($cfg['ForwardTo']) ? $cfg['ForwardTo'] : "";
@@ -67,7 +67,7 @@ if (isset($_GET['json'])) {
   var a = document.getElementById("psLink"); a.href = base; a.textContent = base;
   document.getElementById("psQr").href = base + "qr.html";
   document.getElementById("psStatusPage").href = base + "status.html";
-  var proxy = "plugin.php?plugin=fpp-phone-sync&page=status.php&nopage=1&json=1";
+  var proxy = "plugin.php?plugin=xlisten&page=status.php&nopage=1&json=1";
   var hist = {};
   function cls(v) { var a = Math.abs(v); return a < 30 ? "#0a8a3a" : a < 80 ? "#8a7a0a" : "#b3001b"; }
   function paint(cv, arr) {

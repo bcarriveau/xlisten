@@ -1,5 +1,5 @@
 /*
- * fpp-phone-sync: FPP C++ plugin  (FPP 9.5 .. 10.x / master)
+ * xlisten: FPP C++ plugin  (FPP 9.5 .. 10.x / master)
  *
  * Registers as a MultiSyncPlugin (same pattern as FalconChristmas/fpp-LoRa),
  * turns the callbacks into a timeline anchor (SyncCore) and pushes it to
@@ -56,7 +56,7 @@
 #define PHONESYNC_FPP10_API 0 // FPP 9.x: registerApis(httpserver::webserver*)
 #endif
 
-#define PHONESYNC_PLUGIN_NAME "fpp-phone-sync"
+#define PHONESYNC_PLUGIN_NAME "xlisten"
 #define PHONESYNC_VERSION "0.3.0"
 
 namespace {
@@ -71,7 +71,7 @@ bool fileExists(const std::string& p) {
     return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
 }
 
-// config/plugin.fpp-phone-sync uses FPP's plugin settings format:  Key = "value"
+// config/plugin.xlisten uses FPP's plugin settings format:  Key = "value"
 std::map<std::string, std::string> readPluginSettings(const std::string& path) {
     std::map<std::string, std::string> out;
     std::ifstream f(path);
@@ -153,20 +153,20 @@ public:
 private:
     void startAll() {
         if (m_started || !m_enabled) {
-            if (!m_enabled) LogInfo(VB_PLUGIN, "fpp-phone-sync: disabled in settings\n");
+            if (!m_enabled) LogInfo(VB_PLUGIN, "xlisten: disabled in settings\n");
             return;
         }
         if (!m_forwardTo.empty()) {
             if (m_fwd.open(m_forwardTo))
-                LogInfo(VB_PLUGIN, "fpp-phone-sync: forwarding sync to %s (PSYN/UDP)\n", m_forwardTo.c_str());
+                LogInfo(VB_PLUGIN, "xlisten: forwarding sync to %s (PSYN/UDP)\n", m_forwardTo.c_str());
             else
-                LogWarn(VB_PLUGIN, "fpp-phone-sync: cannot resolve ForwardTo '%s'\n", m_forwardTo.c_str());
+                LogWarn(VB_PLUGIN, "xlisten: cannot resolve ForwardTo '%s'\n", m_forwardTo.c_str());
         }
         if (!m_serveLocally) {
             // Relay-only: phones are served by another box (e.g. the Home Assistant add-on).
             MultiSync::INSTANCE.addMultiSyncPlugin(this);
             m_started = true;
-            LogInfo(VB_PLUGIN, "fpp-phone-sync %s: relay-only (ServeLocally=0)\n", PHONESYNC_VERSION);
+            LogInfo(VB_PLUGIN, "xlisten %s: relay-only (ServeLocally=0)\n", PHONESYNC_VERSION);
             return;
         }
         phonesync::MiniServer::Config cfg;
@@ -210,7 +210,7 @@ private:
         };
         std::string err;
         if (!srv->start(&err)) {
-            LogErr(VB_PLUGIN, "fpp-phone-sync: could not start web server: %s\n", err.c_str());
+            LogErr(VB_PLUGIN, "xlisten: could not start web server: %s\n", err.c_str());
             m_server.reset();
             return;
         }
@@ -219,11 +219,11 @@ private:
         // happen during startup, which it does.)
         MultiSync::INSTANCE.addMultiSyncPlugin(this);
         m_started = true;
-        LogInfo(VB_PLUGIN, "fpp-phone-sync %s: listening on port %d (mode %s, MultiSync send %s), music=%s\n",
+        LogInfo(VB_PLUGIN, "xlisten %s: listening on port %d (mode %s, MultiSync send %s), music=%s\n",
                 PHONESYNC_VERSION, m_port, getFPPmodeStr(getFPPmode()).c_str(),
                 MultiSync::INSTANCE.isMultiSyncEnabled() ? "on" : "off", m_musicDir.c_str());
         if (getFPPmode() == PLAYER_MODE && !MultiSync::INSTANCE.isMultiSyncEnabled())
-            LogWarn(VB_PLUGIN, "fpp-phone-sync: enable 'Send MultiSync' (MultiSyncEnabled) or no sync callbacks arrive\n");
+            LogWarn(VB_PLUGIN, "xlisten: enable 'Send MultiSync' (MultiSyncEnabled) or no sync callbacks arrive\n");
     }
 
     void stopAll() {
