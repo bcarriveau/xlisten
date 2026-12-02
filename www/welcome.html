@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Show Audio - Welcome</title>
+<style>
+ :root{color-scheme:dark} body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#0b1020;color:#eef;padding:24px;max-width:480px;margin:auto;line-height:1.45}
+ h1{font-size:1.5rem;margin:.4em 0} a.btn,button.btn{display:block;text-align:center;padding:16px;border-radius:12px;background:#0a8a3a;color:#fff;text-decoration:none;font-size:1.2rem;font-weight:700;margin:12px 0;border:0;width:100%}
+ .card{background:#151c33;border-radius:12px;padding:12px 16px;margin:12px 0} code{background:#26305a;padding:2px 6px;border-radius:6px;word-break:break-all}
+ .small{opacity:.75;font-size:.9rem}
+</style></head><body>
+<h1>🎄 Hear the show on your phone</h1>
+<p>Listen to the show's music on your own phone, perfectly in step with the lights. Free, no app, no sign-up. Nothing leaves this network.</p>
+<a class="btn" id="open" href="/">Open the player</a>
+<div class="card" id="cnaNote">
+  <b>Tip:</b> If this window says <i>Cancel</i> or <i>Done</i> at the top, it is the Wi-Fi sign-in window, which closes (and stops the sound) when you leave it.
+  For the best result open the player in your normal browser:
+  <ol><li>Tap <b>Done</b> (or <b>Cancel</b>, then <b>Use Without Internet</b> if asked).</li>
+  <li>Open Safari or Chrome and go to<br><code id="url"></code> <button id="copy" class="small">Copy</button></li></ol>
+  <a id="chrome" class="btn" style="display:none;background:#26305a" href="#">Android: open in Chrome</a>
+</div>
+<div class="card small">If your phone says “No Internet Connection”, that's normal for this show Wi-Fi: choose <b>Keep Wi-Fi / Stay connected</b>. Turn your volume up and keep this page open.</div>
+<script>
+(function(){
+  var url = location.protocol + "//" + location.host + "/";
+  document.getElementById("url").textContent = url;
+  document.getElementById("copy").onclick = function(){ try{ navigator.clipboard.writeText(url); this.textContent="Copied"; }catch(e){ this.textContent="Select and copy"; } };
+  if (/Android/i.test(navigator.userAgent)) {
+    var a = document.getElementById("chrome"); a.style.display = "block";
+    a.href = "intent://" + location.host + "/#Intent;scheme=http;package=com.android.chrome;end"; // hands off to real Chrome
+  }
+})();
+</script></body></html>

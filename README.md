@@ -34,11 +34,11 @@ Settings (*Content Setup → Phone Sync*): `Port`, `GlobalOffsetMs`, `Enabled`.
 | `src/FPPPhoneSync.cpp` | plugin glue: FPP 9.5/10+ API guards, MultiSyncPlugin overrides |
 | `src/SyncCore.*` | callbacks → anchor/epoch, JSON protocol, ping/pong (no deps, unit-testable) |
 | `src/MiniServer.*` | dependency-free HTTP/1.1 + WebSocket server (poll thread, Range, keep-alive) |
-| `www/` | `index.html` player, `sync-engine.js` (sync controller), `qr.html` sign, `qrcode.js` (MIT, K. Arase) |
+| `www/` | `index.html` player, `welcome.html` portal landing/hand-off, `sync-engine.js` (sync controller), `qr.html` sign, `qrcode.js` (MIT, K. Arase) |
 | `harness/` | `fpp-sim`: runs the real plugin with simulated or real-UDP MultiSync; shims for FPP 10+ and 9.5 API shapes |
 | `test/` | headless end-to-end sync test, 300-client stress test |
 | `tools/` | fake MultiSync UDP sender, test-audio generator |
-| `docs/` | research, version differences, architecture, testing, network/QR/captive portal, next steps |
+| `docs/` | **`07-unifi-guest-setup.md` (guest Wi-Fi on UniFi)**, research, version differences, architecture, testing, network/QR/captive portal, next steps |
 | `pluginInfo.json`, `Makefile`, `scripts/`, `menu.inc`, `*.php` | standard FPP plugin packaging |
 
 ## Quick test without FPP

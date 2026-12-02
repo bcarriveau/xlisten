@@ -1,3 +1,5 @@
+> **Superseded for Bill's setup by `07-unifi-guest-setup.md`** (UniFi Dream Machine Pro guest network). The notes below are generic.
+
 # 5. Visitor access: QR codes, Wi-Fi, captive portal (notes)
 
 **Baseline (works today).** Visitors join a Wi-Fi network that can reach the FPP and scan the QR code from

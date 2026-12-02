@@ -116,6 +116,8 @@ const char* reason(int s) {
     switch (s) {
     case 101: return "Switching Protocols";
     case 200: return "OK";
+    case 204: return "No Content";
+    case 302: return "Found";
     case 206: return "Partial Content";
     case 301: return "Moved Permanently";
     case 400: return "Bad Request";
@@ -429,6 +431,27 @@ void MiniServer::handleHttp(Conn& c, const HttpRequest& r) {
     if (r.method != "GET" && r.method != "HEAD") {
         respond(405, "text/plain", "GET only\n", { { "Allow", "GET, HEAD" } });
         return;
+    }
+    // --- OS captive-portal probe answers.  On a UniFi guest network the gateway
+    // answers the real probe hosts, so these only matter when a client reaches
+    // *us* with one of these paths (e.g. a "no router" setup that DNS-redirects
+    // everything to the Pi).  "Success" answers make the phone treat the network
+    // as online, so the sheet shows Done and the phone stays connected.
+    {
+        const std::string& p = r.path;
+        if (p == "/hotspot-detect.html" || p == "/library/test/success.html") {
+            respond(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>\n",
+                    { { "Cache-Control", "no-store" } });
+            return;
+        }
+        if (p == "/generate_204" || p == "/gen_204") {
+            respond(204, "", "", { { "Cache-Control", "no-store" } });
+            return;
+        }
+        if (p == "/connecttest.txt") { respond(200, "text/plain", "Microsoft Connect Test", { { "Cache-Control", "no-store" } }); return; }
+        if (p == "/ncsi.txt") { respond(200, "text/plain", "Microsoft NCSI", { { "Cache-Control", "no-store" } }); return; }
+        if (p == "/success.txt") { respond(200, "text/plain", "success\n", { { "Cache-Control", "no-store" } }); return; }
+        if (p == "/welcome") { respond(302, "", "", { { "Location", "/welcome.html" + (r.query.empty() ? "" : "?" + r.query) } }); return; }
     }
     // --- dynamic routes
     if (onHttp) {
