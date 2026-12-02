@@ -1,0 +1,8 @@
+*.o
+*.d
+*.so
+*.dylib
+harness/fpp-sim
+harness/fpp-sim-9
+harness/media/
+node_modules/

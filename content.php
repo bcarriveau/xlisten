@@ -1,0 +1,18 @@
+<?php
+// Settings page (Content Setup -> Phone Sync). Uses FPP's plugin settings
+// helpers (same signatures on FPP 9.5 and 10.x); values land in
+// config/plugin.fpp-phone-sync as  Key = "value".
+$pluginName = "fpp-phone-sync";
+?>
+<div class="settings">
+<h2>Phone Sync settings</h2>
+<p>Changes take effect after fppd restarts.</p>
+<table class="table">
+<tr><td>Enabled</td><td><?php PrintSettingCheckbox("Enabled", "Enabled", 2, 0, "1", "0", $pluginName, "", 1); ?></td></tr>
+<tr><td>Web port for visitors</td><td><?php PrintSettingTextSaved("Port", 2, 0, 5, 6, $pluginName, "8099"); ?></td></tr>
+<tr><td>Show-wide audio offset (ms)</td><td><?php PrintSettingTextSaved("GlobalOffsetMs", 2, 0, 6, 6, $pluginName, "0"); ?>
+  <br><small>Positive = phones play earlier. Use it if every phone is late/early compared to your speakers or FM.</small></td></tr>
+</table>
+<p>FPP must be sending MultiSync (Status/Control &rarr; MultiSync &rarr; "Send MultiSync") when this FPP is the player.
+On a remote, it follows the player's MultiSync packets.</p>
+</div>

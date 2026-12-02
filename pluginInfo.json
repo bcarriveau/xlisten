@@ -1,0 +1,38 @@
+{
+	"documentation": "https://github.com/FalconChristmas/fpp-plugin-Template/blob/master/PLUGININFO_FORMAT.md",
+	"repoName": "fpp-phone-sync",
+	"name": "Phone Sync - show audio on visitors' phones (local, no cloud)",
+	"author": "Bill (TODO: name/handle)",
+	"description": "Plays your show's audio on visitors' phones in sync with the lights, over your own Wi-Fi. A MultiSync plugin follows the media FPP is playing (as player or remote) and serves a small web player plus your existing music files from this FPP; phones lock to the show with clock-offset estimation and gentle playback-rate correction. No cloud, no app, no audio upload.",
+	"homeURL": "https://github.com/TODO/fpp-phone-sync",
+	"srcURL": "https://github.com/TODO/fpp-phone-sync.git",
+	"bugURL": "https://github.com/TODO/fpp-phone-sync/issues",
+	"iconURL": "https://raw.githubusercontent.com/TODO/fpp-phone-sync/master/icon.png",
+	"allowUpdates": 1,
+	"releaseNotesStyle": "gitHistory",
+	"privacy": {
+		"summary": "Runs on this device only. Serves the show's music files and the name/position of the playing song to anyone who can reach this FPP on the plugin's port (default 8099) on your local network.",
+		"sends": [],
+		"collects": [],
+		"sensors": [],
+		"remoteAccess": "none",
+		"systemChanges": [],
+		"closedCode": false,
+		"other": "Opens TCP port 8099 (configurable) on all interfaces, without a login, so visitors' phones can load the player and music. Put visitors on a network that can reach only this port if you do not want them near the FPP UI."
+	},
+	"versions": [
+		{
+			"minFPPVersion": "9.5",
+			"maxFPPVersion": "9.99",
+			"branch": "master",
+			"sha": ""
+		},
+		{
+			"minFPPVersion": "10.0",
+			"maxFPPVersion": "0",
+			"branch": "master",
+			"sha": ""
+		}
+	],
+	"dependencies": {}
+}

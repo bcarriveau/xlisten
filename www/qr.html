@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Show Audio - QR sign</title>
+<style>
+ body { font-family: system-ui, sans-serif; text-align:center; margin:24px; }
+ .qr svg { width: 320px; height: 320px; } .row { display:flex; gap:48px; justify-content:center; flex-wrap:wrap; }
+ .no-print { margin: 16px auto; max-width: 640px; background:#eef; padding:12px; border-radius:8px; text-align:left; }
+ @media print { .no-print { display:none; } }
+ h1 { font-size: 2.4rem; margin: 8px; } p.big { font-size:1.3rem; }
+</style></head>
+<body>
+<div class="no-print">
+  <b>Make your sign.</b> Optional step 1 QR joins visitors to your show Wi-Fi.<br>
+  Wi-Fi name (SSID): <input id="ssid" placeholder="e.g. SHOW_AUDIO"> Password (blank = open): <input id="pw">
+  <br>Player link: <input id="url" size="40"> <button onclick="render()">Update</button> <button onclick="print()">Print</button>
+</div>
+<h1>🎄 Hear the show on your phone</h1>
+<div class="row">
+  <div id="wifiBox"><p class="big">1. Join Wi-Fi <b id="ssidLabel"></b></p><div class="qr" id="qrWifi"></div></div>
+  <div><p class="big"><span id="step2">2.</span> Open the player</p><div class="qr" id="qrUrl"></div><p id="urlLabel"></p></div>
+</div>
+<p class="big">Tap “Tap to listen”. Turn your volume up. Please keep your headlights off 🙂</p>
+<script src="qrcode.js"></script>
+<script>
+function qr(el, text) { const q = qrcode(0, "M"); q.addData(text); q.make(); el.innerHTML = q.createSvgTag({ scalable: true, margin: 2 }); }
+function esc(s) { return s.replace(/([\\;,:"])/g, "\\$1"); }
+document.getElementById("url").value = location.origin + "/";
+function render() {
+  const ssid = document.getElementById("ssid").value.trim(), pw = document.getElementById("pw").value;
+  const url = document.getElementById("url").value.trim();
+  qr(document.getElementById("qrUrl"), url); document.getElementById("urlLabel").textContent = url;
+  const box = document.getElementById("wifiBox");
+  if (ssid) {
+    box.style.display = ""; document.getElementById("step2").textContent = "2.";
+    document.getElementById("ssidLabel").textContent = ssid;
+    qr(document.getElementById("qrWifi"), pw ? `WIFI:T:WPA;S:${esc(ssid)};P:${esc(pw)};;` : `WIFI:T:nopass;S:${esc(ssid)};;`);
+  } else { box.style.display = "none"; document.getElementById("step2").textContent = ""; }
+}
+render();
+</script>
+</body></html>

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Show Audio</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0b1020; color:#eef; 
+         display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:24px; box-sizing:border-box; }
+  h1 { font-size:1.4rem; margin:8px 0 4px; }
+  #track { opacity:.85; min-height:1.4em; text-align:center; }
+  #go { margin:28px 0; width:220px; height:220px; border-radius:50%; border:0; font-size:1.5rem; font-weight:700;
+        background:radial-gradient(circle at 30% 30%, #ff5a5a, #b3001b); color:white; box-shadow:0 0 40px #b3001b88; }
+  #go.on { background:radial-gradient(circle at 30% 30%, #47e07a, #0a8a3a); box-shadow:0 0 40px #0a8a3a88; }
+  .card { width:100%; max-width:420px; background:#151c33; border-radius:14px; padding:14px 16px; margin:8px 0; box-sizing:border-box; }
+  label { display:block; font-size:.9rem; opacity:.85; margin-bottom:6px; }
+  input[type=range] { width:100%; }
+  .row { display:flex; gap:8px; justify-content:space-between; align-items:center; }
+  .row button { flex:1; padding:10px; border-radius:10px; border:0; background:#26305a; color:#eef; font-size:1rem; }
+  #stat { font: 12px ui-monospace, monospace; opacity:.7; white-space:pre-wrap; }
+  .hint { font-size:.85rem; opacity:.7; text-align:center; max-width:420px; }
+</style>
+</head>
+<body>
+  <h1>🎄 Show Audio</h1>
+  <div id="track">Not connected</div>
+  <button id="go">Tap to<br>listen</button>
+
+  <div class="card">
+    <label for="off">Audio delay fix: <b id="offv">0</b> ms
+      <span style="opacity:.6">(Bluetooth / car: slide right if sound is late)</span></label>
+    <input id="off" type="range" min="-300" max="1000" step="5" value="0">
+    <div class="row" style="margin-top:8px">
+      <button data-d="-20">−20</button><button data-d="-5">−5</button>
+      <button data-d="5">+5</button><button data-d="20">+20</button>
+    </div>
+  </div>
+  <p class="hint">Keep this page open. Locking the screen is OK on most phones, but if the sound drifts, open this page again and it will snap back in sync.</p>
+  <div class="card"><div id="stat">–</div></div>
+
+<script src="sync-engine.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const audio = new Audio();
+  audio.preload = "auto";
+  audio.preservesPitch = true; audio.webkitPreservesPitch = true; audio.mozPreservesPitch = true;
+  audio.setAttribute("playsinline", "");
+
+  // Served by the plugin's own server (default port 8099): ws and audio are on the same origin.
+  const wsUrl = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
+  const base = "/";
+
+  const saved = parseInt(localStorage.getItem("phonesync.offsetMs") || "0", 10) || 0;
+  $("off").value = saved; $("offv").textContent = saved;
+
+  let lastFile = null;
+  const client = new PhoneSync.PhoneSyncClient({
+    wsUrl, audio, audioBase: base + "audio/", userOffsetMs: saved,
+    tuning: { forceAudioBase: true },
+    onStatus: (s) => {
+      $("track").textContent = !s.connected ? "Reconnecting…" :
+        s.mode === "idle" ? "Waiting for the show…" :
+        s.mode === "blocked" ? "Tap the button to allow audio" :
+        (s.file || "").replace(/\.[^.]+$/, "");
+      if (s.file && s.file !== lastFile && "mediaSession" in navigator) {
+        lastFile = s.file;
+        try { navigator.mediaSession.metadata = new MediaMetadata({ title: s.file.replace(/\.[^.]+$/, ""), artist: "Light show" }); } catch (e) {}
+      }
+      $("stat").textContent =
+        `mode ${s.mode}  err ${s.err == null ? "–" : (s.err * 1000).toFixed(0) + " ms"}  rate ${s.rate.toFixed(3)}\n` +
+        `clock offset ${s.offsetMs == null ? "–" : s.offsetMs.toFixed(1)} ms  rtt ${s.rttMs == null ? "–" : s.rttMs.toFixed(1)} ms\n` +
+        `seeks ${s.seeks}  seek lead ${s.seekLeadMs.toFixed(0)} ms  reconnects ${s.reconnects}`;
+    },
+  });
+
+  // A 0.1 s silent WAV, played inside the tap, unlocks this <audio> element on
+  // iOS/Android so later src changes and play() calls are allowed.
+  function silentWavUrl() {
+    const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+    const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 44100, true); v.setUint32(28, 88200, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+  }
+
+  let wakeLock = null;
+  async function keepAwake() {
+    // Only in a secure context (HTTPS/localhost); plain-HTTP LAN pages can't.
+    try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+  }
+
+  let on = false;
+  $("go").addEventListener("click", async () => {
+    if (!on) {
+      on = true; $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
+      audio.src = silentWavUrl();
+      try { await audio.play(); } catch (e) {}
+      client.loadedFile = null; // force the real file to load next tick
+      client.start(); client.kick(); keepAwake();
+    } else {
+      on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
+      client.stop(); if (wakeLock) wakeLock.release().catch(() => {});
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && on) { client.kick(); keepAwake(); }
+  });
+  function setOff(v) {
+    v = Math.max(-300, Math.min(1000, v)); $("off").value = v; $("offv").textContent = v;
+    localStorage.setItem("phonesync.offsetMs", v); client.setUserOffsetMs(v);
+  }
+  $("off").addEventListener("input", (e) => setOff(parseInt(e.target.value, 10)));
+  document.querySelectorAll("[data-d]").forEach((b) =>
+    b.addEventListener("click", () => setOff(parseInt($("off").value, 10) + parseInt(b.dataset.d, 10))));
+})();
+</script>
+</body>
+</html>
