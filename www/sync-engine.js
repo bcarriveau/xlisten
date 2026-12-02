@@ -19,7 +19,7 @@
 
   const DEFAULTS = {
     tickMs: 200,
-    hardSeekSec: 0.25,       // above this, seek instead of rate-nudging
+    hardSeekSec: 0.12,       // above this, seek instead of rate-nudging
     seekCooldownMs: 1500,
     rateEnterSec: 0.008,     // start nudging above 8 ms
     rateExitSec: 0.003,      // stop nudging below 3 ms (hysteresis)
@@ -27,6 +27,7 @@
     maxRateDelta: 0.02,      // small errors: playbackRate within 0.98..1.02 (inaudible with preservesPitch)
     maxRateDeltaBig: 0.05,   // errors > bigErrSec (typically right after a seek): up to 5 %
     bigErrSec: 0.04,
+    maxDriftComp: 0.01,      // learned clock-drift compensation limit (+-1 %). Real audio clocks differ by <0.05 %, but a software-paced master can be off by 0.5 %.
     staleMs: 1200,           // connected but no MultiSync callback for this long -> show paused/stopped
     disconnectGraceMs: 15000,// disconnected: keep free-running on the last anchor this long
     pingFastMs: 250,         // first pings, to converge quickly
@@ -87,7 +88,9 @@
       this.errs = [];
       this.nudging = false;
       this.lastSeekAt = -1e9;
-      this.seekLeadSec = 0.05;  // learned: how far ahead to aim a seek
+      this.seekLeadSec = 0.08;  // learned: how far ahead to aim a seek while playing (pipeline already running)
+      this.startLeadSec = 0.12; // learned: same, for a start from paused (decoder/pipeline spin-up is much slower)
+      this.seekKind = "seek";
       this.driftComp = 0;       // learned: playbackRate offset that cancels clock drift
       this.pendingSeekCheck = null;
       this.pingId = 0;
@@ -98,6 +101,7 @@
       this.running = false;
       this.lastErr = null;
       this.stats = { seeks: 0, reconnects: 0, rate: 1 };
+      this.seekLog = [];        // [now, target, reason, median err before] (debug/measurement)
     }
 
     start() {
@@ -172,10 +176,24 @@
       } else if (m.t === "state") {
         if (this.state && m.epoch !== this.state.epoch) this.errs = [];
         this.state = m;
+      } else if (m.t === "prepare" && m.file) {
+        this._prefetch(m.file);
       } else if (m.t === "hello") {
         if (m.audioBase && !this.o.forceAudioBase) this.audioBase = m.audioBase;
         this.globalOffsetSec = (m.globalOffsetMs || 0) / 1000;
       }
+    }
+
+    // fppd announced the next file (MultiSync "open"): pull it into the HTTP cache now so the
+    // <audio> element can start it from cache at the track change instead of after a download.
+    _prefetch(file) {
+      if (this.prefetched && this.prefetched.has(file)) return;
+      (this.prefetched = this.prefetched || new Set()).add(file);
+      this.stats.prefetches = (this.stats.prefetches || 0) + 1;
+      try {
+        const f = root.fetch;
+        if (f) f(this.audioBase + encodePath(file), { cache: "force-cache" }).then((r) => r.arrayBuffer()).catch(() => this.prefetched.delete(file));
+      } catch (e) {}
     }
 
     // ---- control loop -----------------------------------------------------
@@ -199,8 +217,11 @@
       }
     }
 
-    _seek(target, now) {
-      this.audio.currentTime = Math.max(0, target + this.seekLeadSec);
+    _seek(target, now, reason, errBefore) {
+      this.seekLog.push([now, target, reason || "?", errBefore == null ? null : errBefore]);
+      if (this.seekLog.length > 200) this.seekLog.shift();
+      this.seekKind = reason === "start" ? "start" : "seek";
+      this.audio.currentTime = Math.max(0, target + (this.seekKind === "start" ? this.startLeadSec : this.seekLeadSec));
       this.lastSeekAt = now;
       this.errs = [];
       this.nudging = false;
@@ -218,11 +239,13 @@
 
       if (pos === null) {
         if (!a.paused) a.pause();
+        this.prebuffered = false;
         this._status("idle", null);
         return;
       }
       if (st.file !== this.loadedFile) {
         this.loadedFile = st.file;
+        this.prebuffered = false;
         a.src = this.audioBase + encodePath(st.file);
         try { a.load && a.load(); } catch (e) {}
         this.errs = [];
@@ -238,7 +261,7 @@
         return;
       }
       if (a.paused) {
-        this._seek(target, now);
+        this._seek(target, now, "start");
         const p = a.play();
         if (p && p.catch) p.catch((e) => this._status("blocked", null, String(e)));
         return;
@@ -255,13 +278,17 @@
         this.seekResiduals.push(err);
         if (this.seekResiduals.length >= 3) {
           // residual < 0 => we landed behind => aim further ahead next time
-          this.seekLeadSec = Math.min(1.0, Math.max(0, this.seekLeadSec - 0.7 * median(this.seekResiduals)));
+          // Gain 0.5, step limited to +-150 ms: the first seek after a cold load is an outlier
+          // (decoder spin-up) and used to over-correct the next one by +230 ms.
+          const step = Math.max(-0.15, Math.min(0.15, 0.5 * median(this.seekResiduals)));
+          if (this.seekKind === "start") this.startLeadSec = Math.min(1.0, Math.max(0, this.startLeadSec - step));
+          else this.seekLeadSec = Math.min(1.0, Math.max(0, this.seekLeadSec - step));
           this.pendingSeekCheck = null;
         }
       }
 
       if (Math.abs(e) > this.o.hardSeekSec && this.errs.length >= 3) {
-        if (now - this.lastSeekAt > this.o.seekCooldownMs) this._seek(target, now);
+        if (now - this.lastSeekAt > this.o.seekCooldownMs) this._seek(target, now, "err", e);
       } else if (this.errs.length >= this.o.errWindow) {
         // Decide only on a full window of samples taken at the current rate,
         // then start a fresh window: deciding on samples from before the last
@@ -275,7 +302,7 @@
           // slow integrator: learns this device's clock drift vs the show.
           // Only from small errors -- seek residuals would wind it up.
           if (Math.abs(e) < this.o.bigErrSec)
-            this.driftComp = Math.max(-0.001, Math.min(0.001, this.driftComp + 0.05 * d));
+            this.driftComp = Math.max(this.o.maxDriftComp * -1, Math.min(this.o.maxDriftComp, this.driftComp + 0.05 * d));
         } else {
           this.nudging = false;
         }
@@ -290,7 +317,7 @@
         mode, err, detail,
         file: this.state && this.state.file,
         offsetMs: this.clock.offset, rttMs: this.clock.rtt,
-        rate: this.audio.playbackRate, seekLeadMs: this.seekLeadSec * 1000, driftPpm: this.driftComp * 1e6,
+        rate: this.audio.playbackRate, seekLeadMs: this.seekLeadSec * 1000, startLeadMs: this.startLeadSec * 1000, driftPpm: this.driftComp * 1e6,
         seeks: this.stats.seeks, reconnects: this.stats.reconnects,
         connected: !!(this.ws && this.ws.readyState === 1),
       });

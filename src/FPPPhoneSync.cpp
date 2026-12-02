@@ -22,6 +22,7 @@
  *   FPP 10+ : registerApis() without arguments, virtual shutdown(),
  *             FPP_PLUGIN_API_VERSION (6 on master), optional unload support.
  */
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <string>
@@ -166,12 +167,22 @@ private:
             if (!reply.empty()) srv->sendWs(id, reply);
         };
         srv->onHttp = [this, srv](const phonesync::HttpRequest& r, phonesync::HttpReply& rep) {
+            if (r.path == "/debug/callbacks.json") {
+                rep.contentType = "application/json";
+                rep.extraHeaders.push_back({ "Cache-Control", "no-store" });
+                size_t n = 400;
+                size_t qp = r.query.find("n=");
+                if (qp != std::string::npos) n = (size_t)std::max(1, std::min(6000, atoi(r.query.c_str() + qp + 2)));
+                rep.body = m_core.recentCallbacksJson(n);
+                return true;
+            }
             if (r.path != "/status.json") return false;
             rep.contentType = "application/json";
             rep.extraHeaders.push_back({ "Cache-Control", "no-store" });
             rep.extraHeaders.push_back({ "Access-Control-Allow-Origin", "*" }); // FPP status page is on port 80
             rep.body = "{\"version\":\"" PHONESYNC_VERSION "\",\"clients\":" + std::to_string(srv->clientCount()) +
                        ",\"callbacks\":" + std::to_string(m_core.callbackCount()) +
+                       ",\"cbStats\":" + m_core.cbStatsJson() +
                        ",\"multiSyncSending\":" + (MultiSync::INSTANCE.isMultiSyncEnabled() ? "true" : "false") +
                        ",\"state\":" + m_core.snapshotJson() + "}";
             return true;

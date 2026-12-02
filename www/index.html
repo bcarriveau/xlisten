@@ -76,6 +76,8 @@
     },
   });
 
+  window.phonesync = { client, audio };   // debug/measurement hook (used by demo/measure.js)
+
   // A 0.1 s silent WAV, played inside the tap, unlocks this <audio> element on
   // iOS/Android so later src changes and play() calls are allowed.
   function silentWavUrl() {

@@ -20,6 +20,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace phonesync {
 
@@ -70,8 +71,16 @@ public:
 
     // Stats for a status page / logs.
     uint64_t callbackCount() const { return m_callbacks; }
+    // Callback arrival statistics per source ("media"/"seq"): count, mean/min/max gap (ms).
+    std::string cbStatsJson();
+    // Last N raw sync callbacks (src, arrival ms, reported seconds) for debugging; JSON array.
+    std::string recentCallbacksJson(size_t n = 400);
 
 private:
+    struct CbStat { uint64_t n = 0; double firstAt = 0, lastAt = 0, sumGap = 0, minGap = 1e18, maxGap = 0; uint64_t gapsOver100ms = 0; };
+    struct CbRec { char src; double at; double seconds; };
+    CbStat m_cbMedia, m_cbSeq;
+    std::vector<CbRec> m_recent; size_t m_recentHead = 0;
     void syncLocked(const std::string& audioFile, double seconds, const char* src, bool& emit);
     void stopLocked(bool& emit);
     std::string stateJsonLocked(double now);

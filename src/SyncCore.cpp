@@ -83,6 +83,18 @@ std::string SyncCore::helloJson(const std::string& audioBase, const std::string&
 void SyncCore::syncLocked(const std::string& audioFile, double seconds, const char* src, bool& emitNow) {
     double now = m_clock();
     m_callbacks++;
+    {
+        CbStat& c = (src[0] == 'm') ? m_cbMedia : m_cbSeq;
+        if (c.n == 0) c.firstAt = now;
+        else {
+            double gap = now - c.lastAt;
+            c.sumGap += gap; if (gap < c.minGap) c.minGap = gap; if (gap > c.maxGap) c.maxGap = gap;
+            if (gap > 100) c.gapsOver100ms++;
+        }
+        c.n++; c.lastAt = now;
+        CbRec r{ src[0], now, seconds };
+        if (m_recent.size() < 6000) m_recent.push_back(r); else { m_recent[m_recentHead] = r; m_recentHead = (m_recentHead + 1) % 6000; }
+    }
     if (!std::isfinite(seconds) || seconds < 0)
         seconds = 0;
     bool hard = false;
@@ -110,6 +122,35 @@ void SyncCore::syncLocked(const std::string& audioFile, double seconds, const ch
     m_lastCb = now;
     if (now - m_lastSent >= m_cfg.heartbeatMs)
         emitNow = true;
+}
+
+static std::string cbStatJson(const char* name, double n, double firstAt, double lastAt, double sumGap, double minGap, double maxGap, uint64_t over) {
+    char b[320];
+    double mean = n > 1 ? sumGap / (n - 1) : 0;
+    snprintf(b, sizeof(b), "\"%s\":{\"count\":%.0f,\"meanGapMs\":%.2f,\"minGapMs\":%.2f,\"maxGapMs\":%.2f,\"gapsOver100ms\":%llu,\"spanS\":%.2f}",
+             name, n, mean, n > 1 ? minGap : 0, maxGap, (unsigned long long)over, (lastAt - firstAt) / 1000.0);
+    return b;
+}
+
+std::string SyncCore::cbStatsJson() {
+    std::lock_guard<std::mutex> l(m_lock);
+    return "{" + cbStatJson("media", (double)m_cbMedia.n, m_cbMedia.firstAt, m_cbMedia.lastAt, m_cbMedia.sumGap, m_cbMedia.minGap, m_cbMedia.maxGap, m_cbMedia.gapsOver100ms) + "," +
+           cbStatJson("seq", (double)m_cbSeq.n, m_cbSeq.firstAt, m_cbSeq.lastAt, m_cbSeq.sumGap, m_cbSeq.minGap, m_cbSeq.maxGap, m_cbSeq.gapsOver100ms) + "}";
+}
+
+std::string SyncCore::recentCallbacksJson(size_t n) {
+    std::lock_guard<std::mutex> l(m_lock);
+    std::string j = "[";
+    size_t sz = m_recent.size();
+    if (n > sz) n = sz;
+    for (size_t i = 0; i < n; i++) {
+        size_t idx = (sz < 6000) ? (sz - n + i) : ((m_recentHead + sz - n + i) % sz);
+        const CbRec& r = m_recent[idx];
+        char b[96];
+        snprintf(b, sizeof(b), "%s[\"%c\",%.3f,%.4f]", i ? "," : "", r.src, r.at, r.seconds);
+        j += b;
+    }
+    return j + "]";
 }
 
 void SyncCore::stopLocked(bool& emitNow) {

@@ -6,3 +6,5 @@ harness/fpp-sim
 harness/fpp-sim-9
 harness/media/
 node_modules/
+demo/node_modules/
+demo/.fpp-9.5.3/
