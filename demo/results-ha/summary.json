@@ -1,0 +1,497 @@
+{
+ "fpp": "0.2.0",
+ "perPhone": {
+  "phone1": {
+   "samples": 2334,
+   "steadySamples": 711,
+   "steadyMedianAbsMs": 4.1,
+   "steadyP95AbsMs": 11.4,
+   "steadyP99AbsMs": 13.8,
+   "steadyMeanSignedMs": -0.7,
+   "engineMedianAbsMs": 2.4,
+   "engineMeanSignedMs": -2.4,
+   "maxAbsMs": 15.8,
+   "hardSeeks": 8,
+   "reconnects": 0
+  },
+  "phone2": {
+   "samples": 2271,
+   "steadySamples": 710,
+   "steadyMedianAbsMs": 6.5,
+   "steadyP95AbsMs": 16,
+   "steadyP99AbsMs": 19.1,
+   "steadyMeanSignedMs": -6.6,
+   "engineMedianAbsMs": 2.5,
+   "engineMeanSignedMs": -2.4,
+   "maxAbsMs": 22.6,
+   "hardSeeks": 7,
+   "reconnects": 0
+  },
+  "phone3": {
+   "samples": 1963,
+   "steadySamples": 708,
+   "steadyMedianAbsMs": 4.5,
+   "steadyP95AbsMs": 12.2,
+   "steadyP99AbsMs": 15.6,
+   "steadyMeanSignedMs": -4.6,
+   "engineMedianAbsMs": 2.3,
+   "engineMeanSignedMs": -2.3,
+   "maxAbsMs": 17.6,
+   "hardSeeks": 5,
+   "reconnects": 0
+  },
+  "phone4": {
+   "samples": 1799,
+   "steadySamples": 708,
+   "steadyMedianAbsMs": 4.1,
+   "steadyP95AbsMs": 13.7,
+   "steadyP99AbsMs": 25,
+   "steadyMeanSignedMs": -3,
+   "engineMedianAbsMs": 2.5,
+   "engineMeanSignedMs": -2.4,
+   "maxAbsMs": 29.1,
+   "hardSeeks": 5,
+   "reconnects": 0
+  }
+ },
+ "convergence": [
+  {
+   "phone": "phone1",
+   "event": "phone1 joined (page opened, tapped Listen)",
+   "atS": 3.3,
+   "within50msS": 2.1142080078125,
+   "within20msS": 2.1142080078125
+  },
+  {
+   "phone": "phone1",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 15.8,
+   "within50msS": 1.937164794921875,
+   "within20msS": 3.93706494140625
+  },
+  {
+   "phone": "phone1",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 43.8,
+   "within50msS": 2.0939228515625,
+   "within20msS": 4.99402294921875
+  },
+  {
+   "phone": "phone1",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 55.8,
+   "within50msS": 0.408642822265625,
+   "within20msS": 1.958642822265625
+  },
+  {
+   "phone": "phone1",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 84.1,
+   "within50msS": 1.61277587890625,
+   "within20msS": 4.2628759765625
+  },
+  {
+   "phone": "phone1",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 124,
+   "within50msS": 0.42177587890625,
+   "within20msS": 2.121676025390625
+  },
+  {
+   "phone": "phone2",
+   "event": "phone2 joined (page opened, tapped Listen)",
+   "atS": 3.4,
+   "within50msS": 3.020853271484375,
+   "within20msS": 3.970953125
+  },
+  {
+   "phone": "phone2",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 15.8,
+   "within50msS": 1.50756494140625,
+   "within20msS": 4.707364990234375
+  },
+  {
+   "phone": "phone2",
+   "event": "phone2 back online",
+   "atS": 40.4,
+   "within50msS": 0.19094091796875,
+   "within20msS": 0.240841064453125
+  },
+  {
+   "phone": "phone2",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 43.8,
+   "within50msS": 0.364222900390625,
+   "within20msS": 5.214123046875
+  },
+  {
+   "phone": "phone2",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 55.8,
+   "within50msS": 0.529042724609375,
+   "within20msS": 5.079042724609375
+  },
+  {
+   "phone": "phone2",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 84.1,
+   "within50msS": 0.43327587890625,
+   "within20msS": 1.2333759765625
+  },
+  {
+   "phone": "phone2",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 124,
+   "within50msS": 0.342075927734375,
+   "within20msS": 0.39197607421875
+  },
+  {
+   "phone": "phone3",
+   "event": "phone3 joined (page opened, tapped Listen)",
+   "atS": 22.3,
+   "within50msS": 1.51859521484375,
+   "within20msS": 5.36859521484375
+  },
+  {
+   "phone": "phone3",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 43.8,
+   "within50msS": 0.40582275390625,
+   "within20msS": 0.45582275390625
+  },
+  {
+   "phone": "phone3",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 55.8,
+   "within50msS": 0.370642578125,
+   "within20msS": 1.62074267578125
+  },
+  {
+   "phone": "phone3",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 84.1,
+   "within50msS": 0.37477587890625,
+   "within20msS": 0.37477587890625
+  },
+  {
+   "phone": "phone3",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 124,
+   "within50msS": 0.43377587890625,
+   "within20msS": 1.233575927734375
+  },
+  {
+   "phone": "phone4",
+   "event": "phone4 joined (page opened, tapped Listen)",
+   "atS": 30.4,
+   "within50msS": 1.483028564453125,
+   "within20msS": 5.132928466796875
+  },
+  {
+   "phone": "phone4",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 43.8,
+   "within50msS": 0.4869228515625,
+   "within20msS": 1.836822998046875
+  },
+  {
+   "phone": "phone4",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 55.8,
+   "within50msS": 0.45174267578125,
+   "within20msS": 1.10174267578125
+  },
+  {
+   "phone": "phone4",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 84.1,
+   "within50msS": 0.406176025390625,
+   "within20msS": 0.4558759765625
+  },
+  {
+   "phone": "phone4",
+   "event": "fppd segment start at 0.0 s (track change / jump / (re)start)",
+   "atS": 124,
+   "within50msS": 0.31477587890625,
+   "within20msS": 0.31477587890625
+  }
+ ],
+ "callbackRates": {
+  "media": {
+   "count": 29980,
+   "meanGapMs": 10.7,
+   "minGapMs": 10.03,
+   "maxGapMs": 8153.24,
+   "gapsOver100ms": 11,
+   "spanS": 320.83
+  },
+  "seq": {
+   "count": 0,
+   "meanGapMs": 0,
+   "minGapMs": 0,
+   "maxGapMs": 0,
+   "gapsOver100ms": 0,
+   "spanS": 0
+  }
+ },
+ "fppdHttpStatusVsCallbackTruthMs": {
+  "n": 484,
+  "medianMs": -8.2,
+  "p5": -30.4,
+  "p95": 14.9
+ },
+ "seeks": {
+  "phone1": [
+   {
+    "atS": 3.7,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 5.3,
+    "reason": "err",
+    "medianErrMsBefore": -306
+   },
+   {
+    "atS": 16.1,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 17.7,
+    "reason": "err",
+    "medianErrMsBefore": 169
+   },
+   {
+    "atS": 44.1,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 56.1,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 84.3,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 124.3,
+    "reason": "start",
+    "medianErrMsBefore": null
+   }
+  ],
+  "phone2": [
+   {
+    "atS": 3.83,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 16.23,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 40.43,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 44.03,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 56.23,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 84.43,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 124.23,
+    "reason": "start",
+    "medianErrMsBefore": null
+   }
+  ],
+  "phone3": [
+   {
+    "atS": 22.73,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 44.13,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 56.13,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 84.33,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 124.33,
+    "reason": "start",
+    "medianErrMsBefore": null
+   }
+  ],
+  "phone4": [
+   {
+    "atS": 30.79,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 44.19,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 56.19,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 84.39,
+    "reason": "start",
+    "medianErrMsBefore": null
+   },
+   {
+    "atS": 124.19,
+    "reason": "start",
+    "medianErrMsBefore": null
+   }
+  ]
+ },
+ "load": {
+  "clients": 150,
+  "opened": 150,
+  "unexpectedClosed": 0,
+  "pluginReportsClients": 154,
+  "stateMsgsPerClientPerS": 3.77,
+  "pongRttMs": {
+   "p50": 0.4,
+   "p95": 1.7,
+   "p99": 119,
+   "max": 185.8
+  },
+  "mp3Downloads": {
+   "ok": 150,
+   "failed": 0,
+   "MB": 96.2,
+   "file": "demo-a.mp3"
+  },
+  "fppdContainerCpuPercent": null
+ },
+ "duringLoad": {
+  "phoneSamples": 1566,
+  "medianAbsMs": 4.1,
+  "p95AbsMs": 11.6,
+  "p99AbsMs": 15.9,
+  "fppdCallbackGapMs": {
+   "n": 2225,
+   "p50": 10.1,
+   "p99": 10.5,
+   "max": 13.7
+  }
+ },
+ "events": [
+  {
+   "atS": -52,
+   "what": "fppd segment start at 0.0 s (track change / jump / (re)start)"
+  },
+  {
+   "atS": -24.1,
+   "what": "fppd segment start at 0.0 s (track change / jump / (re)start)"
+  },
+  {
+   "atS": 0,
+   "what": "measurement start"
+  },
+  {
+   "atS": 3.3,
+   "what": "phone1 joined (page opened, tapped Listen)"
+  },
+  {
+   "atS": 3.4,
+   "what": "phone2 joined (page opened, tapped Listen)"
+  },
+  {
+   "atS": 15.8,
+   "what": "fppd segment start at 0.0 s (track change / jump / (re)start)"
+  },
+  {
+   "atS": 22.3,
+   "what": "phone3 joined (page opened, tapped Listen)"
+  },
+  {
+   "atS": 30.4,
+   "what": "phone4 joined (page opened, tapped Listen)"
+  },
+  {
+   "atS": 36.3,
+   "what": "phone2 goes offline 4 s (Wi-Fi dropout)"
+  },
+  {
+   "atS": 40.4,
+   "what": "phone2 back online"
+  },
+  {
+   "atS": 43.8,
+   "what": "fppd segment start at 0.0 s (track change / jump / (re)start)"
+  },
+  {
+   "atS": 50.5,
+   "what": "status-page screenshots"
+  },
+  {
+   "atS": 55.6,
+   "what": "FPP: Next Playlist Item (forced track jump)"
+  },
+  {
+   "atS": 55.8,
+   "what": "fppd segment start at 0.0 s (track change / jump / (re)start)"
+  },
+  {
+   "atS": 75.9,
+   "what": "FPP: stop playlist"
+  },
+  {
+   "atS": 84,
+   "what": "FPP: start playlist again"
+  },
+  {
+   "atS": 84.1,
+   "what": "fppd segment start at 0.0 s (track change / jump / (re)start)"
+  },
+  {
+   "atS": 92.1,
+   "what": "load: +150 WebSocket clients, all downloading the song at once, for 20 s"
+  },
+  {
+   "atS": 100.2,
+   "what": "screenshot"
+  },
+  {
+   "atS": 114.7,
+   "what": "load finished"
+  },
+  {
+   "atS": 124,
+   "what": "fppd segment start at 0.0 s (track change / jump / (re)start)"
+  }
+ ]
+}

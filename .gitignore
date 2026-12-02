@@ -8,3 +8,4 @@ harness/media/
 node_modules/
 demo/node_modules/
 demo/.fpp-9.5.3/
+server/phonesync-server

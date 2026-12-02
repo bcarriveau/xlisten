@@ -26,7 +26,7 @@
   document.getElementById("copy").onclick = function(){ try{ navigator.clipboard.writeText(url); this.textContent="Copied"; }catch(e){ this.textContent="Select and copy"; } };
   if (/Android/i.test(navigator.userAgent)) {
     var a = document.getElementById("chrome"); a.style.display = "block";
-    a.href = "intent://" + location.host + "/#Intent;scheme=http;package=com.android.chrome;end"; // hands off to real Chrome
+    a.href = "intent://" + location.host + "/#Intent;scheme=" + location.protocol.replace(":", "") + ";package=com.android.chrome;end"; // hands off to real Chrome
   }
 })();
 </script></body></html>

@@ -1,5 +1,11 @@
 # 7. UniFi guest network for visitors (UDM Pro) – setup guide and test plan
 
+> **Update (v0.3, Home Assistant add-on):** phones are now served by the `phonesync` add-on on the wired HA box, not
+> by the show Pi. Wherever this guide says `PI_IP:8099`, use the **HA LAN IP**, ports **TCP 8443** (HTTPS/wss) and
+> **TCP 8099** (HTTP fallback). Guests get **no** rule to the FPP Pi. The Pi only sends timing to HA (UDP 32399, inside
+> the LAN). For HTTPS by name (UniFi local DNS record and/or a public A record pointing at the private IP), the
+> no-internet behaviour and the updated firewall and hotspot settings, see **`08-ha-addon-https-dns.md` §8.3–8.5**.
+
 Target: **UniFi Dream Machine Pro**, UniFi OS with the built-in Network application, *current* version (Network 9.x/10.x, zone-based
 firewall). Notes for older (legacy firewall) versions are marked **[older]**. Bill's exact Network version is still unknown.
 Screens are described from Ubiquiti's documentation and third-party 2026 guides, **not** from Bill's console. Names move between

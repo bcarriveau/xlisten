@@ -90,3 +90,25 @@ Gaps of several seconds appear only when the playlist is stopped (the 8 s gap in
 A real Pi 4 running a show, UniFi guest isolation on a Dream Machine Pro, and physical iPhone/Android behavior
 (captive-portal sheet, screen lock, track changes while locked, Bluetooth delay). Those still need Bill's hardware;
 the UniFi steps and phone test plan are in `docs/07-unifi-guest-setup.md`.
+
+## v0.3: phones on the Home Assistant add-on (HTTPS/wss), timing relayed from real fppd 9.5.3
+Same scenario and same truth (fppd's raw callbacks, via the plugin). This time the 4 phones open the **add-on
+container** at `https://127.0.0.1:18443/`: nginx TLS in front of `phonesync-server`, with a self-signed test cert.
+The plugin in the fppd container forwards timing with `ForwardTo = 172.17.0.1:32399`. The 150-client load hits
+the add-on's HTTP port. Results are in `demo/results-ha/`. Run it with:
+```
+node demo/measure.js --plugin http://127.0.0.1:8099 --phones https://127.0.0.1:18443 --load-url http://127.0.0.1:18099 --out demo/results-ha --shots demo/results-ha
+```
+| Steady error | phone1 | phone2 | phone3 | phone4 |
+|---|---|---|---|---|
+| Add-on, https/wss: median / p95 / p99 (ms) | 4.1 / 11.4 / 13.8 | 6.5 / 16.0 / 19.1 | 4.5 / 12.2 / 15.6 | 4.1 / 13.7 / 25.0 |
+| Plugin direct, rerun the same day: median / p95 / p99 (ms) | 4.6 / 17.7 / 25.2 | 4.3 / 14.1 / 24.2 | 5.5 / 13.6 / 17.0 | 4.6 / 15.5 / 26.7 |
+
+Other results:
+- **Under load** (150 WebSocket clients plus 96 MB of downloads from the add-on): phones stayed at median 4.1 ms,
+  p95 11.6 ms. There were 0 drops, and pong p99 was 119 ms.
+- **Convergence after a join or track change:** within 50 ms in ≤ 3.0 s, versus ≤ 1.5 s plugin-direct. The difference
+  is one cold-start join on phone1, which needed 2 corrective seeks.
+- **Measurement fix:** `measure.js` now treats samples up to 300 ms *before* a detected fppd segment start as
+  disturbed. The track change is reported a few ms after it happens, and those few samples carried a bogus
+  multi-second "error".

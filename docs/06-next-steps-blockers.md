@@ -1,6 +1,16 @@
 # 6. Next steps, blockers and open questions
 
 ## Immediate next prototype steps
+0. **v0.3 (Home Assistant add-on) on Bill's hardware:**
+   - Install `ha-addon/phonesync` on the HA Pi as a local add-on. It builds there for aarch64/armv7; only amd64 was
+     built here.
+   - Copy the music to `/media/phonesync`.
+   - On the Pi, set `ForwardTo` = `<HA-IP>:32399` and `ServeLocally` = off.
+   - Get a DuckDNS or Let's Encrypt DNS-01 certificate, set `ssl: true`, and add the UniFi local DNS record (doc 08).
+   - Check `https://<name>:8443/status.json` shows `"input":{"active":"relay"}` during a song.
+0b. **Auto-calibration**, built from `docs/09-auto-calibration-plan.md`:
+   - Guided manual first, then mic Method A.
+   - Run the `calib-test.html` device matrix (iPhone, Android, AirPods, CarPlay) before trusting it on BT and CarPlay.
 1. **Install on Bill's Pi 4 (FPP 9.5)** (`git clone` into `<media>/plugins/fpp-phone-sync`, run `scripts/fpp_install.sh`,
    restart fppd). A real fppd 9.5.3 Docker demo already does this on x86 (`demo/`); this step is the show player.
    Confirm `fppd.log` has "fpp-phone-sync … listening on port 8099" and `/status.json` counts media callbacks (~100/s).
@@ -31,7 +41,12 @@
 - **Audio formats.** Phones need mp3/m4a/aac. OGG fails on older iOS. The plugin serves files as-is; no transcoding yet.
 - **Video playlist entries** (mp4) are served as audio/mp4. A large video download per phone would be bad. Plan:
   pre-extract audio, or skip with a message.
-- **Security.** Port 8099 is open to anyone who can reach the FPP. It only serves the player, music files and the current
+- **HA add-on unknowns.**
+  - Supervisor builds for aarch64/armv7 are untested.
+  - Host networking means the ports must not clash with other add-ons.
+  - Relay packets use plain UDP (lost packets are harmless, since the next one comes 20 ms later).
+  - The plain-MultiSync fallback is coarse (~2 updates/s).
+- **Security.** Port 8099 is open to anyone who can reach the FPP (plugin-only setup). It only serves the player, music files and the current
   song name and position (read-only). Recommend a separate visitor network (doc 05).
 - **Licensing.** Streaming music to the public may need performance rights (ASCAP/BMI/…), the same as FM. Mention it in the README.
 - **Verified in a real fppd 9.5.3** (Docker, x86, dummy ALSA). Media callbacks arrive at ~99/s (10.1 ms gaps). 150 extra

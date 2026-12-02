@@ -23,6 +23,16 @@ const ROOT = path.resolve(__dirname, "..");
 const SIM = path.resolve(ROOT, opt("--sim", "harness/fpp-sim"));
 const PORT = parseInt(opt("--port", "8199"), 10);
 const TRUTH_PORT = PORT + 1;
+// --server: phones talk to the standalone server (HA add-on binary) which gets
+// timing relayed from the plugin inside the sim (ForwardTo), like show Pi -> HA.
+const SERVER = args.includes("--server") ? path.resolve(ROOT, opt("--server-bin", "server/phonesync-server")) : "";
+// --ws-url wss://host:8443/ws : phones use an already-running server (e.g. the
+// HA add-on container behind nginx TLS); the sim plugin relays to --relay-port.
+const EXT_WS = opt("--ws-url", "");
+const PLUGIN_PORT = SERVER || EXT_WS ? PORT + 2 : PORT;
+const RELAY_PORT = parseInt(opt("--relay-port", String(PORT + 3)), 10);
+const CLIENT_WS = EXT_WS || `ws://127.0.0.1:${PORT}/ws`;
+const STATUS_URL = EXT_WS ? EXT_WS.replace(/^ws/, "http").replace(/\/ws$/, "/status.json") : `http://127.0.0.1:${PORT}/status.json`;
 const now = () => performance.now();
 
 // ---------------------------------------------------------------- VirtualAudio
@@ -122,7 +132,7 @@ let T0 = now();
 function addClient(name, audioOpts, netOpts, limits = { p95: 20, max: 40 }) {
   const audio = new VirtualAudio(audioOpts);
   const net = makeNetWS(netOpts);
-  const c = new PhoneSyncClient({ wsUrl: `ws://127.0.0.1:${PORT}/ws`, audio, WebSocketImpl: net.WS, audioBase: "/audio/" });
+  const c = new PhoneSyncClient({ wsUrl: CLIENT_WS, audio, WebSocketImpl: net.WS, audioBase: "/audio/" });
   const rec = { name, limits, c, audio, net, startedAt: now(), events: [], samples: [], pauseLag: [] };
   c.start();
   clients.push(rec);
@@ -152,7 +162,17 @@ function pct(a, p) { if (!a.length) return NaN; const s = a.slice().sort((x, y) 
 async function main() {
   if (!fs.existsSync(SIM)) { console.error(`missing ${SIM}; run: make -C harness`); process.exit(2); }
   const conf = path.join(require("os").tmpdir(), `phonesync-test-${process.pid}.conf`);
-  fs.writeFileSync(conf, `Port = "${PORT}"\nGlobalOffsetMs = "0"\n`);
+  fs.writeFileSync(conf, `Port = "${PLUGIN_PORT}"\nGlobalOffsetMs = "0"\n` + (SERVER || EXT_WS ? `ForwardTo = "127.0.0.1:${RELAY_PORT}"\n` : ""));
+  let server = null;
+  if (SERVER) {
+    if (!fs.existsSync(SERVER)) { console.error(`missing ${SERVER}; run: make -C server`); process.exit(2); }
+    server = spawn(SERVER, ["--port", String(PORT), "--bind", "127.0.0.1", "--www", path.join(ROOT, "www"), "--music", path.join(ROOT, "harness/media/music"),
+      "--relay-port", String(RELAY_PORT), "--no-multisync"], { stdio: ["ignore", "ignore", "pipe"] });
+    await new Promise((res, rej) => {
+      const to = setTimeout(() => rej(new Error("server did not start")), 5000); let log = "";
+      server.stderr.on("data", (d) => { log += d; process.stderr.write(d); if (log.includes("PHONESYNC_READY")) { clearTimeout(to); res(); } });
+    });
+  }
   const sim = spawn(SIM, ["--config", conf, "--media", path.join(ROOT, "harness/media"), "--repo", ROOT,
     "--truth-port", String(TRUTH_PORT), "--once"], { stdio: ["ignore", "ignore", "pipe"] });
   let simLog = "";
@@ -181,6 +201,12 @@ async function main() {
   tws.close();
   for (const r of clients) r.c.stop();
   fs.unlinkSync(conf);
+  let serverStatus = null;
+  if (server || EXT_WS) {
+    try { serverStatus = await (await fetch(STATUS_URL)).json(); } catch (e) { console.error("status fetch failed", e.message); }
+    if (server) server.kill("SIGTERM");
+    if (serverStatus) console.log(`[server] input=${JSON.stringify(serverStatus.input)} cbStats=${JSON.stringify(serverStatus.cbStats)}`);
+  }
 
   // ---- report
   let ok = simLog.includes("SCENARIO_COMPLETE");

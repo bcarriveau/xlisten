@@ -14,6 +14,9 @@ const fs = require("fs"), path = require("path");
 const { chromium } = require("playwright-core");
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const FPP = arg("fpp", "http://127.0.0.1:8080"), PLUGIN = arg("plugin", "http://127.0.0.1:8099");
+// --phones URL: where the phones go (e.g. the HA add-on over https). Truth still comes
+// from fppd's raw callbacks via the plugin, so the add-on is measured independently.
+const PHONES = arg("phones", PLUGIN), LOAD_URL = arg("load-url", PLUGIN);
 const OUT = path.resolve(arg("out", path.join(__dirname, "results")));
 const SHOTS = path.resolve(arg("shots", __dirname));
 const CHROME = arg("chrome", process.env.CHROME || "/usr/bin/google-chrome");
@@ -81,11 +84,11 @@ const CLIENT_JS = `
 })();`;
 
 async function phone(browser, name, opts = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, ignoreHTTPSErrors: true });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log(`[${name}] pageerror ${e}`));
   await page.addInitScript(CLIENT_JS);
-  await page.goto(PLUGIN + "/");
+  await page.goto(PHONES + "/");
   await page.click("#go");
   const ph = { name, ctx, page, joinedAt: wall(), pulled: [], seekLog: [] };
   return ph;
@@ -96,7 +99,7 @@ async function drain(ph) {   // move samples out of the page to keep it light
 }
 
 (async () => {
-  console.log(`measure: fpp=${FPP} plugin=${PLUGIN}`);
+  console.log(`measure: fpp=${FPP} plugin=${PLUGIN} phones=${PHONES}`);
   const browser = await chromium.launch({ executablePath: CHROME, headless: true,
     args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox", "--use-fake-ui-for-media-stream"] });
 
@@ -127,7 +130,7 @@ async function drain(ph) {   // move samples out of the page to keep it light
       ev("load: +150 WebSocket clients, all downloading the song at once, for 20 s");
       loadStart = wall();
       const { execFile } = require("child_process");
-      await new Promise((res) => execFile("node", [path.join(__dirname, "ws-load.js"), "150", "20", "--plugin", PLUGIN], { env: process.env, timeout: 120000 }, (err, out) => { loadResult = err ? { error: String(err) } : JSON.parse(out.trim().split("\n").pop()); res(); }));
+      await new Promise((res) => execFile("node", [path.join(__dirname, "ws-load.js"), "150", "20", "--plugin", LOAD_URL], { env: process.env, timeout: 120000 }, (err, out) => { loadResult = err ? { error: String(err) } : JSON.parse(out.trim().split("\n").pop()); res(); }));
       loadEnd = wall(); ev("load finished");
     }],
     [50, async () => {
@@ -196,7 +199,8 @@ async function drain(ph) {   // move samples out of the page to keep it light
     return null;
   };
   for (const [n, S] of Object.entries(perPhone)) {
-    const steady = S.filter((s) => !dist.some((d) => s.t >= d && s.t < d + 12000));
+    // 300 ms before a detected segment start too: the change is reported a few ms after it happens
+    const steady = S.filter((s) => !dist.some((d) => s.t >= d - 300 && s.t < d + 12000));
     const ab = steady.map((s) => Math.abs(s.err * 1000));
     summary.perPhone[n] = { samples: S.length, steadySamples: steady.length,
       steadyMedianAbsMs: +median(ab).toFixed(1), steadyP95AbsMs: +pct(ab, 0.95).toFixed(1), steadyP99AbsMs: +pct(ab, 0.99).toFixed(1),

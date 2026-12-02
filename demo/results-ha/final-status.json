@@ -1,0 +1,37 @@
+{
+ "version": "0.2.0",
+ "clients": 0,
+ "callbacks": 29980,
+ "cbStats": {
+  "media": {
+   "count": 29980,
+   "meanGapMs": 10.7,
+   "minGapMs": 10.03,
+   "maxGapMs": 8153.24,
+   "gapsOver100ms": 11,
+   "spanS": 320.83
+  },
+  "seq": {
+   "count": 0,
+   "meanGapMs": 0,
+   "minGapMs": 0,
+   "maxGapMs": 0,
+   "gapsOver100ms": 0,
+   "spanS": 0
+  }
+ },
+ "multiSyncSending": true,
+ "state": {
+  "t": "state",
+  "seq": 1349,
+  "epoch": 23,
+  "file": "demo-b.mp3",
+  "src": "media",
+  "playing": true,
+  "pos": 6.7569,
+  "at": 9394430.265,
+  "cb": 9394430.265,
+  "s": 9394437.315,
+  "rate": 1
+ }
+}

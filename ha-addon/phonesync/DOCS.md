@@ -1,0 +1,119 @@
+# FPP Phone Sync (Home Assistant add-on)
+
+Visitors scan a QR code and hear the show audio on their phones, in sync with
+the lights. It works like PulseMesh, but nothing leaves your network.
+
+- **This add-on**, on your wired Home Assistant box, holds the music. It
+  serves the player page to phones, plus the audio files and the sync
+  WebSocket.
+- **The FPP show player** (for example a Pi 4 on Wi-Fi) only sends timing:
+  about 50 small UDP packets a second, a few KB/s. It never uploads audio.
+
+```
+ FPP Pi (Wi-Fi) --timing (UDP 32399)--> HA add-on --https/wss--> phones (guest Wi-Fi)
+                                           |  audio, player page
+```
+
+## 1. Install
+1. Copy the `phonesync` folder to `/addons/` on HA, using the Samba or SSH
+   add-on. Or add this repository under **Settings → Add-ons → Add-on
+   Store → ⋮ → Repositories**.
+2. Click **Check for updates** in the store. **FPP Phone Sync** then appears
+   under *Local add-ons*. Install it.
+3. Put the show audio in **`/media/phonesync`**. It is the same audio as in
+   FPP's `music` folder, with the **same file names**: `Song.mp3` for the
+   `Song.mp3` media entry, or for a sequence-only `Song.fseq`. Any of these
+   work: mp3, m4a, aac, ogg, wav, flac. The Samba add-on shows the folder as
+   the `media` share.
+4. Start the add-on. Then open `http://<HA-IP>:8099/` on a phone.
+
+## 2. Point FPP at the add-on
+In FPP, go to **Content Setup → Phone Sync** and set:
+
+| Setting | Value |
+|---|---|
+| Forward timing to | `<HA LAN IP>:32399` |
+| Also serve phones from this FPP | **off** (the Pi only sends timing) |
+
+Restart fppd. Add-on log line to look for: `relay (PSYN) on udp :32399`.
+On the add-on, `http://<HA-IP>:8099/status.json` should show
+`"input":{"active":"relay"…}` while a song plays.
+
+**No plugin?** The add-on also listens for FPP's normal MultiSync. On FPP,
+enable *Send MultiSync* and add the HA IP as a unicast remote, or use
+multicast. It works, but plain MultiSync only carries about 2 position
+updates a second, so the relay is preferred. The relay wins automatically
+when both are present.
+
+## 3. HTTPS (recommended)
+Phones need HTTPS with a **trusted** certificate for the mic-based
+auto-calibration and screen wake-lock. It also avoids "Not secure" warnings.
+A self-signed certificate does **not** work on visitors' phones.
+
+1. Get a certificate into `/ssl` with one of these:
+   - **DuckDNS add-on**: free `yourname.duckdns.org`. It renews Let's
+     Encrypt certificates over DNS-01, so no port forwarding is needed.
+   - **Let's Encrypt add-on** with `challenge: dns` and your DNS provider,
+     for a domain you own.
+
+   Both write `/ssl/fullchain.pem` and `/ssl/privkey.pem`.
+2. Set these options in this add-on:
+   ```yaml
+   ssl: true
+   certfile: fullchain.pem
+   keyfile: privkey.pem
+   https_port: 8443     # or 443 if nothing else on the HA host uses it
+   http_enabled: true   # keep the plain-HTTP fallback on :8099
+   ```
+3. Make the name resolve to the **HA LAN IP** for guests (next section).
+   Then use `https://show.yourname.duckdns.org:8443/` in the QR code.
+
+nginx in the add-on serves the player, the audio (Range requests) and
+**wss://…/ws**. When the DuckDNS or Let's Encrypt add-on renews the
+certificate, nginx reloads within an hour; no restart is needed. If
+`ssl: true` but the files are missing, the add-on logs a warning and stays
+on HTTP so the show still works.
+
+## 4. Reaching it by name from the guest Wi-Fi
+The certificate is for a name, so phones must resolve that name to the HA
+host's **private** IP. Pick one of these:
+
+- **A. UniFi local DNS record** (best). Add a Host (A) record
+  `show.yourname.duckdns.org → 192.168.x.y` (the HA IP). Where it lives
+  depends on the Network app version:
+  - 9.0: *Settings → Routing → DNS*
+  - 9.3: *Policy Engine → DNS*
+  - 9.4: *Policy Table → New Policy → DNS*
+  - 10.x: *Settings → Routing → DNS*
+
+  Guests use the gateway as their DNS by default, so it just works, even with
+  the internet down.
+- **B. Public A record pointing at the private IP.** Set the DuckDNS
+  add-on's `ipv4:` option to the HA LAN IP (instead of your WAN IP), or add
+  the record at your DNS host. Then it resolves anywhere. However, some
+  resolvers and routers drop public answers that contain private IPs (*DNS
+  rebinding protection*), and it needs working internet DNS.
+
+Use **A**, and optionally **B** as a backup. Phones that use their own DNS,
+such as Android "Private DNS", only see B. Full details, firewall rules and
+no-internet behaviour are in `docs/08-ha-addon-https-dns.md` in the project
+repository.
+
+## Options
+| Option | Default | Meaning |
+|---|---|---|
+| `music_dir` | `/media/phonesync` | Audio folder. Anything under `/media` or `/share` works. |
+| `http_enabled` | `true` | Plain HTTP on `http_port`, for the fallback and captive-portal hand-off. |
+| `http_port` | `8099` | HTTP port. |
+| `ssl` | `false` | Turn on HTTPS. |
+| `certfile` / `keyfile` | `fullchain.pem` / `privkey.pem` | Files in `/ssl`. |
+| `https_port` | `8443` | HTTPS and wss port. |
+| `multisync_listen` | `true` | Also accept plain FPP MultiSync on `multisync_port`, used when no relay is present. |
+| `multisync_port` | `32320` | FPP MultiSync port. Leave it as is. |
+| `relay_port` | `32399` | UDP port the FPP plugin forwards timing to. |
+| `global_offset_ms` | `0` | Show-wide offset. Positive means phones play earlier. |
+| `max_clients` | `400` | WebSocket client limit. |
+
+The add-on uses host networking. It needs to receive FPP's multicast and
+broadcast, and guests reach it on the HA host's own IP. Make sure the ports
+above don't clash with other add-ons.

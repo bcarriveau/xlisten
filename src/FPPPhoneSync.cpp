@@ -45,6 +45,7 @@
 #include "log.h"
 #include "settings.h"
 
+#include "Forward.h"
 #include "MiniServer.h"
 #include "SyncCore.h"
 
@@ -55,7 +56,7 @@
 #endif
 
 #define PHONESYNC_PLUGIN_NAME "fpp-phone-sync"
-#define PHONESYNC_VERSION "0.2.0"
+#define PHONESYNC_VERSION "0.3.0"
 
 namespace {
 
@@ -103,6 +104,9 @@ public:
         m_port = toInt(s, "Port", 8099);
         m_globalOffsetMs = toInt(s, "GlobalOffsetMs", 0);
         m_enabled = toInt(s, "Enabled", 1) != 0;
+        m_serveLocally = toInt(s, "ServeLocally", 1) != 0;
+        auto ft = s.find("ForwardTo");
+        if (ft != s.end() && !ft->second.empty()) m_forwardTo = ft->second;
         m_musicDir = FPP_DIR_MEDIA("/music");
         m_wwwDir = FPP_DIR_PLUGIN("/" PHONESYNC_PLUGIN_NAME "/www");
         m_core.setSequenceAudioResolver([this](const std::string& seq) { return resolveSeqAudio(seq); });
@@ -125,21 +129,21 @@ public:
     // fppd calls these BEFORE its own wire rate-limiting: sequence sync every
     // output frame (20-40 Hz), media sync on every media Process() tick.
     // Requires FPP setting "MultiSyncEnabled" (Send MultiSync) on a player.
-    virtual void SendMediaOpenPacket(const std::string& f) override { m_core.mediaOpen(f); }
-    virtual void SendMediaSyncStartPacket(const std::string& f) override { m_core.mediaStart(f); }
-    virtual void SendMediaSyncStopPacket(const std::string& f) override { m_core.mediaStop(f); }
-    virtual void SendMediaSyncPacket(const std::string& f, float s) override { m_core.mediaSync(f, s); }
-    virtual void SendSeqOpenPacket(const std::string& f) override { m_core.seqOpen(f); }
-    virtual void SendSeqSyncStartPacket(const std::string& f) override { m_core.seqStart(f); }
-    virtual void SendSeqSyncStopPacket(const std::string& f) override { m_core.seqStop(f); }
-    virtual void SendSeqSyncPacket(const std::string& f, int fr, float s) override { m_core.seqSync(f, fr, s); }
+    virtual void SendMediaOpenPacket(const std::string& f) override { m_core.mediaOpen(f); fwd(phonesync::FwdKind::MediaOpen, f, 0); }
+    virtual void SendMediaSyncStartPacket(const std::string& f) override { m_core.mediaStart(f); fwd(phonesync::FwdKind::MediaStart, f, 0); }
+    virtual void SendMediaSyncStopPacket(const std::string& f) override { m_core.mediaStop(f); fwd(phonesync::FwdKind::MediaStop, f, 0); }
+    virtual void SendMediaSyncPacket(const std::string& f, float s) override { m_core.mediaSync(f, s); fwdSync(phonesync::FwdKind::MediaSync, f, s, -1); }
+    virtual void SendSeqOpenPacket(const std::string& f) override { m_core.seqOpen(f); fwd(phonesync::FwdKind::SeqOpen, f, 0); }
+    virtual void SendSeqSyncStartPacket(const std::string& f) override { m_core.seqStart(f); fwd(phonesync::FwdKind::SeqStart, f, 0); }
+    virtual void SendSeqSyncStopPacket(const std::string& f) override { m_core.seqStop(f); fwd(phonesync::FwdKind::SeqStop, f, 0); }
+    virtual void SendSeqSyncPacket(const std::string& f, int fr, float s) override { m_core.seqSync(f, fr, s); fwdSync(phonesync::FwdKind::SeqSync, f, s, fr); }
 
     // ---- MultiSyncPlugin: remote side (sync packets received) -------------
     // seconds already have this remote's "remoteOffset" setting applied.
-    virtual void ReceivedMediaOpenPacket(const std::string& f) override { m_core.mediaOpen(f); }
+    virtual void ReceivedMediaOpenPacket(const std::string& f) override { m_core.mediaOpen(f); fwd(phonesync::FwdKind::MediaOpen, f, 0); }
     virtual void ReceivedMediaSyncStartPacket(const std::string& f) override { m_core.mediaStart(f); }
-    virtual void ReceivedMediaSyncStopPacket(const std::string& f) override { m_core.mediaStop(f); }
-    virtual void ReceivedMediaSyncPacket(const std::string& f, float s) override { m_core.mediaSync(f, s); }
+    virtual void ReceivedMediaSyncStopPacket(const std::string& f) override { m_core.mediaStop(f); fwd(phonesync::FwdKind::MediaStop, f, 0); }
+    virtual void ReceivedMediaSyncPacket(const std::string& f, float s) override { m_core.mediaSync(f, s); fwdSync(phonesync::FwdKind::MediaSync, f, s, -1); }
     virtual void ReceivedSeqOpenPacket(const std::string& f) override { m_core.seqOpen(f); }
     virtual void ReceivedSeqSyncStartPacket(const std::string& f) override { m_core.seqStart(f); }
     virtual void ReceivedSeqSyncStopPacket(const std::string& f) override { m_core.seqStop(f); }
@@ -149,6 +153,19 @@ private:
     void startAll() {
         if (m_started || !m_enabled) {
             if (!m_enabled) LogInfo(VB_PLUGIN, "fpp-phone-sync: disabled in settings\n");
+            return;
+        }
+        if (!m_forwardTo.empty()) {
+            if (m_fwd.open(m_forwardTo))
+                LogInfo(VB_PLUGIN, "fpp-phone-sync: forwarding sync to %s (PSYN/UDP)\n", m_forwardTo.c_str());
+            else
+                LogWarn(VB_PLUGIN, "fpp-phone-sync: cannot resolve ForwardTo '%s'\n", m_forwardTo.c_str());
+        }
+        if (!m_serveLocally) {
+            // Relay-only: phones are served by another box (e.g. the Home Assistant add-on).
+            MultiSync::INSTANCE.addMultiSyncPlugin(this);
+            m_started = true;
+            LogInfo(VB_PLUGIN, "fpp-phone-sync %s: relay-only (ServeLocally=0)\n", PHONESYNC_VERSION);
             return;
         }
         phonesync::MiniServer::Config cfg;
@@ -211,6 +228,7 @@ private:
             m_started = false;
         }
         m_core.setBroadcast(nullptr);
+        m_fwd.close();
         if (m_server) {
             m_server->stop();
             m_server.reset();
@@ -230,7 +248,21 @@ private:
         return "";
     }
 
+    void fwd(phonesync::FwdKind k, const std::string& f, double s) { if (m_fwd.ok()) m_fwd.send(k, f, s); }
+    // Sync callbacks arrive ~100/s; 50/s is plenty over Wi-Fi (the position only steps every ~46 ms on 9.5).
+    void fwdSync(phonesync::FwdKind k, const std::string& f, double s, int fr) {
+        if (!m_fwd.ok()) return;
+        double now = steadyMs();
+        if (now - m_lastFwd < 19.0) return;
+        m_lastFwd = now;
+        m_fwd.send(k, f, s, fr);
+    }
+
     phonesync::SyncCore m_core;
+    phonesync::FwdSender m_fwd;
+    std::string m_forwardTo;
+    bool m_serveLocally = true;
+    double m_lastFwd = 0;
     std::unique_ptr<phonesync::MiniServer> m_server;
     std::string m_musicDir, m_wwwDir;
     int m_port = 8099;
