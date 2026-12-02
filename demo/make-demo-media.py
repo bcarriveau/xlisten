@@ -15,7 +15,7 @@ media = sys.argv[1]
 for d in ("music", "sequences", "playlists"):
     os.makedirs(os.path.join(media, d), exist_ok=True)
 
-SONGS = [("demo-a", 40, 220), ("demo-b", 28, 330)]
+SONGS = [("demo-a", 40, 220), ("demo-b", 28, 330), ("demo-c", 36, 440)]
 STEP_MS = 25                      # 40 fps
 CHANNELS = 16
 
@@ -40,8 +40,13 @@ def write_fseq(path, seconds):
 
 for name, secs, hz in SONGS:
     mp3 = os.path.join(media, "music", name + ".mp3")
-    expr = ("0.6*sin(2*PI*1000*t)*lt(mod(t\\,1)\\,0.04)"
-            "+0.6*sin(2*PI*1500*t)*lt(mod(t\\,10)\\,0.08)+0.08*sin(2*PI*%d*t)" % hz)
+    # demo-c: two clicks a second (and a 2 kHz "bar" every 8 s) so a track change is obvious by ear
+    if name == "demo-c":
+        expr = ("0.6*sin(2*PI*2000*t)*lt(mod(t\\,0.5)\\,0.04)"
+                "+0.6*sin(2*PI*2500*t)*lt(mod(t\\,8)\\,0.08)+0.08*sin(2*PI*%d*t)" % hz)
+    else:
+        expr = ("0.6*sin(2*PI*1000*t)*lt(mod(t\\,1)\\,0.04)"
+                "+0.6*sin(2*PI*1500*t)*lt(mod(t\\,10)\\,0.08)+0.08*sin(2*PI*%d*t)" % hz)
     subprocess.check_call(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
                            "aevalsrc='%s':s=44100:d=%d" % (expr, secs), "-ac", "2", "-b:a", "128k", mp3])
     write_fseq(os.path.join(media, "sequences", name + ".fseq"), secs)

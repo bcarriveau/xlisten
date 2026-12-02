@@ -80,6 +80,7 @@
       this.WS = opts.WebSocketImpl || root.WebSocket;
       this.log = opts.log || (() => {});
       this.onStatus = opts.onStatus || (() => {});
+      this.clientName = opts.clientName || "";
       this.userOffsetSec = (opts.userOffsetMs || 0) / 1000;
       this.globalOffsetSec = 0; // from the plugin's settings (hello.globalOffsetMs)
       this.clock = new ClockSync(this.o.pingWindow);
@@ -109,10 +110,12 @@
       this.running = true;
       this._connect();
       this._tickTimer = setInterval(() => this._tick(), this.o.tickMs);
+      this._telTimer = setInterval(() => this._maybeTel(), 1000);
     }
     stop() {
       this.running = false;
       clearInterval(this._tickTimer);
+      clearInterval(this._telTimer);
       clearTimeout(this._pingTimer);
       clearTimeout(this._reconnectTimer);
       if (this.ws) try { this.ws.close(); } catch (e) {}
@@ -182,6 +185,14 @@
         if (m.audioBase && !this.o.forceAudioBase) this.audioBase = m.audioBase;
         this.globalOffsetSec = (m.globalOffsetMs || 0) / 1000;
       }
+    }
+
+    _maybeTel() {
+      if (!this.ws || this.ws.readyState !== 1) return;
+      try {
+        this.ws.send(JSON.stringify({ t: "tel", err: this.lastErr, rate: this.audio && this.audio.playbackRate,
+          file: this.loadedFile || "", name: this.clientName || "" }));
+      } catch (e) {}
     }
 
     // fppd announced the next file (MultiSync "open"): pull it into the HTTP cache now so the

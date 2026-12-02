@@ -46,6 +46,7 @@
 #include "settings.h"
 
 #include "Forward.h"
+#include "Telemetry.h"
 #include "MiniServer.h"
 #include "SyncCore.h"
 
@@ -179,7 +180,9 @@ private:
             srv->sendWs(id, m_core.helloJson("audio/", PHONESYNC_VERSION, m_globalOffsetMs));
             srv->sendWs(id, m_core.snapshotJson());
         };
+        srv->onWsClose = [this](int id) { m_tel.drop(id); };
         srv->onWsMessage = [this, srv](int id, const std::string& msg) {
+            if (m_tel.maybe(id, msg)) return;
             std::string reply = m_core.handleClientMessage(msg);
             if (!reply.empty()) srv->sendWs(id, reply);
         };
@@ -201,6 +204,7 @@ private:
                        ",\"callbacks\":" + std::to_string(m_core.callbackCount()) +
                        ",\"cbStats\":" + m_core.cbStatsJson() +
                        ",\"multiSyncSending\":" + (MultiSync::INSTANCE.isMultiSyncEnabled() ? "true" : "false") +
+                       ",\"phones\":" + m_tel.json() +
                        ",\"state\":" + m_core.snapshotJson() + "}";
             return true;
         };
@@ -260,6 +264,7 @@ private:
 
     phonesync::SyncCore m_core;
     phonesync::FwdSender m_fwd;
+    phonesync::Telemetry m_tel;
     std::string m_forwardTo;
     bool m_serveLocally = true;
     double m_lastFwd = 0;

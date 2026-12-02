@@ -19,7 +19,9 @@
   input[type=range] { width:100%; }
   .row { display:flex; gap:8px; justify-content:space-between; align-items:center; }
   .row button { flex:1; padding:10px; border-radius:10px; border:0; background:#26305a; color:#eef; font-size:1rem; }
-  #stat { font: 12px ui-monospace, monospace; opacity:.7; white-space:pre-wrap; }
+  #stat { font: 12px ui-monospace, monospace; opacity:.85; white-space:pre-wrap; }
+  #errbig { font: 700 1.6rem ui-monospace, monospace; margin: 0 0 6px; }
+  #spark { width:100%; height:56px; display:block; background:#0b1020; border-radius:8px; }
   .hint { font-size:.85rem; opacity:.7; text-align:center; max-width:420px; }
 </style>
 </head>
@@ -38,7 +40,11 @@
     </div>
   </div>
   <p class="hint">Keep this page open. Locking the screen is OK on most phones, but if the sound drifts, open this page again and it will snap back in sync.</p>
-  <div class="card"><div id="stat">–</div></div>
+  <div class="card">
+    <div id="errbig">sync –</div>
+    <canvas id="spark" width="400" height="56"></canvas>
+    <div id="stat">–</div>
+  </div>
 
 <script src="sync-engine.js"></script>
 <script>
@@ -56,6 +62,26 @@
   const saved = parseInt(localStorage.getItem("phonesync.offsetMs") || "0", 10) || 0;
   $("off").value = saved; $("offv").textContent = saved;
 
+
+  const errHist = [];
+  const spark = $("spark");
+  function paintSpark() {
+    const w = spark.width, h = spark.height, ctx = spark.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = "#26305a"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, h/2); ctx.lineTo(w, h/2); ctx.stroke();
+    if (errHist.length < 2) return;
+    const span = 80; // ±80 ms full scale
+    ctx.beginPath();
+    errHist.forEach((v, i) => {
+      const x = i * (w-2) / Math.max(1, errHist.length-1) + 1;
+      const y = h/2 - (v / span) * (h/2 - 4);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    const last = errHist[errHist.length-1];
+    ctx.strokeStyle = Math.abs(last) < 30 ? "#47e07a" : Math.abs(last) < 80 ? "#e0c147" : "#ff5a5a";
+    ctx.lineWidth = 2; ctx.stroke();
+  }
   let lastFile = null;
   const client = new PhoneSync.PhoneSyncClient({
     wsUrl, audio, audioBase: base + "audio/", userOffsetMs: saved,
@@ -69,8 +95,16 @@
         lastFile = s.file;
         try { navigator.mediaSession.metadata = new MediaMetadata({ title: s.file.replace(/\.[^.]+$/, ""), artist: "Light show" }); } catch (e) {}
       }
+      const errMs = s.err == null ? null : s.err * 1000;
+      const big = $("errbig");
+      if (errMs == null) { big.textContent = "sync –"; big.style.color = ""; }
+      else {
+        big.textContent = "sync " + (errMs >= 0 ? "+" : "") + errMs.toFixed(0) + " ms";
+        big.style.color = Math.abs(errMs) < 30 ? "#47e07a" : Math.abs(errMs) < 80 ? "#e0c147" : "#ff5a5a";
+        errHist.push(errMs); if (errHist.length > 120) errHist.shift(); paintSpark();
+      }
       $("stat").textContent =
-        `mode ${s.mode}  err ${s.err == null ? "–" : (s.err * 1000).toFixed(0) + " ms"}  rate ${s.rate.toFixed(3)}\n` +
+        `mode ${s.mode}  err ${errMs == null ? "–" : errMs.toFixed(0) + " ms"}  rate ${s.rate.toFixed(3)}\n` +
         `clock offset ${s.offsetMs == null ? "–" : s.offsetMs.toFixed(1)} ms  rtt ${s.rttMs == null ? "–" : s.rttMs.toFixed(1)} ms\n` +
         `seeks ${s.seeks}  seek lead ${s.seekLeadMs.toFixed(0)} ms  reconnects ${s.reconnects}`;
     },

@@ -35,6 +35,7 @@
 #include <unistd.h>
 
 #include "Forward.h"
+#include "Telemetry.h"
 #include "MiniServer.h"
 #include "SyncCore.h"
 
@@ -177,7 +178,10 @@ int main(int argc, char** argv) {
         srv.sendWs(id, core.helloJson("audio/", PHONESYNC_VERSION, globalOffsetMs));
         srv.sendWs(id, core.snapshotJson());
     };
+    Telemetry tel;
+    srv.onWsClose = [&](int id) { tel.drop(id); };
     srv.onWsMessage = [&](int id, const std::string& msg) {
+        if (tel.maybe(id, msg)) return;
         std::string r = core.handleClientMessage(msg);
         if (!r.empty()) srv.sendWs(id, r);
     };
@@ -202,6 +206,7 @@ int main(int argc, char** argv) {
                    ",\"input\":{\"active\":\"" + src + "\",\"relayPackets\":" + std::to_string(in.relayPkts.load()) +
                    ",\"multisyncPackets\":" + std::to_string(in.multisyncPkts.load()) +
                    ",\"multisyncIgnoredWhileRelay\":" + std::to_string(in.multisyncIgnored.load()) + "}" +
+                   ",\"phones\":" + tel.json() +
                    ",\"multiSyncSending\":true,\"state\":" + core.snapshotJson() + "}";
         return true;
     };
