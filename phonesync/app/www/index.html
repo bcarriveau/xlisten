@@ -53,6 +53,12 @@
       <div id="calprog"><i></i></div>
       <p id="calmsg" class="hint"></p>
       <div class="row" id="calact" hidden><button type="button" id="calagain">Try again</button><button type="button" id="calundo">Undo</button></div>
+      <details id="calmic"><summary>Microphone delay (one-time, for Bluetooth or car)</summary>
+        <p class="hint" style="margin:8px 0">A phone's microphone adds its own delay, and on Android it can be large. To measure it once: <b>turn Bluetooth off</b> so the phone plays through its own speaker, hold the phone still, and tap below. It is saved on this phone. Then turn Bluetooth back on and tap Auto-sync timing.</p>
+        <button type="button" id="calmicbtn" style="width:100%;padding:10px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Measure this phone's microphone</button>
+        <p class="hint" id="calmicnow" style="margin:6px 0 0;font-size:.8rem"></p>
+      </details>
+      <details id="caldetails"><summary>Details (screenshot this if the result looks wrong)</summary><pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre></details>
       <details id="calmore"><summary>Experimental: radio or speakers playing the show nearby?</summary>
         <p class="hint" style="margin:8px 0">Tune the radio to the show (or stand near the show speakers), keep this page listening, turn the phone volume up, hold the phone between the two and tap below. It listens for about 12 seconds and mutes this phone for the second half. Experimental: it only changes the timing when it is sure, otherwise it tells you.</p>
         <button type="button" id="callisten" style="width:100%;padding:10px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Listen to the radio / speakers</button>
@@ -348,7 +354,7 @@
   function calMsg(text, cls) { const m = $("calmsg"); m.textContent = text || ""; m.className = "hint" + (cls ? " " + cls : ""); }
   function calBusy(on) {
     $("calgo").classList.toggle("busy", on); $("calgo").textContent = on ? "Cancel" : "Auto-sync timing";
-    $("callisten").disabled = on; $("calprog").style.display = on ? "block" : "none"; if (on) $("calact").hidden = true;
+    $("callisten").disabled = on; $("calmicbtn").disabled = on; $("calprog").style.display = on ? "block" : "none"; if (on) $("calact").hidden = true;
   }
   function calProgress(text, frac) { if (text) calMsg(text); if (frac != null) $("calprog").firstElementChild.style.width = Math.round(frac * 100) + "%"; }
   function showInsecure() {
@@ -365,6 +371,7 @@
     const why = (R.reasons && R.reasons[0]) || R.error || "no clear answer";
     if (R.error === "cancelled") { $("calact").hidden = true; return calMsg("Cancelled."); }
     if (R.error === "insecure") { $("calact").hidden = true; return showInsecure(); }
+    if (R.needMicCal) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Heard the beeps " + Math.round(R.rawMs) + " ms late, but I can\u2019t tell how much of that is this phone\u2019s microphone (on Android it can be 100\u2013300 ms). Nothing was changed. Do the one-time \u201cMicrophone delay\u201d step below (Bluetooth off), then run this again."; $("calmic").open = true; return; }
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure it reliably (" + why + "). Nothing was changed."; return; }
     $("calundo").hidden = false; calPrev = R.previousOffsetMs;
     const unc = R.uncMs != null ? " \u00b1" + R.uncMs : "";
@@ -372,6 +379,34 @@
     if (R.level === "high") { $("calmsg").className = "hint ok"; $("calmsg").textContent = "Done: timing set to " + sgn(R.offsetMs) + " ms" + unc + " (high confidence)."; }
     else { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Timing set to " + sgn(R.offsetMs) + " ms" + unc + " (medium confidence" + (R.reasons && R.reasons[0] ? ": " + R.reasons[0] : "") + "). Tap Try again somewhere quieter for a surer result."; }
     try { localStorage.setItem("phonesync.lastCal", JSON.stringify({ ms: R.offsetMs, level: R.level, mode, engine: offEngine(), t: Date.now() })); } catch (e) {}
+  }
+  const fmt = (x) => (x == null ? "n/a" : (Math.round(x * 10) / 10) + " ms");
+  function calReadout(R) {
+    const D = R && R.debug; if (!D) return;
+    const lines = [
+      "mode             " + D.mode + (D.mic ? "" : "") + "   engine " + D.engine + "   tries " + (D.tries || []).join(", "),
+      "raw loop         " + fmt(D.rawLoopMs) + "   (beep scheduled -> heard by the microphone)",
+      "engine claim     " + fmt(D.engineClaimMs) + "   (output latency the player already compensates)",
+      "residual         " + fmt(D.residualMs) + "   (raw loop - engine claim)",
+      "mic delay used   " + fmt(D.inMs) + "   (" + (D.inSource || "n/a") + ")" + (D.micReportedMs != null ? "   track reports " + fmt(D.micReportedMs) : ""),
+      "measured         " + fmt(D.measuredMs) + "   (residual - mic delay)",
+      "applied          " + (D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
+      "bluetooth guess  " + (D.btLikely ? "yes" : "no") + "   ctx " + D.ctxRate + " Hz  base " + fmt(D.baseLatMs) + "  out " + fmt(D.ctxOutLatMs),
+      "mic              " + (D.mic || "?") + "   echo-cancel " + D.echoCancel,
+      "result           " + (R.ok ? R.level : "none") + (R.reasons && R.reasons[0] ? "  - " + R.reasons[0] : "")];
+    $("caldbg").textContent = lines.join("\n");
+    try { client.extraDiag = { calMode: D.mode, calEngine: D.engine || "", calSrc: D.inSource || "", calLevel: R.ok ? R.level : "none", calRawMs: D.rawLoopMs, calClaimMs: D.engineClaimMs, calResidualMs: D.residualMs, calInMs: D.inMs, calAppliedMs: D.appliedMs == null ? 0 : D.appliedMs }; client._maybeTel && client._maybeTel(); } catch (e) {}
+  }
+  function micNow() {
+    try { const st = JSON.parse(localStorage.getItem("phonesync.micLat.v1") || "null");
+      $("calmicnow").textContent = st ? "Saved for this phone: " + st.ms + " ms (" + new Date(st.t).toLocaleDateString() + ")." : "Not measured yet on this phone."; } catch (e) {}
+  }
+  function showMicResult(R) {
+    calBusy(false); $("calprog").firstElementChild.style.width = "0"; $("calact").hidden = true; calReadout(R);
+    if (R.error === "cancelled") return calMsg("Cancelled.");
+    if (R.error === "insecure") return showInsecure();
+    if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure the microphone (" + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + "). Nothing was saved."; return; }
+    $("calmsg").className = "hint ok"; $("calmsg").textContent = "Microphone delay measured: " + R.micMs + " ms (saved on this phone). Now turn Bluetooth back on and tap Auto-sync timing."; micNow();
   }
   function startCal(mode) {
     if (cal && cal.busy) { cal.abort(); return; }
@@ -381,10 +416,11 @@
       getOffsetMs: curOff, setOffsetMs: setOff, onProgress: calProgress, simRoom: window.__xlSimRoom });
     try { cal.prepare(); } catch (e) {}
     calBusy(true); calMsg("Starting...", 0.02);
-    cal.run(mode).then((R) => { window.__xlLastCal = R; showResult(R, mode); }, (e) => { calBusy(false); calMsg("Auto-sync failed: " + e, "bad"); });
+    cal.run(mode).then((R) => { window.__xlLastCal = R; calReadout(R); if (mode === "mic") showMicResult(R); else showResult(R, mode); }, (e) => { calBusy(false); calMsg("Auto-sync failed: " + e, "bad"); });
   }
   $("calgo").addEventListener("click", () => startCal("own"));
   $("callisten").addEventListener("click", () => startCal("listen"));
+  $("calmicbtn").addEventListener("click", () => startCal("mic")); micNow();
   $("calagain").addEventListener("click", () => startCal(window.__xlLastCal && window.__xlLastCal.mode === "listen" ? "listen" : "own"));
   $("calundo").addEventListener("click", () => { if (calPrev != null) { setOff(calPrev); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
   try {

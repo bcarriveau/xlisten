@@ -12,8 +12,13 @@ https link (`docs/19`), because browsers only allow the microphone on secure pag
 4. The recording is cross-correlated with the known train (band-limited, whitened, so reflections/rumble matter little).
    It uses the first strong arrival (direct sound), checks that the burst spacing matches, and measures the arrival time.
 5. **Offset = arrival - the time the player claims the sound is audible - the microphone's own delay.** The claim comes
-   from `getOutputTimestamp` (Web Audio) or the element's `currentTime` line; the mic delay is an assumed 25 ms Android /
-   20 ms iOS and desktop (or the track's reported latency). This assumption is the main error source.
+   from `getOutputTimestamp` (Web Audio) or the element's `currentTime` line (so the output latency the engine already
+   compensates is **not** counted twice: `residual = raw loop - engine claim`, `applied = residual - mic delay`).
+   The mic delay is the one thing the chirp cannot see. **0.6.1:** in order of trust it is (a) *measured on this phone* by
+   the one-time "Measure this phone's microphone" step (phone speaker, Bluetooth off, where the output claim is accurate, so
+   what is left is the microphone path), stored in the phone's `localStorage`; (b) the track's reported latency; (c) a
+   typical 25 ms. With (b)/(c) a result bigger than 150 ms is **held back** (nothing changes) because on Android the
+   microphone path alone can add 100-300 ms; a result over 250 ms with no Bluetooth/car sign is also refused.
 6. **Confidence** (high / ok / low) from signal-to-noise, how many of the 8 beeps were found, how evenly they landed,
    gaps in the recording and clipping. Low -> nothing is changed and it says why. If it is not sure it tries a second time
    and uses the mean (two tries more than 30 ms apart = refuse).
@@ -21,6 +26,15 @@ https link (`docs/19`), because browsers only allow the microphone on secure pag
    Result is rounded to 5 ms, applied through the normal offset (stored per engine), with **Undo**.
 
 The microphone is used for about 10 s, nothing is recorded to disk or sent anywhere.
+
+## 0.6.1: the 300 ms bug (Android + Bluetooth speaker)
+Reported: Auto-sync always set 300+ ms and the sound was clearly worse than 0. Not reproduced on real hardware (no phone
+here). **Proven** (simulation): a microphone path with a fixed extra delay is indistinguishable from a late speaker, and the
+0.6.0 code assumed 25 ms; a 300 ms mic path produced exactly "+275 ms applied" (`demo/autosync-browser.js --only mic`).
+**Inferred, not proven**: that Chrome on that Android phone really has a ~300 ms input path (Web Audio input is buffered
+separately from output, and the engine already compensates the ~160 ms Bluetooth output latency it reports, so a true
+Bluetooth surplus of 300 ms would not have sounded worse than 0). The new readout (page: *Details*, `status.html`, `status.json`
+`calRawMs / calClaimMs / calResidualMs / calInMs / calAppliedMs`) shows the numbers from a real phone to confirm or refute it.
 
 ## Cars, Bluetooth, CarPlay
 - It measures what comes out of the chosen output, so Bluetooth/car delay is included. Connect the phone to the car/headset

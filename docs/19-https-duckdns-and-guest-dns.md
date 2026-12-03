@@ -77,13 +77,25 @@ local record above is the main path.
 ## What does not need HTTPS
 Listening, Adjust timing, status and the show itself. Only the microphone (and the screen Wake Lock) need the secure link.
 
-## Updating the app from Studio Code Server (zip upload)
-1. In Studio Code Server's file tree, delete the folder `/addons/phonesync` (if it exists), then drag `phonesync-addon.zip`
-   onto `/addons`.
-2. In its terminal: `cd /addons && unzip phonesync-addon.zip && rm phonesync-addon.zip`. The zip holds the folder
-   `phonesync/`.
-3. **Settings → Apps → App Store → ⋮ → Check for updates**, open **FPP Phone Sync**, **Update/Rebuild** and **Start**.
-   The log must say `0.6.0`.
+## Installing and updating the app (GitHub repository, one path)
+1. **Settings → Apps → Install app → ⋮ → Repositories**, add `https://github.com/bcarriveau/xlisten`, **Add**, **Close**.
+2. Reload the page, open **FPP Phone Sync** (under *FPP Phone Sync add-ons*), **Install**.
+3. Open its **Configuration** and set `ssl: true`, `domain: yourname.duckdns.org` (options are not carried over from a
+   local copy; re-enter them). **Start**. The log says the version, `Music folder: /media/phonesync (N files)` and `HTTPS on :8443`.
+4. **Updates:** HA shows an **Update** button on the app when a new version is on GitHub (⋮ → Check for updates to look now).
+
+### Moving from the old local copy (one time)
+The GitHub app and the local app in `/addons/phonesync` are different apps (different slug), so do this once:
+1. Install the GitHub one as above and enter its options. (Only one of the two can listen on ports 8099/8443.)
+2. **Stop and uninstall** the old *local* **FPP Phone Sync** (Settings → Apps; the one under *Local add-ons*).
+3. In Studio Code Server, delete the folder **`/addons/phonesync`** and nothing else.
+4. **Do not touch `/media/phonesync`.** That is where the music lives; it is a different folder.
+5. Start the GitHub app; check the log says `Music folder: /media/phonesync (17 files)`.
+
+### Fallback: upload a zip from Studio Code Server
+Only if GitHub is unreachable from HA. Delete `/addons/phonesync`, drag `phonesync-addon.zip` onto `/addons`, then in the
+terminal `cd /addons && unzip phonesync-addon.zip && rm phonesync-addon.zip` (the zip holds the folder `phonesync/`), then
+**Check for updates → Rebuild → Start**.
 
 ## Troubleshooting
 | Symptom | Likely cause |

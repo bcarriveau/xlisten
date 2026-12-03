@@ -146,6 +146,7 @@ async function poll() {
                  `song-change wakes ${f(p.wakes)}  worker timer ${p.worker ? "yes" : "no"}\n` +
                  `re-anchor budget left ${f(p.wdBudgetLeft)}  soft (suppressed) ${f(p.wdSuppressed)}  backoff ${f(p.wdBackoffS, " s")}\n` +
                  `clock steps ${f(p.clockSteps)}  ±${f(p.clkUncMs, " ms")}  skew ${f(p.clkSkewPpm, " ppm")}  latency steps ${f(p.latSteps)}  context jumps ${f(p.ctxJumps)}  drift resets ${f(p.driftResets)}\n` : "") +
+      (p.calMode ? `auto-sync (${p.calMode}, ${f(p.calEngine)}, ${f(p.calLevel)}): raw loop ${f(p.calRawMs, " ms")} - engine claim ${f(p.calClaimMs, " ms")} = residual ${f(p.calResidualMs, " ms")}; mic delay ${f(p.calInMs, " ms")} (${f(p.calSrc)}); applied ${f(p.calAppliedMs, " ms")}\n` : "") +
       (p.rateChanges != null ? `rate changes ${p.rateChanges}  stalled-by-rate-change ${p.rateHiccups || 0}${p.rateUnsafe ? " (seek-only)" : ""}\n` : "") +
       `drift ${f(p.driftPpm, " ppm")}  seeks ${f(p.seeks)}\nrates ${p.rh || "–"}\n${dev} ${br}` :
       "(old player: no diagnostics - reload the phone page)";

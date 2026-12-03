@@ -2,7 +2,7 @@
 
 ## Immediate next prototype steps
 0. **v0.3 (Home Assistant add-on) on Bill's hardware:**
-   - Install `ha-addon/phonesync` on the HA Pi as a local add-on. It builds there for aarch64/armv7; only amd64 was
+   - Install `phonesync/` on the HA Pi as a local add-on. It builds there for aarch64/armv7; only amd64 was
      built here.
    - Copy the music to `/media/phonesync`.
    - On the Pi, set `ForwardTo` = `<HA-IP>:32399` and `ServeLocally` = off.

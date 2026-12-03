@@ -14,18 +14,26 @@ the lights. It works like PulseMesh, but nothing leaves your network.
                                            |  audio, player page
 ```
 
-## 1. Install
-1. Copy the `phonesync` folder to `/addons/` on HA, using the Samba or SSH
-   add-on. Or add this repository under **Settings → Add-ons → Add-on
-   Store → ⋮ → Repositories**.
-2. Click **Check for updates** in the store. **FPP Phone Sync** then appears
-   under *Local add-ons*. Install it.
-3. Put the show audio in **`/media/phonesync`**. It is the same audio as in
+## 1. Install (one path, with updates from HA's own Update button)
+1. In Home Assistant: **Settings → Apps → Install app** (the App store; older versions say *Add-ons → Add-on Store*).
+2. Top right **⋮ → Repositories**, paste `https://github.com/bcarriveau/xlisten`, **Add**, **Close**.
+3. Reload the store page. Under **FPP Phone Sync add-ons** open **FPP Phone Sync** and **Install**. It builds on your box
+   the first time (a few minutes).
+4. Put the show audio in **`/media/phonesync`**. It is the same audio as in
    FPP's `music` folder, with the **same file names**: `Song.mp3` for the
    `Song.mp3` media entry, or for a sequence-only `Song.fseq`. Any of these
    work: mp3, m4a, aac, ogg, wav, flac. The Samba add-on shows the folder as
    the `media` share.
-4. Start the add-on. Then open `http://<HA-IP>:8099/` on a phone.
+5. Set the options (`ssl: true`, `domain: yourname.duckdns.org`, see section 3), **Start**, then open
+   `http://<HA-IP>:8099/` on a phone.
+
+**Updates.** When a new version is pushed to GitHub, HA shows an **Update** button on the app within a few hours. To check
+now: **Settings → Apps → Install app → ⋮ → Check for updates**. Click **Update**; it rebuilds and restarts. Your options
+and `/media/phonesync` are kept. The version must go up for HA to offer it (the maintainer bumps `version` in
+`phonesync/config.yaml` for every release).
+
+*Older way (local app, no automatic updates):* copy the `phonesync` folder to `/addons/` with Samba or Studio Code Server and
+**Check for updates**; it shows under *Local add-ons*. Do not run both at once, the two are separate apps.
 
 ## 2. Point FPP at the add-on
 In FPP, go to **Content Setup → Phone Sync** and set:

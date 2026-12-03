@@ -452,6 +452,7 @@
         plat: this.o.platform || "",
         vis: root.document && root.document.visibilityState || "",
         ...(a.diag ? a.diag() : {}),
+        ...(this.extraDiag || {}),   // the page's last Auto-sync measurement (calRawMs ...), shown on status.html
         rh: this.rateHist.map((x) => x.toFixed(4)).join(" "),
       };
     }

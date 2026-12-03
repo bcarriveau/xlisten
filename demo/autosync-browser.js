@@ -139,6 +139,48 @@ const runCal = async (page, mode, waitMs) => {
     }
   }
 
+  // ---- 0.6.1: a phone whose microphone path is slow (Android: ~300 ms) with a Bluetooth speaker the engine already knows about ----
+  // Simulated room: the speaker is exactly as late as the player believes (extra 0) but the microphone adds 300 ms.
+  // Old behaviour: the 300 ms became the timing offset (clearly out of sync).  Now: held back, then the one-time microphone
+  // measurement (phone speaker) learns the 300 ms, and the next Auto-sync reads ~0 and changes nothing.
+  if (want("mic")) {
+    const room = { extraDelayMs: 0, micDelayMs: 300, micUnknown: true, noise: 0.01, gain: 0.5 };
+    const { ctx, page } = await open(browser, ANDROID, room);
+    await page.click("#go"); await page.waitForTimeout(6000);
+    const r1 = await runCal(page, "own");
+    console.log(`0.6.1 slow microphone (300 ms), mic delay unknown: ok=${r1.ok} level=${r1.level} raw=${r1.rawMs && r1.rawMs.toFixed(1)} offset=${r1.offsetMs} held="${(r1.reasons || [])[0]}"`);
+    check(!r1.ok && r1.offsetMs == null, "a ~300 ms answer with an unmeasured microphone is NOT applied");
+    check(await page.evaluate(() => window.__xlLastCal === null && document.getElementById("calmic").open), "the page opens the microphone step");
+    check(await page.evaluate(() => /Nothing was changed/.test(document.getElementById("calmsg").textContent)), "the page says nothing was changed");
+    // the offset really stayed 0
+    check(await page.evaluate(() => (document.getElementById("offv").dataset.ms || "0") === "0"), "timing still 0");
+    // one-time microphone measurement, phone speaker
+    await page.evaluate(() => { document.getElementById("calmic").open = true; });
+    await page.click("#calmicbtn");
+    await page.waitForFunction(() => window.__xlLastCal, null, { timeout: 90000 });
+    const rm = await page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; return { ok: r.ok, micMs: r.micMs, level: r.level, reasons: r.reasons, dbg: document.getElementById("caldbg").textContent, saved: localStorage.getItem("phonesync.micLat.v1") }; });
+    console.log(`  microphone measurement: ok=${rm.ok} micMs=${rm.micMs} level=${rm.level} saved=${rm.saved}`);
+    check(rm.ok && Math.abs(rm.micMs - 300) <= 30, "the microphone delay is measured as ~300 ms (" + rm.micMs + ")");
+    check(/raw loop/.test(rm.dbg) && /residual/.test(rm.dbg), "the page shows the raw loop / residual readout");
+    // now the real run must read about 0 (the saved measurement is in this phone's localStorage)
+    const r2 = await runCal(page, "own");
+    console.log(`  second Auto-sync: ok=${r2.ok} level=${r2.level} raw=${r2.rawMs && r2.rawMs.toFixed(1)} measured=${r2.measuredMs && r2.measuredMs.toFixed(1)} offset=${r2.offsetMs} noCorrection=${r2.noCorrection}`);
+    check(r2.ok && Math.abs(r2.measuredMs) <= 35 && (r2.offsetMs || 0) === 0, "after the microphone is known the result is ~0 and nothing is shifted (offset " + r2.offsetMs + ")");
+    // status.json readout reaches the server
+    await page.waitForTimeout(3500);
+    const st = await (await fetch(`http://127.0.0.1:${PORT}/status.json`)).json();
+    const ph = (st.phones || []).find((p) => p.calMode);
+    console.log("  status.json phone calibration fields: " + JSON.stringify(ph && { calMode: ph.calMode, calRawMs: ph.calRawMs, calClaimMs: ph.calClaimMs, calResidualMs: ph.calResidualMs, calInMs: ph.calInMs, calSrc: ph.calSrc, calAppliedMs: ph.calAppliedMs }));
+    info(!!ph, "status.json carries the Auto-sync readout (only with the 0.6.1 server build; the checked-in server binary may be older)");
+    await ctx.close();
+    // a genuine +230 ms Bluetooth delay with the mic delay measured/known: applied
+    const b = await open(browser, ANDROID, { extraDelayMs: 230, micDelayMs: 0, noise: 0.01, gain: 0.5 });
+    await b.page.click("#go"); await b.page.waitForTimeout(6000);
+    const r3 = await runCal(b.page, "own");
+    check(r3.ok && r3.offsetMs > 180 && r3.offsetMs < 260, "a real 230 ms Bluetooth delay (mic known) is still applied (" + r3.offsetMs + ")");
+    await b.ctx.close();
+  }
+
   // ---- nothing audible: refuse, change nothing ----------------------------------------------------------------------------------
   if (want("silent")) {
     const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: 100, noise: 0.02, gain: 0 });

@@ -3,11 +3,11 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-## Where we are (v0.6.0)
+## Where we are (v0.6.1)
 
 **Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
 run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.0** (the FPP plugin stays 0.5.0).
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.1** (the FPP plugin stays 0.5.0).
 
 | Area | State |
 |---|---|
@@ -48,14 +48,22 @@ The small jumps in a phone's graph are seeks when it joined.
   gentle **playbackRate** nudges (hard seek if more than about 120 ms off). An **Adjust timing** control handles Bluetooth or the car.
 - Visitors scan a **QR code** (printable sign at `http://<fpp>:8099/qr.html`).
 
+## Install the Home Assistant app from this repository
+1. **Settings → Apps → Install app** (older HA: *Add-ons → Add-on Store*) **→ ⋮ → Repositories**.
+2. Add `https://github.com/bcarriveau/xlisten` and close the dialog; reload the page.
+3. Open **FPP Phone Sync** under *FPP Phone Sync add-ons* → **Install** (it builds on your box) → set the options
+   (`ssl: true`, `domain: yourname.duckdns.org`; see `docs/19-https-duckdns-and-guest-dns.md`) → **Start**.
+4. **Updates arrive through HA's own Update button** (⋮ → Check for updates to look now), like FPP's Plugin Manager does for
+   the plugin. The music stays in `/media/phonesync`. Moving from a local copy in `/addons/phonesync`: see docs/19.
+
 ## Two ways to run it
 | Setup | Who serves phones | When |
 |---|---|---|
-| **FPP + Home Assistant add-on** (recommended when the show Pi is on Wi-Fi) | `ha-addon/phonesync` on a wired HA box: player, audio, WebSocket, **HTTPS/wss** | The plugin on the show Pi only forwards timing (`ForwardTo`, ~5 KB/s) |
+| **FPP + Home Assistant add-on** (recommended when the show Pi is on Wi-Fi) | `phonesync/` (a Home Assistant add-on repository) on a wired HA box: player, audio, WebSocket, **HTTPS/wss** | The plugin on the show Pi only forwards timing (`ForwardTo`, ~5 KB/s) |
 | **Plugin only** | The plugin on the FPP itself (port 8099) | Wired FPP, small crowds, quick start |
 
 Add-on setup, HTTPS (Let's Encrypt/DuckDNS via DNS-01) and name-based guest access are in
-`ha-addon/phonesync/DOCS.md` and **`docs/08-ha-addon-https-dns.md`**. The add-on can also run without the plugin, from
+`phonesync/DOCS.md` and **`docs/08-ha-addon-https-dns.md`**. The add-on can also run without the plugin, from
 plain FPP MultiSync, but with coarser timing.
 
 ## Install (on FPP)
@@ -82,7 +90,7 @@ v1 relay format, for comparison).
 | `src/MiniServer.*` | dependency-free HTTP/1.1 + WebSocket server (poll thread, Range, keep-alive) |
 | `src/Forward.h` | `PSYN` UDP relay format: plugin → standalone server |
 | `server/` | `phonesync-server`: standalone server (relay or plain MultiSync in, phones out), used by the HA add-on |
-| `ha-addon/` | Home Assistant add-on repository (`phonesync/`: config, Dockerfile, nginx TLS, `run.sh`, DOCS) |
+| `repository.yaml`, `phonesync/` | Home Assistant add-on ("app") repository: config, Dockerfile, nginx TLS, `run.sh`, DOCS |
 | `www/` | `index.html` player, `welcome.html` portal landing/hand-off, `sync-engine.js` (sync controller), `qr.html` sign, `qrcode.js` (MIT, K. Arase) |
 | `harness/` | `fpp-sim`: runs the real plugin with simulated or real-UDP MultiSync; shims for FPP 10+ and 9.5 API shapes |
 | `test/` | headless end-to-end sync test, 300-client stress test |

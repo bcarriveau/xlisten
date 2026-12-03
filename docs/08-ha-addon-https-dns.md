@@ -177,7 +177,7 @@ QR code: open `https://<name>.duckdns.org:8443/qr.html` from a laptop
 on the guest network. The URL box is editable. Print it.
 
 ## 8.6 Verified here (Docker, amd64)
-- The add-on image builds from `ha-addon/phonesync`, about 47 MB, on the HA
+- The add-on image builds from `phonesync/`, about 47 MB, on the HA
   base image `amd64-base:3.20`, which includes bashio.
 - The options file controls everything (`/data/options.json`).
 - **HTTPS with a certificate verified for its name:** the player page loads,

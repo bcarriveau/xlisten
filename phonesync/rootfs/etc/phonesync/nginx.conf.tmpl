@@ -25,6 +25,9 @@ http {
         ssl_session_cache shared:SSL:4m;
         ssl_session_timeout 1h;
 
+        # Someone typed http:// on the https port (nginx reports that as error 497): send them to https.
+        error_page 497 301 https://$host:$server_port$request_uri;
+
         # Sync channel: keep latency low and the connection open for the whole show.
         location = /ws {
             proxy_pass http://%%BACKEND%%;
