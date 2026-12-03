@@ -183,9 +183,10 @@
           const am = a.measuredMs != null ? a.measuredMs : 0, bm = b.measuredMs != null ? b.measuredMs : 0;
           if (a.noCorrection && b.noCorrection) {
             best = Object.assign({}, a, { offsetMs: 0, level: "high", agreed: true, noCorrection: true, measuredMs: (am + bm) / 2 });
-          } else if (Math.abs(am - bm) <= 12) {
-            const avg = (a.offsetMs + b.offsetMs) / 2;
-            best = Object.assign({}, a, { offsetMs: Math.round(avg / 5) * 5, level: "high", agreed: true, noCorrection: false });
+          } else if (Math.abs(am - bm) <= 30) {      // the two tries differ by what the output clock and the microphone can explain: use the mean, 'ok' unless they are close
+            const avg = (a.offsetMs + b.offsetMs) / 2, close = Math.abs(am - bm) <= 12;
+            best = Object.assign({}, a, { offsetMs: Math.round(avg / 5) * 5, level: close ? "high" : "ok", agreed: close, noCorrection: false });
+            if (!close) best.reasons = (best.reasons || []).concat(["the two tries differed by " + Math.round(Math.abs(am - bm)) + " ms"]);
           } else { best = Object.assign({}, a, { level: "low", offsetMs: null, applied: false, reasons: ["two tries gave different answers (" + Math.round(a.measuredMs) + " and " + Math.round(b.measuredMs) + " ms): noise or movement"] }); }
         }
         Object.assign(R, best);
@@ -318,6 +319,7 @@
         };
         const wA = win(0.2, 5.2, 0.5, 3.0), wB = win(6.5, 11.5, 0.5, 3.0);
         if (!wA || !wB) { A.level = "low"; A.reasons = ["the show song is too short or just ended: try again while a longer song is playing"]; return A; }
+        if (root.__xlDump) root.__xlDump = { fs, refFs: refAudio.fs, recA: Array.from(wA.rec), recB: Array.from(wB.rec), refA: Array.from(wA.ref), refB: Array.from(wB.ref) };   // test/debug hook
         const m = XL.locateDualAB(wA.rec, wB.rec, wA.ref, wB.ref, fs, { searchLo: 0.15 * fs, searchHi: 1.6 * fs });
         A.measure = { refZ: m.refZ, phoneZ: m.phoneZ, ratio: m.ratio, gamma: m.gamma, two: m.two };
         const dec = XL.decideDual(m, d.getOffsetMs());

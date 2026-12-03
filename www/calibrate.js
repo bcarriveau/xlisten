@@ -296,7 +296,11 @@
     const gScale = zB !== 0 ? zA / zB : 1;                                  // cancel the reference peak itself (exactly zero at its lag)
     for (let i = 0; i < n; i++) d[i] = cA[i] / sA - gScale * cB[i] / sB;
     const dsig = robustSigma(d, 0, n);
-    const ph = peakIn(d, dsig, Math.max(lo, pr.i + o.phoneLoMs / 1000 * fs), Math.min(hi, pr.i + o.phoneHiMs / 1000 * fs), lead, 0.5, sep);
+    // The reference's own peak leaves a little residue right next to itself in d (the two windows hold different stretches of the
+    // sound), so a "phone" within 3 ms of the radio is not believed from d: the aligned test below (gamma) covers that case.
+    const excl = Math.round(0.003 * fs), pLo = Math.max(lo, pr.i + o.phoneLoMs / 1000 * fs), pHi = Math.min(hi, pr.i + o.phoneHiMs / 1000 * fs);
+    const phA = pr.i - excl > pLo ? peakIn(d, dsig, pLo, pr.i - excl, lead, 0.5, sep) : null, phB = pHi > pr.i + excl ? peakIn(d, dsig, pr.i + excl, pHi, lead, 0.5, sep) : null;
+    const ph = phA && phB ? (phA.z > phB.z ? phA : phB) : (phA || phB);
     out.phoneZ = ph ? ph.z : 0;
     // The two windows hold different stretches of the sound, so the reference's own echoes do not cancel perfectly in d:
     // a real phone must stand clearly above that residue (at least minRatio of the reference's height in window A).
