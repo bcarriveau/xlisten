@@ -3,7 +3,35 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-**Status: prototype (v0.4.1).** Compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been run inside a **real FPP 9.5.3 fppd** (Docker on x86). Headless Chrome phones settled within about **5 ms** (median) of fppd position. **Not yet tested on a real Pi, UniFi guest network, or physical phones.** See `demo/`.
+## Where we are (v0.4.1)
+
+**Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
+run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.4.1** (or the plugin alone).
+
+| Area | State |
+|---|---|
+| FPP plugin (9.5+), MultiSync timing, `ForwardTo` relay | works in the real-fppd Docker demo; **not yet run on a real Pi or a UniFi guest network** |
+| Home Assistant add-on (player, audio, WebSocket, optional HTTPS) | installs and runs on Bill's HA; plain HTTP today (so no Screen Wake Lock) |
+| **Android Chrome** | Web Audio engine (measures what is at the speaker, `getOutputTimestamp`) is the default, with a playing keep-alive `<audio>` element + Media Session so it should keep playing with the **screen off**; falls back to the standard player. Drift on the standard player was fixed in 0.4.0 (`preservesPitch=false`). **Screen-off behaviour is built from documented Chrome behaviour and tests, but still needs a real-phone check** (`docs/13-android-screen-off.md`) |
+| **iPhone / iPad** | standard `<audio>` player, `audioSession='playback'`, rare rate changes with automatic fallback to seek-only. **No real iPhone has been tried**; choices are documented-behaviour guesses (`docs/14-ios.md`) |
+| Visitor controls | one big button; a collapsed **Adjust timing** panel (default 0 ms, tap -50/-5/+5/+50, Reset to 0) saved separately for each engine |
+| Diagnostics | `/status.html`: per-phone card with engine, clock source, output latency, rates, stalls/recoveries, and an iOS badge |
+
+Not done yet: auto-calibration for Bluetooth/cars (`docs/09`, `docs/11`), real-device tests, HTTPS on the guest network.
+
+### Screenshots
+These are from the **simulated** show (`harness/fpp-sim`, short test tracks, headless Chrome standing in for phones; regenerate with
+`demo/readme-shots.js`). The page code is the real code.
+
+| Android Chrome (Web Audio) | iPhone (standard player) | Adjust timing opened |
+|---|---|---|
+| ![Android player](docs/images/player-android-webaudio.png) | ![iPhone player](docs/images/player-iphone-element.png) | ![Timing panel](docs/images/player-timing-panel.png) |
+
+`/status.html` with four phones: two simulated, one Android Chrome on Web Audio, one iPhone user agent (flagged, standard player).
+The small jumps in a phone's graph are seeks when it joined.
+
+![Status page](docs/images/status-page.png)
 
 ## How it works
 - An FPP C++ plugin registers as a **MultiSyncPlugin**, the same pattern as fpp-LoRa. It gets every media and sequence
@@ -12,7 +40,7 @@ A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
   served by the plugin's own small web server (default port **8099**). The same server provides the **web player** and
   your existing **music files** (`<media>/music`, with HTTP Range).
 - The phone estimates the clock offset with NTP-style pings, seeks to the current position, then keeps locked with
-  gentle **playbackRate** nudges (hard seek if more than about 120 ms off). A **delay slider** handles Bluetooth or the car.
+  gentle **playbackRate** nudges (hard seek if more than about 120 ms off). An **Adjust timing** control handles Bluetooth or the car.
 - Visitors scan a **QR code** (printable sign at `http://<fpp>:8099/qr.html`).
 
 ## Two ways to run it
@@ -51,7 +79,7 @@ add-on), `ServeLocally` (turn off when the add-on serves the phones).
 | `harness/` | `fpp-sim`: runs the real plugin with simulated or real-UDP MultiSync; shims for FPP 10+ and 9.5 API shapes |
 | `test/` | headless end-to-end sync test, 300-client stress test |
 | `tools/` | fake MultiSync UDP sender, test-audio generator |
-| `docs/` | **`07-unifi-guest-setup.md` (guest Wi-Fi on UniFi)**, **`08-ha-addon-https-dns.md`**, **`09-auto-calibration-plan.md`**, research, version differences, architecture, testing, network/QR/captive portal, next steps |
+| `docs/` | **`07-unifi-guest-setup.md` (guest Wi-Fi on UniFi)**, **`08-ha-addon-https-dns.md`**, **`09-auto-calibration-plan.md`**, **`12-android-chrome-drift.md`**, **`13-android-screen-off.md`**, **`14-ios.md`**, `images/` (README screenshots), research, version differences, architecture, testing, network/QR/captive portal, next steps |
 | `demo/` | Docker FPP 9.5.3 demo, measurement script, screenshots, one-command `run-demo.sh` |
 | `pluginInfo.json`, `Makefile`, `scripts/`, `menu.inc`, `*.php` | standard FPP plugin packaging |
 
@@ -69,7 +97,8 @@ node test/stress-clients.js 300
 make -C server && node test/headless-sync-test.js --server     # phones on the standalone server, timing relayed from the plugin
 node test/controller-sim-test.js                                # fast fake-clock controller test (element + Web Audio models)
 node test/webaudio-player-test.js                               # screen-off recovery, stream-route latency, memory, fallback
-(cd demo && node browser-smoke.js)                              # real headless Chrome: element and ?engine=webaudio paths
+(cd demo && node browser-smoke.js)                              # real headless Chrome: engine choice, keep-alive/stream routes, fallback, suspend recovery
+(cd demo && node offset-persist.js)                             # timing control: per-engine storage, reset, closed by default
 test/addon-sources-in-sync.sh                                   # HA add-on's vendored sources are current
 ```
 
