@@ -106,7 +106,7 @@
 
     // ---- microphone ---------------------------------------------------------------------------------------------
     async _openMic() {
-      if (this.d.simRoom) return { stream: null, note: "simulated room", settings: this.d.simRoom.micSettings || {}, requested: {}, label: "", outLabels: [] };
+      if (this.d.simRoom) { const st = this.d.simRoom.micSettings || {}; return { stream: null, note: "simulated room", settings: st, requested: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: { ideal: 0 } }, retried: st.echoCancellation === true ? "still on" : false, label: "", outLabels: [], processing: st.echoCancellation === true || st.noiseSuppression === true || st.autoGainControl === true }; }
       const base = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: { ideal: 0 } };
       let stream = await navigator.mediaDevices.getUserMedia({ audio: base });
       let note = "", pick = null, btOut = false, outLabels = [];
@@ -214,15 +214,24 @@
     static routeKey() { return "phonesync.offByRoute.v1"; }
     static saveRouteOffset(engine, sig, ms) { try { const o = JSON.parse(root.localStorage.getItem(AutoSync.routeKey()) || "{}"); o[engine + "@" + sig] = { ms, t: Date.now() }; root.localStorage.setItem(AutoSync.routeKey(), JSON.stringify(o)); } catch (e) {} }
     static loadRouteOffset(engine, sig) { try { const o = JSON.parse(root.localStorage.getItem(AutoSync.routeKey()) || "{}"); return o[engine + "@" + sig] || null; } catch (e) { return null; } }
+    // state of the microphone track right now (call BEFORE _closeMic)
+    _micState(mic) {
+      const tr = mic && mic.stream && mic.stream.getAudioTracks ? mic.stream.getAudioTracks()[0] : null;
+      if (!tr) return null;
+      let id; try { id = tr.getSettings && tr.getSettings().deviceId; } catch (e) {}
+      return { state: tr.readyState, muted: tr.muted, id };
+    }
     _evalRoute(rt, results, mic) {
       const base = rt.before.med; let delta = 0;
       const seen = [rt.open.med, rt.after && rt.after.med].concat(results.map((r) => r.latMedMs)).filter((x) => x != null && isFinite(x));
       for (const x of seen) delta = Math.max(delta, Math.abs(x - base));
       let step = 0; for (const r of results) if (r.latMaxMs != null) step = Math.max(step, r.latMaxMs - r.latMinMs);
       rt.deltaMs = delta; rt.stepMs = step;
-      const tr = mic && mic.stream && mic.stream.getAudioTracks ? mic.stream.getAudioTracks()[0] : null;
-      if (tr && tr.readyState && tr.readyState !== "live") rt.trackLost = true;
-      try { const id = tr && tr.getSettings && tr.getSettings().deviceId; if (rt.micDeviceId && id && id !== rt.micDeviceId) rt.trackLost = true; } catch (e) {}
+      // The microphone's state is taken BEFORE we stop it (rt.micEnd, see _micState): stopping a track sets readyState to "ended" at once,
+      // so reading it afterwards would make every clean run look like "the microphone stopped" (0.6.2 pre-release bug, fixed).
+      const me = rt.micEnd;
+      if (me && ((me.state && me.state !== "live") || me.muted === true || rt.micEndedEarly)) rt.trackLost = true;
+      if (me && rt.micDeviceId && me.id && me.id !== rt.micDeviceId) rt.trackLost = true;
       rt.verifiable = this._routeVerifiable();
       const why = [];
       if (rt.verifiable && delta > AutoSync.ROUTE_STEP_MS) why.push("the phone's output delay changed by " + Math.round(delta) + " ms while the microphone was on (Bluetooth can switch to call mode when the mic opens, which is not how the music will play)");
@@ -253,7 +262,7 @@
         this._say("Allow the microphone when your phone asks", 0.05);
         mic = await this._openMic(); this._check(); this._simMicOpen = true;
         R.micNote = mic.note || ""; R.micLabel = mic.label || ""; R.echoCancellation = mic.settings && mic.settings.echoCancellation;
-        try { rt.micDeviceId = mic.stream && mic.stream.getAudioTracks()[0].getSettings().deviceId; } catch (e) {}
+        try { const t0 = mic.stream && mic.stream.getAudioTracks()[0]; rt.micDeviceId = t0 && t0.getSettings().deviceId; if (t0 && t0.addEventListener) t0.addEventListener("ended", () => { if (!mic.closing) rt.micEndedEarly = true; }); } catch (e) {}
         // let the microphone (and any Bluetooth profile switch it causes) settle BEFORE the beeps
         this._say("Letting the microphone settle...", 0.08);
         await sleep(1200); this._check();
@@ -271,6 +280,7 @@
           if (k + 1 < maxTry) { this._say(k === 0 ? "Measuring a second time to be sure..." : "Not consistent yet - one more time", 0.5); await sleep(900); }
         }
         phase = "after";
+        rt.micEnd = this._micState(mic);          // while it is still open: compared with how it started, in _evalRoute
         // close the microphone BEFORE anything is changed, let the output settle, look at the route again
         this._closeMic(mic); this._simMicOpen = false; this._mute(false);
         this._say("Checking the audio output again...", 0.92);
@@ -335,7 +345,7 @@
       return R;
     }
     _trace(n) { try { if (this.d.trace) this.d.trace(n); } catch (e) {} }
-    _closeMic(mic) { this._trace("mic-closed"); try { if (mic && mic.stream) mic.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} }
+    _closeMic(mic) { if (mic) mic.closing = true; this._trace("mic-closed"); try { if (mic && mic.stream) mic.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} }
 
     // Two readings that agree (within 30 ms) are required.  Take the closest agreeing pair.
     _combine(results, agreeMs) {
@@ -353,6 +363,8 @@
       const sigLvl = a.level === "high" && b.level === "high" ? "high" : "ok";
       // The +- shown is what the independent readings actually did, not what one run thought of itself.
       const unc = Math.max(a.uncMs || 0, Math.round(pair.d), 5);
+      const dz = a.mode === "listen" ? 8 : (a.lInSource === "measured" || a.lInSource === "sim") ? 15 : 30;
+      if ((a.noCorrection && b.noCorrection) || (Math.abs((am + bm) / 2) <= dz && pair.d <= AutoSync.AGREE_MS)) { a.noCorrection = b.noCorrection = true; }
       if (a.noCorrection && b.noCorrection) return Object.assign({}, a, { offsetMs: a.mode === "listen" ? Math.round((a.offsetMs + b.offsetMs) / 10) * 5 : 0, level: pair.d <= AutoSync.CLOSE_MS ? "high" : "ok", signalLevel: sigLvl, agreed: true, noCorrection: true, measuredMs: (am + bm) / 2, readings: [am, bm], spreadMs: pair.d, uncMs: unc });
       const close = pair.d <= AutoSync.CLOSE_MS, avg = (a.offsetMs + b.offsetMs) / 2;
       const out = Object.assign({}, a, { offsetMs: Math.round(avg / 5) * 5, level: close && sigLvl === "high" ? "high" : "ok", signalLevel: sigLvl, agreed: close, noCorrection: false, measuredMs: (am + bm) / 2, readings: [am, bm], spreadMs: pair.d, uncMs: unc });

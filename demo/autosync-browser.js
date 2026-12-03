@@ -25,7 +25,7 @@ async function open(browser, ua, room, url) {
   return { ctx, page };
 }
 const runCal = async (page, mode, waitMs) => {
-  if (mode === "listen") { await page.click("#calmore summary"); await page.click("#callisten"); } else await page.click("#calgo");
+  if (mode === "listen" || mode === "own") { if (!(await page.evaluate(() => document.getElementById("calmore").open))) await page.click("#calmore summary"); await page.click(mode === "listen" ? "#callisten" : "#calbeeps"); } else await page.click("#calgo");   // "auto" = the one big button
   await page.waitForFunction(() => window.__xlLastCal, null, { timeout: waitMs || 60000 });
   return page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; return { ok: r.ok, level: r.level, offsetMs: r.offsetMs, measuredMs: r.measuredMs, rawMs: r.rawMs, noCorrection: r.noCorrection, applied: r.applied, error: r.error,
     reasons: r.reasons, routeChanged: r.routeChanged, noAutoApply: r.noAutoApply, confidence: r.confidence, debug: r.debug, estimated: r.estimated, attempts: r.attempts, engine: r.engine, outLatMs: r.outLatMs, deltaMs: r.deltaMs, reference: r.reference, measure: r.measure, previous: r.previousOffsetMs, msg: document.getElementById("calmsg").textContent, off: document.getElementById("offv").textContent, uncMs: r.uncMs, agreed: r.agreed, recPeak: r.first && r.first.recPeak, recSec: r.first && r.first.recSec, micLabel: r.micLabel, micNote: r.micNote }; });
@@ -160,7 +160,7 @@ const runCal = async (page, mode, waitMs) => {
     await page.evaluate(() => { document.getElementById("calmic").open = true; });
     await page.click("#calmicbtn");
     await page.waitForFunction(() => window.__xlLastCal, null, { timeout: 90000 });
-    const rm = await page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; return { ok: r.ok, micMs: r.micMs, level: r.level, reasons: r.reasons, dbg: document.getElementById("caldbg").textContent, saved: localStorage.getItem("phonesync.micLat.v1") }; });
+    const rm = await page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; return { ok: r.ok, micMs: r.micMs, level: r.level, reasons: r.reasons, dbg: document.getElementById("caldbg").textContent, saved: localStorage.getItem("phonesync.micLat.v2") }; });
     console.log(`  microphone measurement: ok=${rm.ok} micMs=${rm.micMs} level=${rm.level} saved=${rm.saved}`);
     check(rm.ok && Math.abs(rm.micMs - 300) <= 30, "the microphone delay is measured as ~300 ms (" + rm.micMs + ")");
     check(/raw loop/.test(rm.dbg) && /residual/.test(rm.dbg), "the page shows the raw loop / residual readout");
@@ -179,7 +179,7 @@ const runCal = async (page, mode, waitMs) => {
     const b = await open(browser, ANDROID, { extraDelayMs: 230, micDelayMs: 0, noise: 0.01, gain: 0.5 });
     await b.page.click("#go"); await b.page.waitForTimeout(6000);
     const r3 = await runCal(b.page, "own");
-    check(r3.ok && r3.offsetMs > 180 && r3.offsetMs < 260, "a real 230 ms Bluetooth delay (mic known) is still applied (" + r3.offsetMs + ")");
+    console.log("  BT test: " + JSON.stringify({ ok: r3.ok, level: r3.level, reasons: r3.reasons, err: r3.error, measured: r3.measuredMs, held: r3.debug && r3.debug.held })); check(r3.ok && r3.offsetMs > 180 && r3.offsetMs < 260, "a real 230 ms Bluetooth delay (mic known) is still applied (" + r3.offsetMs + ")");
     await b.ctx.close();
   }
 
@@ -259,6 +259,46 @@ const runCal = async (page, mode, waitMs) => {
     console.log(`microphone refused/unavailable: "${msg}"`);
     check(/Couldn|blocked|failed|microphone/i.test(msg), "a clear message when the microphone is not available");
     await ctx.close();
+  }
+
+
+  // ---- 0.6.2: the one button chooses: show-relative first when the show is playing, beeps as the fallback; settings/processing shown ----------
+  if (want("auto")) {
+    { // show playing + a radio: the big button uses the show-relative method
+      const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: 230, noise: 0.005, gain: 0.5, radio: { delayMs: 20, gain: 0.5 } });
+      await page.click("#go"); await page.waitForTimeout(8000);
+      const r = await runCal(page, "auto", 150000);
+      console.log(`auto, show + radio: mode=${r.debug && r.debug.mode} ok=${r.ok} level=${r.level} delta=${r.deltaMs && r.deltaMs.toFixed(1)} offset=${r.offsetMs} spread=${r.debug && r.debug.spreadMs}  ${(r.reasons || []).join(" | ")}`);
+      info(r.debug && r.debug.mode === "listen", "show playing: the big button used the show-relative method first");
+      info(r.ok && Math.abs(r.offsetMs - 210) <= 15, "show-relative offset about 210 (got " + r.offsetMs + ")");
+      await ctx.close();
+    }
+    { // show playing but nothing else audible: falls back to the beeps, and says why
+      const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: 230, noise: 0.005, gain: 0.5 });
+      await page.click("#go"); await page.waitForTimeout(8000);
+      const r = await runCal(page, "auto", 180000);
+      const first = await page.evaluate(() => window.__xlListenFirst && { ok: window.__xlListenFirst.ok, reasons: window.__xlListenFirst.reasons });
+      console.log(`auto, show playing, no radio: mode=${r.debug && r.debug.mode} ok=${r.ok} level=${r.level} offset=${r.offsetMs} firstTry=${JSON.stringify(first)}`);
+      check(first && first.ok === false, "the show-relative attempt gave up (nothing else audible)");
+      check(r.debug && r.debug.mode === "own" && r.ok && Math.abs(r.offsetMs - 230) <= 15, "...and the beeps took over: offset " + r.offsetMs + " (want ~230)");
+      await ctx.close();
+    }
+    { // not listening: straight to the beeps
+      const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: 230, noise: 0.005, gain: 0.5 });
+      const r = await runCal(page, "auto", 120000);
+      check(r.debug && r.debug.mode === "own" && r.ok, "not listening: beeps straight away (mode " + (r.debug && r.debug.mode) + ")");
+      await ctx.close();
+    }
+    { // the phone keeps voice processing on: shown in the details, never "high", flagged as estimated
+      const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: 230, noise: 0.005, gain: 0.5, micSettings: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, latency: 0.01, sampleRate: 48000, channelCount: 1, deviceId: "abcdef123456" } });
+      const r = await runCal(page, "own", 120000);
+      const dbg = await page.evaluate(() => document.getElementById("caldbg").textContent);
+      console.log(`voice processing left on: ok=${r.ok} level=${r.level} settings="${r.debug && r.debug.micSettings}"`);
+      check(r.debug && /ec:true/.test(r.debug.micSettings) && /ns:true/.test(r.debug.micSettings), "the track settings are captured (" + (r.debug && r.debug.micSettings) + ")");
+      check(r.ok && r.level !== "high" && r.estimated, "with voice processing on the result is never 'high' and is marked estimated");
+      check(/VOICE PROCESSING ON/.test(dbg) && /mic settings/.test(dbg), "the Details panel shows the settings and the warning");
+      await ctx.close();
+    }
   }
 
   // ---- listen to a radio: the phone mutes itself for the second half ---------------------------------------------------------------------------
