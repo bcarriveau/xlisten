@@ -18,6 +18,7 @@
  *   phonesync-server --port 8099 --www ./www --music /media/phonesync
  *                    [--bind 0.0.0.0] [--multisync-port 32320] [--relay-port 32399]
  *                    [--global-offset-ms 0] [--no-multisync]
+ *                    [--timeline-window-ms 30000]   (3000 = the 0.5.0 relay smoothing, for comparison)
  */
 #include <arpa/inet.h>
 #include <atomic>
@@ -41,7 +42,7 @@
 #include "MiniServer.h"
 #include "SyncCore.h"
 
-#define PHONESYNC_VERSION "0.5.0"
+#define PHONESYNC_VERSION "0.5.1"
 
 using namespace phonesync;
 
@@ -148,6 +149,7 @@ int main(int argc, char** argv) {
     MiniServer::Config cfg;
     int msPort = 32320, relayPort = 32399, globalOffsetMs = 0;
     bool multisync = true;
+    double tlWindowMs = 30000;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() { return std::string(i + 1 < argc ? argv[++i] : ""); };
@@ -160,6 +162,7 @@ int main(int argc, char** argv) {
         else if (a == "--global-offset-ms") globalOffsetMs = std::stoi(next());
         else if (a == "--max-clients") cfg.maxClients = (size_t)std::stoul(next());
         else if (a == "--no-multisync") multisync = false;
+        else if (a == "--timeline-window-ms") tlWindowMs = std::stod(next());
         else if (a == "--version") { printf("%s\n", PHONESYNC_VERSION); return 0; }
         else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
@@ -167,7 +170,7 @@ int main(int argc, char** argv) {
     signal(SIGINT, onSig); signal(SIGTERM, onSig); signal(SIGPIPE, SIG_IGN);
 
     SyncCore core(steadyMs);
-    RelayIn relay(&core);
+    RelayIn relay(&core, tlWindowMs);
     std::string music = cfg.musicDir;
     core.setSequenceAudioResolver([music](const std::string& seq) {
         std::string base = seq;

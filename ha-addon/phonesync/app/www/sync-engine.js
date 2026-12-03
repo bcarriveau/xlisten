@@ -29,22 +29,31 @@
     tickMs: 200,
     hardSeekSec: 0.12,       // above this, seek instead of rate-nudging
     seekCooldownMs: 1500,
-    rateEnterSec: 0.004,     // start nudging above 4 ms
-    rateExitSec: 0.001,      // stop nudging below 1 ms (hysteresis)
-    correctionHorizonSec: 1.5, // aim to remove the error over ~1.5 s
+    rateEnterSec: 0.004,     // start nudging above 4 ms (of the filtered error)
+    rateExitSec: 0.0015,     // stop nudging below 1.5 ms (hysteresis)
+    correctionHorizonSec: 1.5, // aim to remove a LARGE error (>= fastErrSec) over ~1.5 s
+    // 0.5.1 anti-hunting: the loop used to chase every 5-6 ms wobble of its input (FPP position
+    // quantisation, outputTimestamp jitter) at 1/1.5 s gain = +-0.4 % rate swings.  Now:
+    errEmaAlpha: 0.3,        // decisions (1/s) act on an EMA of the median error (time constant ~3 s); 1 = off (0.5.0 behaviour)
+    emaResetSec: 0.04,       // a median this far from the EMA is a real change: take it at once (between slowErrSec and fastErrSec the filter fades out)
+    slowHorizonSec: 12,      // small errors (<= slowErrSec) are removed over ~12 s ...
+    slowErrSec: 0.006,
+    fastHorizonSec: 3,       // time constant for errors >= fastErrSec (1.5 s rang: the loop has ~1.5 s of sampling+median+audio delay)
+    fastErrSec: 0.012,       // ... errors >= 12 ms over correctionHorizonSec (1.5 s); linear in between
+    maxRateStepSmall: 0.003, // per-decision slew limit while the error is small (< slowErrSec)
     maxRateDelta: 0.008,     // small errors: playbackRate within 0.992..1.008 (<14 cents of pitch while correcting)
     maxRateDeltaBig: 0.025,  // errors > bigErrSec (after a seek or Wi-Fi gap): up to 2.5 %, briefly
     hiccupJumpSec: 0.045,    // a rate change followed (within 2.5 s) by a position jump this big = this device stalls on rate changes
     unsafeSeekSec: 0.04,     // ...then: never touch the rate again, correct with seeks above this
     minRateIntervalMs: 0,    // iOS: every playbackRate change can cost a 80-300 ms audio hiccup (WebKit bug 163433) -> rare changes
-    rateQuantum: 0.0001,     // ignore rate changes smaller than this
+    rateQuantum: 0.0002,     // ignore rate changes smaller than this
     maxRateStep: 0.02,       // slew limit: rate changes by at most this much per decision (no lurching)
     bigErrSec: 0.015,
     maxRateDeltaHuge: 0.05,  // errors > hugeErrSec (a seek landed off, slow phones): up to 5 %, for a second or two
     hugeErrSec: 0.04,
     driftLearnMaxErrSec: 0.015, // the drift integrator learns only from errors below this...
     driftLearnAfterSeekMs: 4000, // ...and not right after a seek (the residual is not drift)
-    driftGain: 0.02,         // integrator gain per decision
+    driftGain: 0.006,        // integrator gain per decision (0.5.1: was 0.02; with the slower proportional term and the EMA lag that rang with a ~50 s period)
     maxDriftComp: 0.01,      // learned clock-drift compensation limit (+-1 %). Real audio clocks differ by <0.05 %, but a software-paced master can be off by 0.5 %.
     staleMs: 1200,           // connected but no MultiSync callback for this long -> show paused/stopped
     disconnectGraceMs: 15000,// disconnected: keep free-running on the last anchor this long
@@ -52,6 +61,14 @@
     pingSlowMs: 2000,
     pingWindow: 32,          // keep this many samples (weighted regression over the low-RTT ones)
     errWindow: 5,            // median filter over audio position error
+    // ---- 0.5.1: song changes with the screen locked --------------------------------------------
+    // A hidden/locked page gets its window timers throttled (1/s, and 1/min after a few minutes without
+    // audible sound -- which is exactly the gap between two songs), so a tick-driven "load the next song" ran
+    // only after the phone was unlocked.  Now every event that can change what should be playing
+    // (server state message, finished decode/load, element events) runs a tick at once, and the
+    // regular tick comes from a Web Worker timer (not throttled like window timers).
+    eventWake: true,
+    workerTimer: true,
     reconnectMinMs: 500,
     reconnectMaxMs: 5000,
     // ---- self-healing (0.4.2): what a page reload used to reset ---------------------------------
@@ -201,6 +218,7 @@
       this.loadedFile = null;
       this.errs = [];
       this.nudging = false;
+      this.ef = null; this.lastDecisionAt = -1e9;
       this.lastSeekAt = -1e9;
       this.seekLeadSec = 0.08;  // learned: how far ahead to aim a seek while playing (pipeline already running)
       this.startLeadSec = 0.12; // learned: same, for a start from paused (decoder/pipeline spin-up is much slower)
@@ -219,17 +237,47 @@
       this.seekLog = [];        // [now, target, reason, median err before] (debug/measurement)
       this.rateHist = [];       // last rate decisions (diagnostics)
       if (this.audio && this.audio.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; }
+      this._lastTickAt = -1e9; this._inTick = false; this._wakes = 0; this._worker = null;
+      this._hookAudio(this.audio);
+    }
+    // Events from the audio side that mean "something finished loading / ended": run a tick now.
+    _hookAudio(a) {
+      if (!a) return;
+      try { a.onReady = () => this._wake("ready"); } catch (e) {}
+      if (typeof a.addEventListener === "function" && !a._psHooked) {
+        a._psHooked = true;
+        for (const ev of ["loadedmetadata", "canplay", "ended", "emptied"]) a.addEventListener(ev, () => { if (this.audio === a) this._wake(ev); });
+      }
+    }
+    // Run a tick right now (not from a timer): called by events, so it is not subject to timer throttling.
+    _wake(why) {
+      if (!this.o.eventWake || !this.running || this._inTick) return;
+      this._wakes++;
+      this._tick();
     }
 
     start() {
       if (this.running) return;
       this.running = true;
       this._connect();
-      this._tickTimer = setInterval(() => this._tick(), this.o.tickMs);
+      this._tickTimer = setInterval(() => this._timerTick(), this.o.tickMs);
+      this._startWorkerTimer();
       this._telTimer = setInterval(() => this._maybeTel(), 1000);
+    }
+    _timerTick() { if (this.now() - this._lastTickAt >= this.o.tickMs * 0.5) this._tick(); }   // window + worker timer: whichever fires first
+    _startWorkerTimer() {
+      if (!this.o.workerTimer || this._worker || typeof root.Worker !== "function" || !root.Blob || !root.URL || !root.URL.createObjectURL) return;
+      try {
+        const url = root.URL.createObjectURL(new root.Blob(["let t=0;onmessage=function(e){clearInterval(t);if(e.data>0)t=setInterval(function(){postMessage(0)},e.data)}"], { type: "text/javascript" }));
+        const w = new root.Worker(url);
+        w.onmessage = () => { if (this.running) this._timerTick(); };
+        w.postMessage(this.o.tickMs);
+        this._worker = w; this._workerUrl = url;
+      } catch (e) { this._worker = null; }
     }
     stop() {
       this.running = false;
+      if (this._worker) { try { this._worker.postMessage(0); this._worker.terminate(); } catch (e) {} try { root.URL.revokeObjectURL(this._workerUrl); } catch (e) {} this._worker = null; }
       clearInterval(this._tickTimer);
       clearInterval(this._telTimer);
       clearTimeout(this._pingTimer);
@@ -296,7 +344,7 @@
     // Swap the audio backend at run time (Web Audio -> <audio> element fallback).
     setAudio(a) {
       try { this.audio.pause(); } catch (e) {}
-      this.audio = a; this.loadedFile = null; this.errs = []; this.lastSeekAt = -1e9; this.nudging = false;
+      this.audio = a; this._hookAudio(a); this.loadedFile = null; this.errs = []; this.lastSeekAt = -1e9; this.nudging = false;
       this.pendingSeekCheck = null; this.wasStalled = false;
       if (a.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; } else { this.seekLeadSec = 0.08; this.startLeadSec = 0.12; }
     }
@@ -358,7 +406,9 @@
         }
       } else if (m.t === "state") {
         if (this.state && m.epoch !== this.state.epoch) this.resync();   // fppd restarted / new run: one clean seek
+        const prev = this.state;
         this.state = m;
+        if (!prev || prev.file !== m.file || prev.playing !== m.playing || prev.epoch !== m.epoch) this._wake("state");   // a song change must not wait for a (throttled) timer
       } else if (m.t === "prepare" && m.file) {
         this._prefetch(m.file);
       } else if (m.t === "hello") {
@@ -396,7 +446,7 @@
         rateHiccups: this.stats.rateHiccups || 0,
         reanchors: this.stats.reanchors, clockSteps: this.stats.clockSteps, driftResets: this.stats.driftResets,
         rateRetries: this.stats.rateRetries, upS: Math.round((this.now() - this.t0) / 1000),
-        wdSuppressed: this.stats.wdSuppressed, wdBudgetLeft: this.budgetLeft(), wdBackoffS: Math.max(0, Math.round((this.budget.until - this.now()) / 1000)),
+        wakes: this._wakes, worker: this._worker ? 1 : 0, wdSuppressed: this.stats.wdSuppressed, wdBudgetLeft: this.budgetLeft(), wdBackoffS: Math.max(0, Math.round((this.budget.until - this.now()) / 1000)),
         clkUncMs: this.clock.uncMs == null ? null : r3(this.clock.uncMs), clkSkewPpm: Math.round(this.clock.skewPpm || 0),
         wdWhy: this.reanchorLog.slice(-3).reverse().map((x) => x.reason + "@" + Math.round((x.t - this.t0) / 1000) + "s").join(", "),
         plat: this.o.platform || "",
@@ -469,6 +519,11 @@
     }
 
     _tick() {
+      if (this._inTick) return;
+      this._inTick = true; this._lastTickAt = this.now();
+      try { this._tickBody(); } finally { this._inTick = false; }
+    }
+    _tickBody() {
       const now = this.now();
       const pos = this.showPosition();
       const st = this.state;
@@ -582,26 +637,38 @@
         // Decide only on a full window of samples taken at the current rate,
         // then start a fresh window: deciding on samples from before the last
         // rate change makes the loop overshoot and oscillate.
-        const outside = this.nudging ? Math.abs(e) > this.o.rateExitSec : Math.abs(e) > this.o.rateEnterSec;
+        // filtered error: EMA of the per-second median (reset after a seek / a pause in decisions / a real jump)
+        if (this.ef === null || this.lastSeekAt > this.lastDecisionAt || now - this.lastDecisionAt > 2500 || Math.abs(e - this.ef) > this.o.emaResetSec) this.ef = e;
+        else {
+          // the filter gives way as the error (or its change since the last decision) grows: a real error is followed at once (no lag, no overshoot)
+          const u = Math.max(0, Math.min(1, (Math.max(Math.abs(e), Math.abs(e - this.ef)) - this.o.slowErrSec) / Math.max(1e-6, this.o.fastErrSec - this.o.slowErrSec)));
+          this.ef += (this.o.errEmaAlpha + (1 - this.o.errEmaAlpha) * u) * (e - this.ef);
+        }
+        this.lastDecisionAt = now;
+        const ef = this.ef, aef = Math.abs(ef);
+        const outside = this.nudging ? aef > this.o.rateExitSec : aef > this.o.rateEnterSec;
         let d = 0;
         if (outside) {
           this.nudging = true;
-          const ae = Math.abs(e);
-          const lim = ae > this.o.hugeErrSec ? this.o.maxRateDeltaHuge : ae > this.o.bigErrSec ? this.o.maxRateDeltaBig : this.o.maxRateDelta;
-          d = Math.max(-lim, Math.min(lim, -e / this.o.correctionHorizonSec));
+          const lim = aef > this.o.hugeErrSec ? this.o.maxRateDeltaHuge : aef > this.o.bigErrSec ? this.o.maxRateDeltaBig : this.o.maxRateDelta;
+          // gain schedule: gentle for small errors (their input is mostly noise), firm for real ones
+          const u = Math.max(0, Math.min(1, (aef - this.o.slowErrSec) / Math.max(1e-6, this.o.fastErrSec - this.o.slowErrSec)));
+          const horizon = this.o.slowHorizonSec + u * (this.o.fastHorizonSec - this.o.slowHorizonSec);
+          d = Math.max(-lim, Math.min(lim, -ef / horizon));
         } else {
           this.nudging = false;
         }
         // slow integrator: learns this device's clock drift vs the show.  It also
         // runs inside the deadband so a constant drift does not park the error at
         // the band edge.  Only from small errors -- seek residuals would wind it up.
-        if (Math.abs(e) < this.o.driftLearnMaxErrSec && now - this.lastSeekAt > this.o.driftLearnAfterSeekMs) {
-          const di = Math.max(-this.o.maxRateDelta, Math.min(this.o.maxRateDelta, -e / this.o.correctionHorizonSec));
+        if (aef < this.o.driftLearnMaxErrSec && now - this.lastSeekAt > this.o.driftLearnAfterSeekMs) {
+          const di = Math.max(-this.o.maxRateDelta, Math.min(this.o.maxRateDelta, -ef / this.o.correctionHorizonSec));
           this.driftComp = Math.max(-this.o.maxDriftComp, Math.min(this.o.maxDriftComp, this.driftComp + this.o.driftGain * di));
         }
         // slew limit: no big jumps between decisions
         const want = 1 + this.driftComp + d, cur = this.audio.playbackRate || 1;
-        this._setRate(Math.max(cur - this.o.maxRateStep, Math.min(cur + this.o.maxRateStep, want)));
+        const step = aef < this.o.slowErrSec ? this.o.maxRateStepSmall : this.o.maxRateStep;
+        this._setRate(Math.max(cur - step, Math.min(cur + step, want)));
         this.rateHist.push(this.audio.playbackRate || want);
         if (this.rateHist.length > 12) this.rateHist.shift();
         this.errs = [];
@@ -657,6 +724,7 @@
   // (3 ms/min), so this means about one correction per ~10 minutes.  Seeks also gap: hard-seek limit 150 ms.
   const PROFILES = {
     ios: {
+      errEmaAlpha: 1, slowHorizonSec: 15, fastHorizonSec: 15, maxRateStepSmall: 0.02,
       rateEnterSec: 0.030, rateExitSec: 0.010, minRateIntervalMs: 15000, rateQuantum: 0.0003,
       correctionHorizonSec: 15,           // = minRateIntervalMs: one rate change removes the whole error
       maxRateDelta: 0.004, maxRateDeltaBig: 0.008, maxRateDeltaHuge: 0.015, bigErrSec: 0.06, hugeErrSec: 0.1,

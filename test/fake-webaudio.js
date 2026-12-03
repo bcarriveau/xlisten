@@ -17,8 +17,8 @@ class FakeEl {
 }
 class FakeCtx {
   // T: () => ms clock; rnd: () => [0,1)
-  constructor({ T, rnd, driftPpm = -150, latencySec = 0.085, sr = 48000, extraSec = 0 }) {
-    Object.assign(this, { T, rnd, driftPpm, latencySec, sr, extraSec });
+  constructor({ T, rnd, driftPpm = -150, latencySec = 0.085, sr = 48000, extraSec = 0, tsJitterMs = 6 }) {
+    Object.assign(this, { T, rnd, driftPpm, latencySec, sr, extraSec, tsJitterMs });
     this.state = "running"; this.destination = { dest: true }; this._susp = null; this._lost = 0;
     this.outputLatency = latencySec - 0.01; this.baseLatency = 0.01; this.sources = [];
     this.decodes = 0; this.failDecode = 0; this.resumeCalls = 0; this.onstatechange = null; this.allowResume = false;
@@ -29,7 +29,7 @@ class FakeCtx {
   getOutputTimestamp() {
     const ct = this.currentTime;
     const blockAt = ct / (1 + this.driftPpm * 1e-6) * 1000 + this._lost; // perf time the block started
-    return { contextTime: Math.max(0, ct - this.latencySec), performanceTime: blockAt + (this.rnd() - 0.5) * 6 };
+    return { contextTime: Math.max(0, ct - this.latencySec), performanceTime: blockAt + (this.rnd() - 0.5) * this.tsJitterMs };
   }
   // the browser (not the page) interrupts / lets go
   browserSuspend(state = "interrupted") { if (this._susp == null) this._susp = this.T(); this._set(state); }

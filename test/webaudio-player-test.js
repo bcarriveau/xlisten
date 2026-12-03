@@ -92,9 +92,10 @@ async function drive(env, seconds, events = [], sample) {
     const env = mk(); const { p, ctx, fetched } = env;
     p.src = "/a.mp3"; await tick(10);
     check(p.readyState === 4 && ctx.decodes === 1, "current track decoded (" + ctx.decodes + ")");
+    p.play(); await tick(3);
     p.prefetch("/b.mp3"); await tick(10);
     check(fetched.includes("/b.mp3") && ctx.decodes === 1 && !p._next, "next track fetched as bytes only, not decoded");
-    p.play(); p.currentTime = 100; T += 1000; void p.currentTime; await tick();
+    p.currentTime = 100; T += 1000; void p.currentTime; await tick();
     check(ctx.decodes === 1, "not decoded while far from the end");
     p.currentTime = 285; T += 1000; void p.currentTime; await tick(10);
     check(ctx.decodes === 2 && p._next && p._next.url === "/b.mp3", "decoded 25 s before the end (" + ctx.decodes + ")");

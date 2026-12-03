@@ -88,6 +88,9 @@
   if (qs.get("engine") === "auto") { localStorage.removeItem("phonesync.engine"); localStorage.removeItem("phonesync.waFail"); }
   else if (qs.get("engine")) localStorage.setItem("phonesync.engine", qs.get("engine").toLowerCase());
   if (qs.get("route")) localStorage.setItem("phonesync.route", qs.get("route").toLowerCase());
+  // 0.5.1: ?ka=0 turns the iPhone keep-alive element off, ?ka=1 forces it on elsewhere; ?kaLevel=N sets the Android keep-alive tone level (+-N LSB of 16 bit, default 12)
+  if (qs.get("ka")) localStorage.setItem("phonesync.ka", qs.get("ka"));
+  if (qs.get("kaLevel")) localStorage.setItem("phonesync.kaLevel", qs.get("kaLevel"));
   if (qs.get("streamMs")) localStorage.setItem("phonesync.streamMs", qs.get("streamMs"));
   const chosen = localStorage.getItem("phonesync.engine");              // "element" | "webaudio" | null (auto)
   const waFail = localStorage.getItem("phonesync.waFail");              // auto-mode: Web Audio failed here once
@@ -159,7 +162,7 @@
     try {
       try { actx = new AC({ latencyHint: "playback" }); } catch (e) { actx = new AC(); }
       wap = new WebAudioPlayer({
-        ctx: actx, el, route,
+        ctx: actx, el, route, keepaliveLevel: parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10),
         streamExtraMs: parseInt(localStorage.getItem("phonesync.streamMs") || "40", 10),
         onFatal: (why) => fallbackToElement(why),            // decode / out-of-memory
         onRecover: () => { if (client) client.resync(); },   // context running again after an interruption
@@ -266,13 +269,37 @@
     } else {
       el.src = silentWavUrl();
       el.play().catch(() => {});
+      startKeepAlive();
     }
     try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}  // in the tap, before any sound
     setSession();
     client.loadedFile = null; // force the real file to load next tick
     client.start(); client.kick(); keepAwake();
   }
+  // iPhone (element engine): between two songs the show element ends and nothing is playing, and iOS then
+  // suspends a locked page, so the next song could only start after unlocking.  A second <audio> element looping
+  // an inaudible tone keeps the audio session alive (best guess from documented WebKit behaviour; not tested on
+  // a real iPhone).  Safety net: if the show element gets paused by the system 3 times while the show is
+  // playing within 30 s of starting it, the keep-alive is dropped and the choice remembered (?ka=1 re-enables it).
+  let ka = null, kaPauses = 0, kaT0 = 0;
+  function startKeepAlive() {
+    const pref = localStorage.getItem("phonesync.ka");
+    if (!(pref === "1" || (platform === "ios" && pref !== "0"))) return;
+    try {
+      if (!ka) {
+        ka = new Audio(); ka.loop = true; ka.setAttribute("playsinline", "");
+        ka.src = keepaliveWavUrl(parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10));
+        el.addEventListener("pause", () => {
+          if (!ka || ka.paused || !on || !client || !client.state || !client.state.playing) return;
+          if (Date.now() - kaT0 < 30000 && ++kaPauses >= 3) { try { ka.pause(); } catch (e) {} ka = null; try { localStorage.setItem("phonesync.ka", "0"); } catch (e) {} }
+        });
+      }
+      kaT0 = Date.now(); kaPauses = 0;
+      ka.play().catch(() => {});
+    } catch (e) { ka = null; }
+  }
   function stopListening() {
+    if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
     client.stop(); if (wap) wap.shutdown();
     if (wakeLock) wakeLock.release().catch(() => {});

@@ -97,3 +97,6 @@ real screen-off was available: a real phone is the only proof that the OS keeps 
 5. Lock-screen controls: pause stops listening; play (or the button) resumes.
 6. If it still stops with the screen off, tap "output direct + keep-alive (switch to media stream)", repeat.
    If sync is a constant 20-60 ms off on the stream route, adjust the offset slider once.
+
+## Song changes while locked
+See `docs/18-screen-locked-song-change.md` (0.5.1): timer throttling between songs and what changed.

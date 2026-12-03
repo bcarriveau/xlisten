@@ -3,11 +3,11 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-## Where we are (v0.5.0)
+## Where we are (v0.5.1)
 
 **Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
 run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.5.0** (or the plugin alone).
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.5.1** (the FPP plugin stays 0.5.0).
 
 | Area | State |
 |---|---|
@@ -18,6 +18,7 @@ of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.5.0** (or 
 | Visitor controls | one big button; a collapsed **Adjust timing** panel (default 0 ms, tap -50/-5/+5/+50, Reset to 0) saved separately for each engine |
 | Diagnostics | `/status.html`: per-phone card with engine, clock source, output latency, rates, stalls/recoveries, an iOS badge, and the **watchdog re-anchor counter with reasons** |
 | Pi -> add-on timing (0.5.0) | relay protocol v2: FPP send time + two-way clock sync, so Wi-Fi delay/bursts/holds no longer move the show timeline; out-of-order/duplicate/stale packets dropped. In a **simulated** bad Wi-Fi link the server timeline error went from p95 112-167 ms (over 120 needless re-anchors a minute) to p95 3.5-7 ms (none); see `docs/16-psyn-v2.md`. Not yet measured on Bill's network (status page shows it live) |
+| Position jitter / rate (0.5.1) | FPP's own position reports are a 46 ms audio-buffer staircase (~13.4 ms rms, source-documented and measured); the add-on fits a 30 s line so phones get a near-jitter-free target, and the phone rate loop is filtered (simulated: rate std 774 -> 233 ppm). Song change with the screen locked is event-driven (best guess, needs a real-phone check). `docs/17`, `docs/18` |
 | Self-healing (0.4.2, budget 0.5.0) | a watchdog re-anchors the player (what a page reload used to fix) when it detects stuck/biased error, a clock step, a context clock jump, a latency step or a stuck element, at most 3 audible times per 5 min; see `docs/15-self-healing.md` |
 
 Not done yet: auto-calibration for Bluetooth/cars (`docs/09`, `docs/11`), real-device tests, HTTPS on the guest network.

@@ -18,6 +18,7 @@ const path = require("path"), fs = require("fs"), os = require("os");
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const ROOT = path.resolve(__dirname, "..");
+const QUANT = opt("--quant", "0"), STEADY = opt("--steady", "0"), MODES = opt("--modes", "v1,v2,v2w3");
 const SECONDS = +opt("--seconds", "75"), BASE = +opt("--port", "8600"), ONLY = opt("--only", ""), JITTER = !args.includes("--no-jitter");
 const now = () => performance.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -39,11 +40,12 @@ function linkModel(seed, t0) {
 }
 
 async function runMode(mode, portBase) {
+  const win = mode === "v2w3" ? "3000" : "30000";
   const SIMPORT = portBase, TRUTH = portBase + 1, PROXY = portBase + 2, RELAY = portBase + 3, HTTP = portBase + 4;
   const conf = path.join(os.tmpdir(), `rj-${process.pid}-${mode}.conf`);
   fs.writeFileSync(conf, `Port = "${SIMPORT}"\nGlobalOffsetMs = "0"\nServeLocally = "0"\nForwardTo = "127.0.0.1:${PROXY}"\n` + (mode === "v1" ? `ForwardProtocol = "1"\n` : ""));
   const server = spawn(path.join(ROOT, "server/phonesync-server"), ["--port", String(HTTP), "--bind", "127.0.0.1", "--www", path.join(ROOT, "www"),
-    "--music", path.join(ROOT, "harness/media/music"), "--relay-port", String(RELAY), "--no-multisync"], { stdio: ["ignore", "ignore", "pipe"] });
+    "--music", path.join(ROOT, "harness/media/music"), "--relay-port", String(RELAY), "--no-multisync", "--timeline-window-ms", win], { stdio: ["ignore", "ignore", "pipe"] });
   await new Promise((res) => { let l = ""; server.stderr.on("data", (d) => { l += d; if (l.includes("PHONESYNC_READY")) res(); }); });
 
   // proxy
@@ -55,7 +57,7 @@ async function runMode(mode, portBase) {
   A.on("message", (m, ri) => { pluginAddr = ri; const at = up(now()); if (at != null) schedule(() => { try { B.send(m, RELAY, "127.0.0.1"); } catch (e) {} }, at); });
   B.on("message", (m) => { const at = down(now()); if (at != null && pluginAddr) schedule(() => { try { A.send(m, pluginAddr.port, pluginAddr.address); } catch (e) {} }, at); });
 
-  const sim = spawn(path.join(ROOT, "harness/fpp-sim"), ["--config", conf, "--media", path.join(ROOT, "harness/media"), "--repo", ROOT, "--truth-port", String(TRUTH)], { stdio: ["ignore", "ignore", "pipe"] });
+  const sim = spawn(path.join(ROOT, "harness/fpp-sim"), ["--config", conf, "--media", path.join(ROOT, "harness/media"), "--repo", ROOT, "--truth-port", String(TRUTH), ...(+QUANT ? ["--quant-ms", QUANT] : []), ...(+STEADY ? ["--steady-sec", STEADY] : [])], { stdio: ["ignore", "ignore", "pipe"] });
   await new Promise((res) => { let l = ""; sim.stderr.on("data", (d) => { l += d; if (l.includes("SIM_READY")) res(); }); });
 
   // truth (undelayed)
@@ -96,7 +98,7 @@ async function runMode(mode, portBase) {
 
 (async () => {
   const out = [];
-  for (const [i, m] of ["v1", "v2"].entries()) if (!ONLY || ONLY === m) out.push(await runMode(m, BASE + i * 10));
+  for (const [i, m] of MODES.split(",").entries()) if (!ONLY || ONLY === m) out.push(await runMode(m, BASE + i * 10));
   console.log(`\nserver timeline vs ground truth, ${SECONDS} s per mode, ${JITTER ? "simulated Wi-Fi jitter/bursts/1.2 s holds/1 % loss" : "no jitter"}`);
   console.log("mode  samples  |err| p50   p95    max (ms)  false re-anchors (epoch changes while the show ran)");
   for (const r of out) console.log(`${r.mode.padEnd(5)} ${String(r.n).padStart(7)}  ${r.p50.toFixed(1).padStart(8)} ${r.p95.toFixed(1).padStart(6)} ${r.max.toFixed(1).padStart(6)}   ${r.falseJumps}`);
@@ -110,6 +112,8 @@ async function runMode(mode, portBase) {
     if (JITTER && v2.falseJumps > 0) { ok = false; console.log("FAIL: v2 false re-anchors"); }
   }
   if (v1 && v2 && JITTER && !(v2.p95 < v1.p95)) { ok = false; console.log("FAIL: v2 not better than v1"); }
+  const w3 = out.find((r) => r.mode === "v2w3");
+  if (v2 && w3 && +QUANT && !(v2.p95 <= w3.p95 + 0.3)) { ok = false; console.log("FAIL: 30 s window not better than the 0.5.0 3 s window on a quantised source"); }
   if (v1 && (!v1.relay || v1.relay.proto !== 1)) { ok = false; console.log("FAIL: v1 compatibility (plugin forced to v1 not accepted)"); }
   console.log(ok ? "RESULT: PASS" : "RESULT: FAIL");
   process.exit(ok ? 0 : 1);

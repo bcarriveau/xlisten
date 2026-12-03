@@ -59,7 +59,8 @@ function relayText(r) {
     (c.pongs ? "\n  FPP clock sync  " + (c.synced ? "synced" : "not yet") + "   rtt " + c.rttMs + " ms   offset " + c.offsetMs + " ms   ±" + c.uncMs + " ms   skew " + c.skewPpm + " ppm" + (c.steps ? "   steps " + c.steps : "") : "") +
     "\n  packets         " + r.packets + "   lost " + r.lost + " (" + pct(r.lost) + ")   reordered " + r.reordered + "   dup " + r.duplicates + "   stale " + r.stale + (r.fppRestarts ? "   FPP restarts " + r.fppRestarts : "") +
     "\n  timeline jitter by arrival time rms " + (ra.rms ?? "–") + " / p95 " + (ra.p95 ?? "–") + " ms" +
-    (rf.n ? "   ->   by FPP clock rms " + rf.rms + " / p95 " + rf.p95 + " ms" : "");
+    (rf.n ? "   ->   by FPP clock rms " + rf.rms + " / p95 " + rf.p95 + " ms" : "") +
+    (t.rawStepMs && t.rawStepMs.n ? "\n  position jitter    frame-to-frame jump of FPP's own reports (vs elapsed time) rms " + t.rawStepMs.rms + " / p95 " + t.rawStepMs.p95 + " ms (46 ms audio-buffer staircase)   ->   jump of what is sent to phones: rms " + t.targetStepMs.rms + " / p95 " + t.targetStepMs.p95 + " ms   (smoothing window " + (t.windowMs / 1000) + " s)" : "");
 }
 async function poll() {
   const j = await (await fetch("/status.json", { cache: "no-store" })).json();
@@ -132,6 +133,7 @@ async function poll() {
       (p.route ? `output ${p.route}${p.streamExtraMs ? " (+" + p.streamExtraMs + " ms est.)" : ""}  context ${f(p.ctxState)}  page ${f(p.vis)}\n` +
                  `interruptions ${f(p.stalls)}  recovered ${f(p.resumes)}  resyncs ${f(p.resyncs)}\n` : "") +
       (p.reanchors != null ? `watchdog re-anchors ${p.reanchors}${p.wdWhy ? " (" + p.wdWhy + ")" : ""}  of session ${f(p.upS, " s")}\n` +
+                 `song-change wakes ${f(p.wakes)}  worker timer ${p.worker ? "yes" : "no"}\n` +
                  `re-anchor budget left ${f(p.wdBudgetLeft)}  soft (suppressed) ${f(p.wdSuppressed)}  backoff ${f(p.wdBackoffS, " s")}\n` +
                  `clock steps ${f(p.clockSteps)}  ±${f(p.clkUncMs, " ms")}  skew ${f(p.clkSkewPpm, " ppm")}  latency steps ${f(p.latSteps)}  context jumps ${f(p.ctxJumps)}  drift resets ${f(p.driftResets)}\n` : "") +
       (p.rateChanges != null ? `rate changes ${p.rateChanges}  stalled-by-rate-change ${p.rateHiccups || 0}${p.rateUnsafe ? " (seek-only)" : ""}\n` : "") +

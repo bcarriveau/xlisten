@@ -111,39 +111,72 @@ private:
     unsigned long long m_steps = 0, m_pongs = 0;
 };
 
+// Smooth show timeline from FPP's position reports.
+//
+// FPP 9.5 (SDLOut::ProcessData) reports mediaSeconds = (bytes decoded - SDL_GetQueuedAudioSize
+// - half a chunk) / byte rate.  SDL's queue only shrinks when the audio device pulls a whole
+// buffer (DEFAULT_NUM_SAMPLES = 2048 frames = 46.4 ms at 44.1 kHz), so the reported position is a
+// STAIRCASE: constant for 46.4 ms, then +46.4 ms.  That alone is uniform +-23 ms = 13.4 ms rms around
+// the true position (Bill's real status: 13.56 ms rms, p95 22.2 ms; measured in a real FPP 9.5.3 fppd:
+// steps of exactly 46.44 ms).  Network transit is not involved, and no timestamp can remove it.
+// A linear least-squares fit over a long window averages the staircase out: the error of the
+// fit's value at "now" is about 2*sigma/sqrt(window/46 ms) = 1 ms at 30 s (3.3 ms at 3 s, the 0.5.0 window).
+// The window grows from the song start (slope fixed at 1 below 4 s of data); a jump of > 150 ms
+// (seek) restarts it.  Slope is clamped to 0.98..1.02 (an audio clock is within a few hundred ppm).
 class Timeline {
 public:
-    void clear() { m_w.clear(); m_fit = LinFit(); }
+    explicit Timeline(double windowMs = 30000) : m_windowMs(windowMs) {}
+    void setWindowMs(double w) { m_windowMs = w; }
+    void clear() { m_w.clear(); m_recent.clear(); m_fit = LinFit(); m_havePrev = false; }
     // t: server ms the position belongs to; returns the estimated position at `now`.
     double add(double t, double pos, double now, uint32_t inst, const std::string& file) {
         if (file != m_file || inst != m_inst) { clear(); m_file = file; m_inst = inst; }
         else if (m_fit.ok) {
             double r = pos - predict(t);
+            // recent-bias detector: the long fit lags a real shift of the timeline by many seconds.  The staircase
+            // averages out over 2 s (about 43 independent steps: sigma ~2 ms), so a mean residual of 8+ ms is a real step
+            m_recent.push_back({ t, r });
+            while (!m_recent.empty() && t - m_recent.front().t > 2000) m_recent.pop_front();
+            double span = m_recent.back().t - m_recent.front().t, mean = 0;
+            if (span > 1500) { for (auto& q : m_recent) mean += q.r; mean /= m_recent.size(); }
             if (std::fabs(r) > 0.15) clear();                    // seek / restart of the song
+            else if (span > 1500 && std::fabs(mean) > 0.008) { std::deque<P> keep; for (auto& q : m_w) if (t - q.t <= 1500) keep.push_back(q); m_w = keep; m_recent.clear(); m_steps++; refit(); m_res.push_back(std::fabs(r) * 1000); }
             else { m_res.push_back(std::fabs(r) * 1000); if (m_res.size() > 1000) m_res.pop_front(); }
         }
+        // raw step: how far this report moved relative to the previous one, minus elapsed time (what a phone
+        // would see if it followed the raw reports)
+        if (m_havePrev) { m_raw.push_back(std::fabs((pos - m_prevPos) - (t - m_prevT) / 1000.0) * 1000); if (m_raw.size() > 1000) m_raw.pop_front(); }
+        m_prevPos = pos; m_prevT = t; m_havePrev = true;
         m_w.push_back({ t, pos });
         while (!m_w.empty() && m_w.back().t - m_w.front().t > m_windowMs) m_w.pop_front();
-        refit();
-        return predict(now);
+        if (m_windowMs <= 5000 || m_w.size() < 60 || t - m_lastFitT >= 100 || !m_fit.ok) { refit(); m_lastFitT = t; }
+        double est = predict(now);
+        if (m_haveEst) { m_out.push_back(std::fabs((est - m_estPrev) - (now - m_estPrevAt) / 1000.0) * 1000); if (m_out.size() > 1000) m_out.pop_front(); }
+        m_estPrev = est; m_estPrevAt = now; m_haveEst = true;
+        return est;
     }
     double predict(double t) const { return m_fit.a + m_fit.b * (t - m_fit.x0) / 1000.0; }
-    std::string residJson() const {
-        std::vector<double> v(m_res.begin(), m_res.end());
+    static std::string statJson(const std::deque<double>& d) {
+        std::vector<double> v(d.begin(), d.end());
         double rms = 0; for (double x : v) rms += x * x; rms = v.empty() ? 0 : std::sqrt(rms / v.size());
         std::sort(v.begin(), v.end());
         char b[160]; snprintf(b, sizeof(b), "{\"rms\":%.2f,\"p95\":%.2f,\"n\":%zu}", rms, v.empty() ? 0.0 : v[(size_t)(0.95 * (v.size() - 1))], v.size());
         return b;
     }
+    std::string residJson() const { return statJson(m_res); }     // |report - fit| : the source's own jitter
+    std::string rawStepJson() const { return statJson(m_raw); }   // |step of consecutive raw reports - elapsed|
+    std::string outStepJson() const { return statJson(m_out); }   // same for the position handed to phones
     double windowMs() const { return m_windowMs; }
 private:
     struct P { double t, pos; };
+    struct R { double t, r; };
     void refit() {
         size_t n = m_w.size();
         std::vector<double> x, y, w(n, 1.0);
         for (auto& p : m_w) { x.push_back(p.t); y.push_back(p.pos); }
         double span = n ? m_w.back().t - m_w.front().t : 0;
-        if (n >= 10 && span >= 600) {
+        double minSpan = m_windowMs <= 5000 ? 600 : 4000;
+        if (n >= 10 && span >= minSpan) {
             LinFit f = linFit(x, y, w, true);
             f.b *= 1000.0;                                     // linFit's slope is per ms; ours per second
             // robust: drop outliers beyond 3 MAD (at least 4 ms), refit once
@@ -163,15 +196,19 @@ private:
         m_fit.ok = true; m_fit.x0 = x0; m_fit.b = 1.0; m_fit.a = a[n / 2]; m_fit.n = (int)n;
     }
     std::deque<P> m_w;
-    std::deque<double> m_res;
+    std::deque<R> m_recent;
+    unsigned long long m_steps = 0;
+    std::deque<double> m_res, m_raw, m_out;
     LinFit m_fit;
     std::string m_file; uint32_t m_inst = 0;
-    double m_windowMs = 3000;
+    double m_windowMs = 30000, m_lastFitT = -1e18;
+    bool m_havePrev = false, m_haveEst = false;
+    double m_prevPos = 0, m_prevT = 0, m_estPrev = 0, m_estPrevAt = 0;
 };
 
 class RelayIn {
 public:
-    explicit RelayIn(SyncCore* core) : m_core(core) {}
+    explicit RelayIn(SyncCore* core, double timelineWindowMs = 30000) : m_core(core) { for (int i = 0; i < 2; ++i) { m_tlF[i].setWindowMs(timelineWindowMs); m_tlA[i].setWindowMs(3000); } }
     // arrival = server ms (same clock as SyncCore)
     void onPacket(const FwdPacket& p, double arrival) {
         std::lock_guard<std::mutex> l(m_mu);
@@ -236,7 +273,8 @@ public:
         int k = now - m_lastMediaAt < 2000 ? 0 : 1;   // report the media stream while there is one
         // plugin "now" for the offset readout: invert approximately
         return std::string(b) + "\"clock\":" + m_clock.json(now + m_clock.offAt(now)) +
-               ",\"timeline\":{\"mode\":\"" + m_mode + "\",\"stream\":\"" + (k ? "sequence" : "media") + "\",\"residArrivalMs\":" + m_tlA[k].residJson() + ",\"residFppMs\":" + m_tlF[k].residJson() + "}}";
+               ",\"timeline\":{\"mode\":\"" + m_mode + "\",\"stream\":\"" + (k ? "sequence" : "media") + "\",\"windowMs\":" + std::to_string((int)m_tlF[k].windowMs()) + ",\"residArrivalMs\":" + m_tlA[k].residJson() + ",\"residFppMs\":" + m_tlF[k].residJson() +
+               ",\"rawStepMs\":" + m_tlF[k].rawStepJson() + ",\"targetStepMs\":" + m_tlF[k].outStepJson() + "}}";
     }
 private:
     void dispatchEvent(const FwdPacket& p) {

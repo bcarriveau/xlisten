@@ -29,14 +29,17 @@
 (function (root) {
   "use strict";
 
-  // 10 s, 8 kHz, mono, 16-bit, samples alternate +1/-1: inaudible, but not digital silence.
-  function keepaliveWavUrl() {
+  // 10 s, 8 kHz, mono, 16-bit, samples alternate +amp/-amp (a 4 kHz tone).  Default amp 12 = -68.7 dBFS: below anything you can
+  // hear on a phone, but above Chrome's "silence" threshold for deciding a page is playing audio (about -72 dBFS; the
+  // old +-1 LSB = -90 dBFS counted as silence, so the page lost its throttling exemption between songs).
+  function keepaliveWavUrl(level) {
+    const amp = Math.max(1, Math.min(200, level || 12));
     const n = 80000, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
     const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
     w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true);
     v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true);
     v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
-    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, i & 1 ? -1 : 1, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, i & 1 ? -amp : amp, true);
     return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
   }
 
@@ -46,10 +49,12 @@
       this.ctx = opts.ctx;                       // an AudioContext (create it in a tap)
       this.el = opts.el || null;                 // the <audio> element used for keepalive / stream output
       this.route = opts.route || "keepalive";
+      this.keepaliveLevel = opts.keepaliveLevel == null ? 12 : opts.keepaliveLevel;
       this.streamExtraSec = (opts.streamExtraMs == null ? 40 : opts.streamExtraMs) / 1000;
       this.fetch = opts.fetch || ((u) => root.fetch(u));
       this.perfNow = opts.now || (() => performance.now());
       this.onFatal = opts.onFatal || null;       // decode / memory failure: caller should fall back to <audio>
+      this.onReady = opts.onReady || null;       // a track finished decoding (the engine wakes up at once: timers are throttled with the screen off)
       this.onRecover = opts.onRecover || null;   // the context is running again after an interruption
       this.startLeadSec = opts.startLeadSec == null ? 0.03 : opts.startLeadSec; // schedule this far ahead of the render clock
       this.fadeSec = opts.fadeSec == null ? 0.006 : opts.fadeSec;               // crossfade on seeks (no clicks)
@@ -124,7 +129,7 @@
         } else {
           this.route = "keepalive";
           this._out = null;                     // ctx.destination
-          if (!this._wav) this._wav = keepaliveWavUrl();
+          if (!this._wav) this._wav = keepaliveWavUrl(this.keepaliveLevel);
           el.srcObject = null; el.src = this._wav; el.loop = true;
         }
         if (!el._wapBound) {
@@ -241,6 +246,7 @@
         if (gen !== this._gen) return;
         this._buf = buf; this.duration = buf.duration; this.readyState = 4; this.decodeFails = 0;
         this._bytes.delete(url);
+        if (this.onReady) { try { this.onReady(); } catch (e2) {} }
       }, (e) => {
         if (gen !== this._gen) return;
         this._bytes.delete(url);
@@ -256,7 +262,16 @@
       this._ahead = url;
       for (const k of [...this._bytes.keys()]) if (k !== url && k !== this._src) this._bytes.delete(k);
       if (this._next && this._next.url !== url) this._next = null;
-      this._fetchBytes(url).catch(() => this._bytes.delete(url));
+      const p = this._fetchBytes(url);
+      p.catch(() => this._bytes.delete(url));
+      // Between songs (nothing decoded / paused) there is no PCM to protect: decode the announced track now so
+      // the start is not waiting for a timer that a locked screen throttles.
+      if (!this._buf || this.paused) p.then(() => { if (this._ahead === url && !this._next && this._src !== url) this._startPredecode(url); }, () => {});
+    }
+    _startPredecode(url) {
+      const p = this._decode(url);
+      this._next = { url, p };
+      p.catch(() => { if (this._next && this._next.url === url) this._next = null; });
     }
     _fetchBytes(url) {
       if (!this._bytes.has(url)) {
@@ -277,9 +292,7 @@
     _maybePredecode(pos) {
       if (!this._ahead || this._next || !this._buf || this._ahead === this._src || !this._bytes.has(this._ahead)) return;
       if (this._buf.duration - pos > this.predecodeLeadSec) return;
-      const url = this._ahead, p = this._decode(url);
-      this._next = { url, p };
-      p.catch(() => { if (this._next && this._next.url === url) this._next = null; });
+      this._startPredecode(this._ahead);
     }
 
     get currentTime() {
@@ -350,5 +363,5 @@
   }
 
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
-  else root.WebAudioPlayer = WebAudioPlayer;
+  else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

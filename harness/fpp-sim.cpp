@@ -87,6 +87,8 @@ struct SimOpts {
     double skewPpm = 300;    // FPP media clock vs steady clock
     double jitterMs = 4;     // callback timing jitter
     double noiseMs = 2;      // reported-position noise
+    double quantMs = 0;      // >0: reported position is a staircase of this step (FPP 9.5 SDLOut: 2048 frames = 46.44 ms)
+    double steadySec = 0;    // >0: one uninterrupted song-a of this length per loop (long-window filter tests)
     double cbPeriodMs = 25;  // media callback period
     bool once = false;
 };
@@ -116,6 +118,7 @@ static void runScenario(SimOpts o, std::atomic<bool>* run) {
         double end = steadyMs() + dur * 1000;
         while (*run && steadyMs() < end) {
             double pos = truthPos() + noise(rng);
+            if (o.quantMs > 0) { double q = o.quantMs / 1000.0; pos = std::floor(pos / q) * q + q / 2; }
             for (auto p : ms.getPluginsCopy()) p->SendMediaSyncPacket(f, (float)pos);
             sleepMs(o.cbPeriodMs + jit(rng));
         }
@@ -127,6 +130,13 @@ static void runScenario(SimOpts o, std::atomic<bool>* run) {
     };
 
     do {
+        if (o.steadySec > 0) {
+            log("steady: song-a.mp3");
+            playMedia("song-a.mp3", 0.0, o.steadySec, true);
+            stopMedia("song-a.mp3");
+            sleepMs(1500);
+            continue;
+        }
         log("song-a.mp3: start");
         playMedia("song-a.mp3", 0.0, 10.0, true);
         if (!*run) break;
@@ -230,6 +240,8 @@ int main(int argc, char** argv) {
         else if (a == "--truth-port") truthPort = std::stoi(next());
         else if (a == "--skew-ppm") so.skewPpm = std::stod(next());
         else if (a == "--jitter-ms") so.jitterMs = std::stod(next());
+        else if (a == "--quant-ms") so.quantMs = std::stod(next());
+        else if (a == "--steady-sec") so.steadySec = std::stod(next());
         else if (a == "--once") so.once = true;
         else {
             fprintf(stderr, "usage: fpp-sim [--config FILE] [--media DIR] [--repo DIR] [--scenario sim|udp] [--once]\n"
