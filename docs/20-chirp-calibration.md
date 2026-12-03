@@ -1,0 +1,59 @@
+# 20. One-tap Auto-sync (chirp + microphone): design and what was tested
+
+**Short version.** *Adjust timing -> Auto-sync timing* plays 8 short beeps through the **same output the show uses**
+(phone speaker, Bluetooth, car), records them with the microphone, finds them and sets the timing offset. It needs the
+https link (`docs/19`), because browsers only allow the microphone on secure pages.
+
+## How it works
+1. The tap starts it (a user gesture, needed for the mic and audio). The show is muted but keeps running, so sync is not lost.
+2. A 6.9 s train of 8 log chirps (800 -> 5500 Hz, 120 ms each, irregular gaps) plays through the show's own path: the Web
+   Audio graph (Android) or a second `<audio>` element (iPhone/desktop).
+3. The page records the microphone (AudioWorklet, ScriptProcessor fallback), every block stamped with the audio clock.
+4. The recording is cross-correlated with the known train (band-limited, whitened, so reflections/rumble matter little).
+   It uses the first strong arrival (direct sound), checks that the burst spacing matches, and measures the arrival time.
+5. **Offset = arrival - the time the player claims the sound is audible - the microphone's own delay.** The claim comes
+   from `getOutputTimestamp` (Web Audio) or the element's `currentTime` line; the mic delay is an assumed 25 ms Android /
+   20 ms iOS and desktop (or the track's reported latency). This assumption is the main error source.
+6. **Confidence** (high / ok / low) from signal-to-noise, how many of the 8 beeps were found, how evenly they landed,
+   gaps in the recording and clipping. Low -> nothing is changed and it says why. If it is not sure it tries a second time
+   and uses the mean (two tries more than 30 ms apart = refuse).
+7. Inside +-30 ms it says "already in sync" and keeps 0 (the measurement cannot tell that from a wrong mic-delay guess).
+   Result is rounded to 5 ms, applied through the normal offset (stored per engine), with **Undo**.
+
+The microphone is used for about 10 s, nothing is recorded to disk or sent anywhere.
+
+## Cars, Bluetooth, CarPlay
+- It measures what comes out of the chosen output, so Bluetooth/car delay is included. Connect the phone to the car/headset
+  first, then tap Auto-sync with the phone near the cabin speakers.
+- The page prefers the phone's **built-in microphone**. Opening a Bluetooth/car microphone can switch the link to the
+  phone-call profile (HFP) which changes the delay; if only a Bluetooth microphone exists it warns.
+- **Untested on real hardware**: Bluetooth, CarPlay/Android Auto and head-unit DSP. The `+220 ms` preset idea in `docs/09`
+  remains a manual starting point.
+- Plain FM radio: the lights and the FM radio are effectively on time (`docs/09`), so the phone is the one to move.
+
+## Experimental: "listen to the radio / speakers"
+The phone and a radio/speaker play the same show; the phone mutes itself for the second half so the two can be told apart,
+and it measures phone-vs-radio directly (no microphone-delay term). `tools/make-marker.js` makes a 24 s marker file for FPP
+to play (chirps spaced so that no shift up to 1.2 s lines up two bursts). **It works in the simulation but failed the real
+audio-loop test** (the window with both sounds did not correlate, so the halves disagreed). It therefore refuses rather than
+guess (it never applied a wrong number in any real-loop run, except one early run on periodic synthetic music that reported
+"0 ms"; an exclusion zone around the radio's own peak was added afterwards). Treat it as unfinished; use the chirp button.
+
+## What was tested (and how real it is)
+| Test | What it is | Result |
+|---|---|---|
+| `test/calibrate-dsp-test.js` | **Simulated** signals: a made-up room (direct + reflections), noise from 30 to -10 dB SNR, 300 ppm clock error, dropouts, clipping, music masking, noise-only | single-source: error 0.0 ms median, 0 wrong accepts, 0 false accepts on noise-only (200 trials). Two-source: 0 wrong accepts. The assumed mic delay (10-45 ms real vs 25 guessed) gives offset error p50 9 / p95 19 / max 22 ms |
+| `demo/autosync-browser.js` (no `--rig`) | headless Chrome, real page, **simulated** room hook | UI flow, insecure page message, denied mic, silent mic, refuse/accept logic. Its absolute numbers are not trusted (the simulated claim varies 20-40 ms) |
+| `demo/autosync-browser.js --rig` | **real Chrome audio**: Chrome plays into a private PulseAudio sink, N loopback stages (about 30 ms each, ground truth measured by recording both ends), back into Chrome's real `getUserMedia` | adding 7 loopback stages (measured ground truth about 201-243 ms across loads) moved the measured delay by within about 1-20 ms of the truth; both engines; high confidence, 1 try. Proves the timing chain and the claim-vs-arrival maths on a real browser audio stack |
+| `demo/autosync-https.js` | the **real add-on image** (nginx TLS in front of the server, test certificate for a placeholder name, fake FPP MultiSync) + real Chrome + the real audio loop | secure context, wss, show timing, Auto-sync over https: PASS (measured +31 ms for a 30 ms loop) |
+| Add-on image checks | self-signed certificate: matching name, wrong `domain`, empty `domain`, missing files (falls back to http), certificate with 5 days left | `config.json`/log messages as designed |
+
+**Not tested:** any real phone (microphone latency, speaker, noise), Bluetooth/CarPlay/head units, real iPhone/Safari,
+a real DuckDNS/Let's Encrypt certificate, UniFi DNS and the guest firewall, a loud real-world environment.
+The PulseAudio loop has no room acoustics, so the DSP's robustness to reflections comes only from the simulation.
+
+## Files
+`www/calibrate.js` (DSP, UMD, tested in Node and the browser), `www/auto-sync.js` (orchestration), `www/index.html` (UI),
+`tools/make-marker.js`, `demo/pulse-rig.sh` + `demo/rig-truth.sh` (the private PulseAudio room).
+Run the rig: `XL_RIG_DIR=/tmp/xl-rig demo/pulse-rig.sh start; eval "$(XL_RIG_DIR=/tmp/xl-rig demo/pulse-rig.sh env)"`, then
+`NODE_PATH=demo/node_modules node demo/autosync-browser.js --rig`; stop it with `demo/pulse-rig.sh stop`.
