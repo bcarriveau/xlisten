@@ -3,11 +3,11 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-## Where we are (v0.5.1)
+## Where we are (v0.6.0)
 
 **Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
 run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.5.1** (the FPP plugin stays 0.5.0).
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.0** (the FPP plugin stays 0.5.0).
 
 | Area | State |
 |---|---|
@@ -19,9 +19,11 @@ of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.5.1** (the
 | Diagnostics | `/status.html`: per-phone card with engine, clock source, output latency, rates, stalls/recoveries, an iOS badge, and the **watchdog re-anchor counter with reasons** |
 | Pi -> add-on timing (0.5.0) | relay protocol v2: FPP send time + two-way clock sync, so Wi-Fi delay/bursts/holds no longer move the show timeline; out-of-order/duplicate/stale packets dropped. In a **simulated** bad Wi-Fi link the server timeline error went from p95 112-167 ms (over 120 needless re-anchors a minute) to p95 3.5-7 ms (none); see `docs/16-psyn-v2.md`. Not yet measured on Bill's network (status page shows it live) |
 | Position jitter / rate (0.5.1) | FPP's own position reports are a 46 ms audio-buffer staircase (~13.4 ms rms, source-documented and measured); the add-on fits a 30 s line so phones get a near-jitter-free target, and the phone rate loop is filtered (simulated: rate std 774 -> 233 ppm). Song change with the screen locked is event-driven (best guess, needs a real-phone check). `docs/17`, `docs/18` |
+| **One-tap Auto-sync (0.6.0)** | *Adjust timing -> Auto-sync timing*: chirps out through the real output, microphone in, offset set automatically with a confidence check and Undo; works for Bluetooth/car outputs. **Needs the https link** (`docs/19`). Simulated and tested through a real Chrome audio loop with a measured delay (about +-10-20 ms); **not yet tried on a real phone, Bluetooth or car**. `docs/20` |
+| HTTPS (0.6.0) | the add-on serves https from the Duck DNS app's certificate (`domain` option), checks the name/expiry, falls back to http; UniFi guest DNS record in `docs/19`. Tested with a self-signed certificate for a placeholder name; **not yet with a real DuckDNS certificate or UniFi** |
 | Self-healing (0.4.2, budget 0.5.0) | a watchdog re-anchors the player (what a page reload used to fix) when it detects stuck/biased error, a clock step, a context clock jump, a latency step or a stuck element, at most 3 audible times per 5 min; see `docs/15-self-healing.md` |
 
-Not done yet: auto-calibration for Bluetooth/cars (`docs/09`, `docs/11`), real-device tests, HTTPS on the guest network.
+Not done yet: real-phone/Bluetooth/car tests of Auto-sync, a real DuckDNS certificate and UniFi DNS check, the experimental listen-to-radio mode (fails in the real-loop test), presets/QR landing page.
 
 ### Screenshots
 These are from the **simulated** show (`harness/fpp-sim`, short test tracks, headless Chrome standing in for phones; regenerate with

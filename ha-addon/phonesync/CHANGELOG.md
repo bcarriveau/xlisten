@@ -1,3 +1,13 @@
+## 0.6.0
+**One-tap Auto-sync (microphone) and HTTPS.** Only the add-on needs updating; the FPP plugin stays 0.5.0 (nothing in it changed).
+- **Auto-sync timing** button (in *Adjust timing*): the phone plays 8 short chirps through the same output as the show (speaker, Bluetooth, car), listens with its microphone, finds the chirps with a whitened cross-correlation and sets the timing offset for you. It shows a confidence (high / ok / low), tries twice when unsure, never changes anything on low confidence, and has *Undo*. Works for Bluetooth/car outputs because it measures what actually comes out. Accuracy is about +-15-20 ms (the phone's microphone delay is an assumed 20-25 ms, not measured); inside +-30 ms it says "already in sync" and keeps 0.
+- **Needs the secure link.** Browsers only give a page the microphone over https. On plain http the button explains that and links to the https address (`config.json`). Listening itself still works on http.
+- **HTTPS option `domain`** (e.g. `yourname.duckdns.org`) and `ssl: true` by default. The app reads `/ssl/fullchain.pem` + `/ssl/privkey.pem` (the Duck DNS app writes them, DNS-01, no port forwarding). It checks the certificate matches `domain`, warns under 14 days left, falls back to http if the files are missing. `/config.json` and a "Secure link" line on `/status.html` show the state.
+- **Experimental "listen to the radio / speakers"** mode (under *Experimental*): works in simulation but failed in the real-audio-loop test, so it refuses rather than guess (changes nothing when unsure). Use the own-chirp button.
+- New: `tools/make-marker.js` (a 24 s marker file for FPP), `docs/19` (DuckDNS + UniFi guest DNS, one path), `docs/20` (how it works, what was tested).
+- Fixed docs: the DuckDNS certificate is for `<yourname>.duckdns.org` exactly (not `show.<yourname>...`).
+- Tests: `test/calibrate-dsp-test.js` (simulated), `demo/autosync-browser.js` (headless Chrome; `--rig` = real Chrome audio through a private PulseAudio loop with a measured ground-truth delay), `demo/autosync-https.js` (the real add-on image over https + the real audio loop).
+
 ## 0.5.1
 Smoother target, calmer playback rate, and song changes with the screen locked. **Only the add-on needs updating; the FPP plugin stays 0.5.0** (nothing in it changed that you use with the add-on).
 - **Why the show timeline had ~13.5 ms rms residual** (documented in the FPP 9.5.3 source, confirmed on a real fppd): fppd computes the media position from SDL's queued audio and a 2048-frame buffer, so it reports a 46.44 ms staircase (uniform +-23 ms = 13.4 ms rms). That is FPP's own resolution, not Wi-Fi. The 9.9 s gap with no callbacks is FPP not playing media then (song change / pause), inferred.

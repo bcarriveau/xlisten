@@ -1,7 +1,8 @@
 # 9. Auto-calibration ("chirp" / mic sync): plan and blockers
 
-Status: **plan only**, to be built next round. HTTPS (doc 08) is the
-prerequisite and is done.
+Status: **built in 0.6.0** (one-tap "Auto-sync timing", plus an experimental "listen to the radio" mode). What was built, how it
+was tested and what is still untested on real phones is in `docs/20-chirp-calibration.md`; the HTTPS prerequisite is
+`docs/19-https-duckdns-and-guest-dns.md`. The rest of this page is the original plan and background.
 
 The manual offset slider stays as the fallback, and as the override after
 any automatic result.
