@@ -182,7 +182,7 @@
   // opts.searchLo/searchHi: allowed lag range of the train start (samples of rec).  Returns the lag of the train start
   // (samples of rec, fractional), the matched bursts and the numbers the decision uses.
   function locateTrain(recIn, fsIn, trainIn, o) {
-    o = Object.assign({ searchLo: 0, searchHi: Infinity, zMin: 8, beta: 0.6, leadFrac: 0.5, maxSkewPpm: 400, topK: 48 }, o || {});
+    o = Object.assign({ searchLo: 0, searchHi: Infinity, zMin: 8, beta: 0.6, leadFrac: 0.5, maxSkewPpm: 400, topK: 48, rivalEarlier: 0.4, rivalLater: 0.9 }, o || {});
     const f = Math.max(1, Math.floor(fsIn / 14000)), fs = fsIn / f;
     const rec = decimate(recIn, f), ch = decimate(trainIn.chirp, f);
     const starts = trainIn.starts.map((s) => s / f);
@@ -201,20 +201,36 @@
     for (const q of cand) { if (kept.length >= o.topK) break; if (!kept.some((k) => Math.abs(k.i - q.i) < nms)) kept.push(q); }
     if (!kept.length) { out.reasons.push("no beeps heard"); return out; }
     const tolAt = (dist) => 0.0015 * fs + o.maxSkewPpm * 1e-6 * Math.abs(dist);
-    let best = null;
+    let best = null; const hyps = [];
     for (const a of kept) for (let j = 0; j < starts.length; j++) {
       const t0 = a.i - starts[j];
       if (t0 < o.searchLo / f - 0.05 * fs || t0 > o.searchHi / f + 0.05 * fs) continue;
-      let score = 0, n = 0;
+      let score = 0, n = 0, pw = 0;
       for (let k = 0; k < starts.length; k++) {
         const pred = t0 + starts[k], tol = tolAt(starts[k] - starts[j]);
         let m = 0;
         for (const q of kept) if (Math.abs(q.i - pred) <= tol && q.v > m) m = q.v;
-        if (m > 0) { n++; score += Math.min(m / sigma, 200); }
+        if (m > 0) { n++; score += Math.min(m / sigma, 200); pw += m / sigma; }   // pw: uncapped, so a loud rival is not hidden by the cap
       }
+      hyps.push({ t0, n, score, pw });
       if (!best || n > best.n || (n === best.n && score > best.score)) best = { t0, n, score, anchor: a.i, j };
     }
     if (!best || best.n < 3) { out.reasons.push("beeps not found in the expected pattern"); out.nBursts = best ? best.n : 0; return out; }
+    // Ambiguity: a second, clearly separate (> 40 ms) alignment of the whole train that matches almost as well means the
+    // measurement could be a reflection or a repeat rather than the direct sound.  An EARLIER rival is the dangerous one.
+    {
+      let rival = null;
+      for (const h of hyps) if (Math.abs(h.t0 - best.t0) > 0.04 * fs && h.n >= Math.max(5, best.n - 1) && (!rival || h.pw > rival.pw)) rival = h;
+      if (rival) {
+        const bestPw = (hyps.find((h) => h.t0 === best.t0 && h.n === best.n && h.score === best.score) || best).pw, ratio = rival.pw / Math.max(1e-9, bestPw), earlier = rival.t0 < best.t0;
+        out.rivalRatio = ratio; out.rivalDeltaMs = (rival.t0 - best.t0) / fs * 1000;
+        if (ratio >= (earlier ? o.rivalEarlier : o.rivalLater)) {
+          out.ambiguous = true; out.nBursts = best.n;
+          out.reasons.push("two different delays fit the beeps almost equally well (" + Math.round(out.rivalDeltaMs) + " ms apart: echoes, or a repeating sound), so I can't tell which one is the direct sound");
+          return out;
+        }
+      }
+    }
     // refine: per burst, the direct (earliest strong) peak near the prediction, then a robust line t = T0 + (1+eps) * start
     let t0 = best.t0, eps = 0, pts = [];
     for (let pass = 0; pass < 2; pass++) {

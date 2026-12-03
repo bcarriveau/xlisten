@@ -1,3 +1,18 @@
+## 0.6.2
+**Auto-sync safety release after an outside audit.** Only the add-on changes; the FPP plugin stays 0.5.0. Each audit claim was checked against the code first (see `docs/20`, section "The audit").
+- **Audio route watch.** Opening the microphone can flip a Bluetooth speaker from music mode to call mode (different delay), and back when the mic closes. The page now opens the mic first and lets it settle (1.2 s) before any beep, watches the output delay the browser reports (before the mic, mic open, during every attempt, after the mic closed) and device-change events, and **refuses the result** if the output delay moved by more than 40 ms, jumped during the beeps, the mic track was lost, or a device change arrived during the beeps. Browsers cannot always see such a switch: that remains a limit.
+- **The timing is applied last**: after the microphone is closed, the route is re-checked, the test was not cancelled and the player is still on the same sound engine.
+- **Two agreeing readings are always required** (it no longer trusts a strong first reading, and one good plus one failed reading is not accepted). Up to three tries; the closest agreeing pair (within 30 ms) is used.
+- **Separate confidences** in the result: beeps (signal), route (stable / changed / unverified), microphone delay (measured / reported / assumed). "High" now needs a stable verified route and a *measured* microphone delay; otherwise the result says "estimated".
+- **Recording fix.** Overlapping microphone chunks were copied whole at the wrong place (a `RangeError` or audio shifted by the overlap); they are now trimmed. A damaged recording (a gap over 40 ms, or more than 80 ms of gaps) is rejected instead of only lowering the score.
+- **Fallback recorder never applies.** Without AudioWorklet the ScriptProcessor timestamps (`playbackTime`, an output time) are not accurate, so the result is shown but nothing is changed.
+- **Microphone delay no longer adds `baseLatency`** (an output-side figure) to the track's reported latency.
+- **Ambiguous peaks are refused:** if a second, clearly separate alignment of the whole beep pattern is nearly as strong (an earlier one at 40 % or more), the measurement is rejected.
+- **Small corrections are kept** when the microphone delay is measured (dead zone 15 ms instead of 30 ms).
+- **Timing is also remembered per output** (by device names the browser exposes, plus a coarse delay class). When the output changes and a saved timing exists for the new one, it is used (with Undo); otherwise you get the "tap Auto-sync again" hint.
+- **Diagnostics** in *Details*, `status.json` and `/status.html`: route state and the output delay at each stage, device-change events, recorder kind, overlaps/gaps, confidences, why a result was held.
+- Housekeeping: timers are cleaned up if a test fails midway.
+
 ## 0.6.1
 **Auto-sync fix for slow microphones (Android + Bluetooth), HTTP->HTTPS redirect, and updates through HA.** Only the add-on changes; the FPP plugin stays 0.5.0.
 - **Bug:** on Android Chrome with a Bluetooth speaker Auto-sync set 300+ ms and sounded clearly worse. The chirp cannot tell a slow *microphone path* from a late speaker, and 0.6.0 assumed the microphone adds 25 ms. Now: *Adjust timing -> Microphone delay -> Measure this phone's microphone* (one time, Bluetooth off, phone speaker) measures it and saves it on the phone; Auto-sync subtracts it. Until it is measured, an answer over 150 ms is **held back** (nothing is changed) and the page says why. An answer over 250 ms with no Bluetooth/car sign is refused.

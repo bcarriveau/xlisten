@@ -36,6 +36,27 @@ separately from output, and the engine already compensates the ~160 ms Bluetooth
 Bluetooth surplus of 300 ms would not have sounded worse than 0). The new readout (page: *Details*, `status.html`, `status.json`
 `calRawMs / calClaimMs / calResidualMs / calInMs / calAppliedMs`) shows the numbers from a real phone to confirm or refute it.
 
+## 0.6.2: the audit (checked against the code, not taken on faith)
+An outside review of 0.6.0 made these claims. Verdict, with how it was checked:
+| Claim | Verdict |
+|---|---|
+| Bluetooth latency counted twice | **Refuted**: `raw = mic arrival - (start + engine claim)`; the claim is subtracted once (the reviewer agreed). |
+| Applying replaces the user offset, repeat runs do not accumulate | **Confirmed** (`setOffsetMs(R.offsetMs)`). |
+| `baseLatency` added to the mic latency | **Confirmed in code** (only when the track reports `settings.latency`, which Chrome rarely does); removed. Not Bill's 300 ms. |
+| A2DP -> HFP switch when the mic opens | **Untestable here** (no phone, no Bluetooth). Plausible and dangerous; detection added (output delay before / mic open / during / after, device-change events, track lost) -> refuse. |
+| Overlapping-chunk assembly bug | **Confirmed**: a repro with a 100-sample overlap on the last chunk throws `RangeError: offset is out of bounds`; with overlaps in the middle 1948 samples were displaced. **Not the cause of Bill's ~300 ms**: AudioWorklet chunks are stamped with contiguous render times (no overlap), and the bug shifts audio by the overlap, not by a constant 300 ms. The readout now counts overlaps/gaps. |
+| ScriptProcessor `playbackTime` is an output time | **Confirmed** (spec); in a simulated room the fallback read 202 ms where the worklet read about 135 ms for the same delay. Fallback never applies now. |
+| Stops after one high reading; one good + one failed accepted | **Confirmed** (`break` on high; `good.length` 1 accepted). Fixed: two agreeing readings. |
+| High confidence does not mean accurate | **Confirmed** (signal-only score). Now three separate confidences. |
+| Offset applied while the mic is open; cancel not re-checked; timers leak on error; engine can change | **Confirmed**; fixed (and tested: the trace shows mic-closed before offset-applied). |
+| Recording gaps only lower confidence | **Confirmed**; now rejected when large. |
+| Echoes: a stronger reflection could win | **Partly confirmed**: the 20 ms direct-sound window exists, no check for a competing whole-pattern peak. Added a rival-alignment check. The simulated suite (reflection 3 dB louder, 12 reflections) was already correct. |
+| +-30 ms zeroed | **Confirmed by design**; 15 ms once the mic delay is measured. |
+| Offset per engine, not per output | **Confirmed**; per-route saved timing added (names the browser exposes + a delay class). Cannot be validated without real Bluetooth. |
+| iOS calibration uses a separate `<audio>` element | **Confirmed**, unchanged (documented limit). |
+| Desktop loop test proves the change, not the absolute latency | **Confirmed** (the rig measures the *difference* for +7 loopback stages). |
+| Real phones, iPhone, cars untested | **Confirmed**: still untested. |
+
 ## Cars, Bluetooth, CarPlay
 - It measures what comes out of the chosen output, so Bluetooth/car delay is included. Connect the phone to the car/headset
   first, then tap Auto-sync with the phone near the cabin speakers.

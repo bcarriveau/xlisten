@@ -68,26 +68,30 @@
     }
     return rec;
   }
-  // Chunks -> one Float32Array on a continuous time base (dropped blocks become silence); t0 = context time of sample 0
+  // Chunks -> one Float32Array on a continuous time base; t0 = context time of sample 0.
+  // Overlapping chunks are TRIMMED (the first copy wins); gaps become silence and are counted (0.6.2: the 0.6.0 version copied an
+  // overlapping chunk whole at the wrong place and threw "offset is out of bounds" / shifted the audio).
   function assemble(rec) {
-    const ch = rec.chunks.slice().sort((a, b) => a.t - b.t);
-    if (!ch.length) return { samples: new Float32Array(0), t0: 0, fs: rec.fs, gaps: 0 };
-    const t0 = ch[0].t, fs = rec.fs; let total = 0, gaps = 0, maxGapMs = 0;
+    const ch = rec.chunks.slice().sort((a, b) => a.t - b.t), fs = rec.fs;
+    if (!ch.length) return { samples: new Float32Array(0), t0: 0, fs, gaps: 0, maxGapMs: 0, gapMs: 0, overlaps: 0, maxOverlapMs: 0 };
+    const t0 = ch[0].t; let cur = 0, gaps = 0, maxGap = 0, gapTotal = 0, overlaps = 0, maxOv = 0;
     const plan = [];
-    let cur = 0;
     for (const c of ch) {
-      const idx = Math.round((c.t - t0) * fs);
-      if (idx > cur + 4) { gaps++; maxGapMs = Math.max(maxGapMs, (idx - cur) / fs * 1000); }
-      if (idx + c.d.length <= cur) continue;
-      plan.push({ idx: Math.max(idx, cur), c }); cur = Math.max(idx, cur) + c.d.length - Math.max(0, cur - idx);
+      const idx = Math.round((c.t - t0) * fs), len = c.d.length;
+      if (idx > cur + 4) { gaps++; maxGap = Math.max(maxGap, idx - cur); gapTotal += idx - cur; }
+      if (idx + len <= cur) { overlaps++; maxOv = Math.max(maxOv, len); continue; }   // wholly covered already
+      const skip = Math.max(0, cur - idx);                                                // leading samples we already have
+      if (skip > 4) { overlaps++; maxOv = Math.max(maxOv, skip); }
+      const at = Math.max(idx, cur);
+      plan.push({ at, skip, c }); cur = at + len - skip;
     }
-    total = cur;
-    const out = new Float32Array(total);
-    for (const p of plan) { const skip = Math.max(0, cur === 0 ? 0 : 0); out.set(p.c.d, p.idx); }
-    return { samples: out, t0, fs, gaps, maxGapMs };
+    const out = new Float32Array(cur);
+    for (const p of plan) out.set(p.skip ? p.c.d.subarray(p.skip) : p.c.d, p.at);
+    return { samples: out, t0, fs, gaps, maxGapMs: maxGap / fs * 1000, gapMs: gapTotal / fs * 1000, overlaps, maxOverlapMs: maxOv / fs * 1000 };
   }
 
   class AutoSync {
+    static get ROUTE_STEP_MS() { return 40; }
     // deps: { AC, actx (the Web Audio player's context or null), wap (WebAudioPlayer or null), el (the show <audio> element),
     //         client (PhoneSyncClient), platform, getOffsetMs(), setOffsetMs(ms), audioBase, onProgress(text, frac), simRoom }
     constructor(deps) { this.d = deps; this.aborted = false; this.busy = false; }
@@ -102,10 +106,11 @@
       if (this.d.simRoom) return { stream: null, note: "simulated room", settings: {} };
       const base = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
       let stream = await navigator.mediaDevices.getUserMedia({ audio: base });
-      let note = "", pick = null, btOut = false;
+      let note = "", pick = null, btOut = false, outLabels = [];
       try {
         const devs = await navigator.mediaDevices.enumerateDevices();
         pick = XL.pickMic(devs);
+        outLabels = devs.filter((x) => x.kind === "audiooutput" && x.label).map((x) => x.label);
         btOut = devs.some((x) => x.kind === "audiooutput" && /blue|a2dp|airpods|buds|\bcar\b|carplay|android auto/i.test(x.label || ""));
         const cur = stream.getAudioTracks()[0], curId = cur && cur.getSettings && cur.getSettings().deviceId;
         if (pick.deviceId && pick.deviceId !== curId && curId !== undefined) {
@@ -114,7 +119,7 @@
         } else if (pick.btOnly) note = "only a Bluetooth microphone is available: the car/headset may switch to call quality during the test";
       } catch (e) { note = "could not choose a microphone: " + e; }
       const tr = stream.getAudioTracks()[0], settings = tr && tr.getSettings ? tr.getSettings() : {};
-      return { stream, note, settings, label: (tr && tr.label) || "", pick, btOut };
+      return { stream, note, settings, label: (tr && tr.label) || "", pick, btOut, outLabels };
     }
     // The microphone's own delay is what the chirp cannot see.  Order of trust: measured on this phone (mode "mic", stored),
     // then what the track reports, then a typical value.  Returns { ms, source, uncMs }.
@@ -123,7 +128,7 @@
       if (st) return { ms: st.ms, source: "measured", uncMs: 15, measuredAt: st.t };
       if (this.d.simRoom) return { ms: this.d.simRoom.micAssumedMs != null ? this.d.simRoom.micAssumedMs : 25, source: this.d.simRoom.micUnknown ? "assumed" : "sim", uncMs: 15 };
       if (settings && typeof settings.latency === "number" && settings.latency > 0 && settings.latency < 0.2)
-        return { ms: settings.latency * 1000 + (ctx && ctx.baseLatency ? ctx.baseLatency * 1000 : 0), source: "reported", uncMs: 60 };
+        return { ms: settings.latency * 1000, source: "reported", uncMs: 60 };   // 0.6.2: baseLatency is an OUTPUT-side figure, not added here any more
       const typical = { android: 25, ios: 20, desktop: 20 }[this.d.platform] || 25;
       return { ms: typical, source: "assumed", uncMs: this.d.platform === "android" ? 100 : 40 };
     }
@@ -168,52 +173,132 @@
       return lat;
     }
 
+    // ---- route watching (0.6.2) ----------------------------------------------------------------------------------------------
+    // Opening the microphone can switch a Bluetooth output from music (A2DP) to hands-free (HFP): different delay, and the
+    // music goes back to A2DP when the mic closes, so a perfectly clean measurement would describe the wrong path.  We cannot see
+    // the Bluetooth profile, but we can see the output latency the browser reports: before the mic opens, after it settled,
+    // during every attempt and after it closed.  A step bigger than ROUTE_STEP_MS, a lost mic track or a device-change event
+    // during the beeps => the result is refused.
+    _probeMs() {
+      let v = this._outLatencySec() * 1000; const room = this.d.simRoom;
+      if (room && room.routeJumpMs && this._simMicOpen) v += room.routeJumpMs;   // test hook: the output changes while the mic is open
+      return v;
+    }
+    _routeVerifiable() { const c = this.ctx; return !!c && (typeof c.getOutputTimestamp === "function" || c.outputLatency != null); }
+    async _sampleRoute(ms) {
+      const xs = [], t0 = perfNow();
+      do { xs.push(this._probeMs()); await sleep(60); } while (perfNow() - t0 < ms);
+      xs.sort((a, b) => a - b);
+      return { med: xs[xs.length >> 1], min: xs[0], max: xs[xs.length - 1], n: xs.length };
+    }
+    static routeSig(outLabels, latMs) {   // what the output "is", as far as a web page can tell: device names + a coarse latency class
+      const cls = latMs == null ? "?" : latMs < 40 ? "fast" : latMs < 90 ? "mid" : latMs < 200 ? "slow" : "vslow";
+      return (outLabels && outLabels.length ? outLabels.slice().sort().join("|") : "unnamed") + "#" + cls;
+    }
+    static routeKey() { return "phonesync.offByRoute.v1"; }
+    static saveRouteOffset(engine, sig, ms) { try { const o = JSON.parse(root.localStorage.getItem(AutoSync.routeKey()) || "{}"); o[engine + "@" + sig] = { ms, t: Date.now() }; root.localStorage.setItem(AutoSync.routeKey(), JSON.stringify(o)); } catch (e) {} }
+    static loadRouteOffset(engine, sig) { try { const o = JSON.parse(root.localStorage.getItem(AutoSync.routeKey()) || "{}"); return o[engine + "@" + sig] || null; } catch (e) { return null; } }
+    _evalRoute(rt, results, mic) {
+      const base = rt.before.med; let delta = 0;
+      const seen = [rt.open.med, rt.after && rt.after.med].concat(results.map((r) => r.latMedMs)).filter((x) => x != null && isFinite(x));
+      for (const x of seen) delta = Math.max(delta, Math.abs(x - base));
+      let step = 0; for (const r of results) if (r.latMaxMs != null) step = Math.max(step, r.latMaxMs - r.latMinMs);
+      rt.deltaMs = delta; rt.stepMs = step;
+      const tr = mic && mic.stream && mic.stream.getAudioTracks ? mic.stream.getAudioTracks()[0] : null;
+      if (tr && tr.readyState && tr.readyState !== "live") rt.trackLost = true;
+      try { const id = tr && tr.getSettings && tr.getSettings().deviceId; if (rt.micDeviceId && id && id !== rt.micDeviceId) rt.trackLost = true; } catch (e) {}
+      rt.verifiable = this._routeVerifiable();
+      const why = [];
+      if (rt.verifiable && delta > AutoSync.ROUTE_STEP_MS) why.push("the phone's output delay changed by " + Math.round(delta) + " ms while the microphone was on (Bluetooth can switch to call mode when the mic opens, which is not how the music will play)");
+      if (rt.verifiable && step > 2 * AutoSync.ROUTE_STEP_MS) why.push("the output delay jumped by " + Math.round(step) + " ms during the beeps");
+      if (rt.eventsDuring > 0) why.push("the phone reported an audio device change during the beeps");
+      if (rt.trackLost) why.push("the microphone stopped or switched");
+      rt.changed = why.length > 0; rt.why = why;
+      return rt;
+    }
+
     // ---- the public entry --------------------------------------------------------------------------------------------
-    // mode "own" | "listen".  Resolves with a result object (never rejects except for programming errors).
+    // mode "own" | "mic" | "listen".  Resolves with a result object (never rejects except for programming errors).
     async run(mode) {
       if (this.busy) return { ok: false, error: "busy" };
-      this.busy = true; this.aborted = false;
+      this.busy = true; this.aborted = false; this._simMicOpen = false;
       const R = { ok: false, mode, level: "low", applied: false, offsetMs: null, reasons: [], attempts: [] };
-      let mic = null, recorder = null, cap = null;
+      const rt = R.route = { verifiable: true, changed: false, eventsBefore: 0, eventsDuring: 0, why: [] };
+      let mic = null, devHandler = null, phase = "before";
+      const engine0 = this.d.getEngine ? this.d.getEngine() : null;
       try {
         if (!AutoSync.secure() && !this.d.simRoom) { R.error = "insecure"; R.reasons.push("the microphone needs the secure (https) address"); return R; }
         if (!this.ctx) this.prepare();
+        if (this.ctx.state !== "running") { try { await this.ctx.resume(); } catch (e) {} }
+        try { if (root.navigator && navigator.mediaDevices && navigator.mediaDevices.addEventListener) { devHandler = () => { if (phase === "during") rt.eventsDuring++; else rt.eventsBefore++; }; navigator.mediaDevices.addEventListener("devicechange", devHandler); } } catch (e) {}
+        if (this.d.simRoom && this.d.simRoom.deviceChangeDuring) setTimeout(() => { if (phase === "during") rt.eventsDuring++; }, this.d.simRoom.deviceChangeDuring);
+        this._say("Checking the audio output...", 0.03);
+        rt.before = await this._sampleRoute(600); this._check();
         this._say("Allow the microphone when your phone asks", 0.05);
-        mic = await this._openMic(); this._check();
+        mic = await this._openMic(); this._check(); this._simMicOpen = true;
         R.micNote = mic.note || ""; R.micLabel = mic.label || ""; R.echoCancellation = mic.settings && mic.settings.echoCancellation;
-        cap = this.ctx;
-        if (cap.state !== "running") { try { await cap.resume(); } catch (e) {} }
-        const nTry = mode === "listen" ? 1 : 2;
-        const results = [];
-        for (let k = 0; k < nTry; k++) {
+        try { rt.micDeviceId = mic.stream && mic.stream.getAudioTracks()[0].getSettings().deviceId; } catch (e) {}
+        // let the microphone (and any Bluetooth profile switch it causes) settle BEFORE the beeps
+        this._say("Letting the microphone settle...", 0.08);
+        await sleep(1200); this._check();
+        rt.open = await this._sampleRoute(500); this._check();
+        phase = "during";
+        const maxTry = mode === "listen" ? 1 : 3, results = [];
+        const agree = () => { const g = results.filter((r) => r.level !== "low" && r.offsetMs != null && r.rawMs != null); for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) if (Math.abs(g[i].measuredMs - g[j].measuredMs) <= 30) return true; return false; };
+        for (let k = 0; k < maxTry; k++) {
           this._check();
           const one = mode === "listen" ? await this._runListen(mic) : await this._runOwn(mic, k, mode === "mic");
           R.attempts.push(one); results.push(one);
-          if ((one.level === "high" && mode !== "mic") || one.error) break;
-          if (k + 1 < nTry) { this._say("Not sure yet - trying once more", 0.5); await sleep(900); }
+          if (one.error || mode === "listen") break;
+          if (agree()) break;                    // two independent readings that agree: enough
+          if (k + 1 < maxTry) { this._say(k === 0 ? "Measuring a second time to be sure..." : "Not consistent yet - one more time", 0.5); await sleep(900); }
         }
-        if (mode === "mic") return this._finishMic(R, results, mic);
-        // combine attempts
-        const good = results.filter((r) => r.level !== "low" && r.offsetMs != null);
-        let best = results.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0];
-        if (good.length >= 2) {
-          const a = good[0], b = good[1];
-          const am = a.measuredMs != null ? a.measuredMs : 0, bm = b.measuredMs != null ? b.measuredMs : 0;
-          if (a.noCorrection && b.noCorrection) {
-            best = Object.assign({}, a, { offsetMs: 0, level: "high", agreed: true, noCorrection: true, measuredMs: (am + bm) / 2 });
-          } else if (Math.abs(am - bm) <= 30) {      // the two tries differ by what the output clock and the microphone can explain: use the mean, 'ok' unless they are close
-            const avg = (a.offsetMs + b.offsetMs) / 2, close = Math.abs(am - bm) <= 12;
-            best = Object.assign({}, a, { offsetMs: Math.round(avg / 5) * 5, level: close ? "high" : "ok", agreed: close, noCorrection: false });
-            if (!close) best.reasons = (best.reasons || []).concat(["the two tries differed by " + Math.round(Math.abs(am - bm)) + " ms"]);
-          } else { best = Object.assign({}, a, { level: "low", offsetMs: null, applied: false, reasons: ["two tries gave different answers (" + Math.round(a.measuredMs) + " and " + Math.round(b.measuredMs) + " ms): noise or movement"] }); }
-        }
+        phase = "after";
+        // close the microphone BEFORE anything is changed, let the output settle, look at the route again
+        this._closeMic(mic); this._simMicOpen = false; this._mute(false);
+        this._say("Checking the audio output again...", 0.92);
+        await sleep(1000); this._check();
+        rt.after = await this._sampleRoute(500);
+        this._evalRoute(rt, results, mic);
+        R.attempts = results.length;
+        if (mode === "mic") { this._finishMic(R, results, mic); R.debug = this._debug(R, results, mic); return R; }
+        let best;
+        if (mode === "listen") best = results[0];
+        else best = this._combine(results);
         Object.assign(R, best);
         R.ok = R.level !== "low" && R.offsetMs != null;
+        // ---- separate confidences: the beeps, the route, the microphone's delay
+        const src = (best && best.lInSource) || (results[0] && results[0].lInSource) || "assumed";
+        R.confidence = { signal: best.signalLevel || best.level, route: rt.changed ? "changed" : rt.verifiable ? "stable" : "unverified", mic: src };
+        if (rt.changed) { R.ok = false; R.level = "low"; R.applied = false; R.routeChanged = true; R.reasons = rt.why.slice().concat(R.reasons || []); R.heldMs = R.offsetMs; R.offsetMs = null; }
+        else if (R.ok) {
+          const estimated = !(src === "measured" || src === "sim" || mode === "listen");
+          if (R.level === "high" && (estimated || !rt.verifiable)) R.level = "ok";
+          R.estimated = estimated || !rt.verifiable;
+          if (!rt.verifiable) R.reasons = (R.reasons || []).concat(["this browser does not report the output delay, so a change of audio route could not be ruled out"]);
+        }
+        if (R.ok && !R.noAutoApply) {
+          const bad = results.find((r) => r.recKind && r.recKind !== "worklet");
+          if (bad && !(this.d.simRoom && this.d.simRoom.allowFallbackRecorder)) {
+            R.ok = false; R.noAutoApply = true; R.heldMs = R.offsetMs; R.offsetMs = null; R.applied = false; R.level = "low";
+            R.reasons.unshift("this browser can't time the microphone precisely (no AudioWorklet; the fallback recorder is not accurate enough), so I measured " + (R.measuredMs != null ? Math.round(R.measuredMs) + " ms" : "a delay") + " but changed nothing");
+          }
+        }
         R.debug = this._debug(R, results, mic);
-        R.attempts = results.length; R.first = { recPeak: results[0].recPeak, recSec: results[0].recSec, claimMsInRec: results[0].claimMsInRec };
+        R.first = results[0] && { recPeak: results[0].recPeak, recSec: results[0].recSec, claimMsInRec: results[0].claimMsInRec };
+        // ---- commit, last: microphone closed, route re-checked, not cancelled, same engine
         if (R.ok) {
-          R.previousOffsetMs = this.d.getOffsetMs();
-          this.d.setOffsetMs(R.offsetMs);
+          this._check();
+          if (engine0 != null && this.d.getEngine && this.d.getEngine() !== engine0) {
+            R.ok = false; R.level = "low"; R.heldMs = R.offsetMs; R.offsetMs = null; R.applied = false; R.reasons.unshift("the player switched sound engine during the test, so the result would be saved for the wrong one");
+          } else {
+            R.previousOffsetMs = this.d.getOffsetMs();
+            this._trace("offset-applied");
+            this.d.setOffsetMs(R.offsetMs);
+            R.routeSig = AutoSync.routeSig(mic && mic.outLabels, rt.before.med);
+            if (mode !== "listen") AutoSync.saveRouteOffset(engine0 || "", R.routeSig, R.offsetMs);
+            R.debug.appliedMs = R.offsetMs;
+          }
         }
         this._say("", 1);
       } catch (e) {
@@ -221,14 +306,37 @@
         if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) { R.error = "mic-denied"; R.reasons.push("the microphone is blocked: allow it for this site, then try again"); }
         else if (e && e.name === "NotFoundError") { R.error = "no-mic"; R.reasons.push("no microphone found"); }
       } finally {
-        this._mute(false);
-        try { if (recorder) recorder.stop(); } catch (e) {}
-        try { if (mic && mic.stream) mic.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+        this._mute(false); this._simMicOpen = false;
+        try { if (devHandler) navigator.mediaDevices.removeEventListener("devicechange", devHandler); } catch (e) {}
+        this._closeMic(mic);
         if (this._ce) { try { this._ce.pause(); } catch (e) {} this._ce = null; }
         if (this._ownCtx && this.ctx) { try { this.ctx.close(); } catch (e) {} this.ctx = null; this._ownCtx = false; }
         this.busy = false;
       }
       return R;
+    }
+    _trace(n) { try { if (this.d.trace) this.d.trace(n); } catch (e) {} }
+    _closeMic(mic) { this._trace("mic-closed"); try { if (mic && mic.stream) mic.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} }
+
+    // Two readings that agree (within 30 ms) are required.  Take the closest agreeing pair.
+    _combine(results) {
+      const good = results.filter((r) => r.level !== "low" && r.offsetMs != null && !r.error);
+      const byScore = results.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0] || {};
+      const fail = (reasons, extra) => Object.assign({}, byScore, { level: "low", offsetMs: null, applied: false, noCorrection: false, signalLevel: byScore.level, reasons }, extra || {});
+      if (good.length < 2) {
+        const why = results.map((r) => r.reasons && r.reasons[0]).filter(Boolean);
+        return fail([good.length === 1 ? "only one clean reading (" + Math.round(good[0].measuredMs) + " ms): two that agree are needed" : (why[0] || "could not find the beeps")].concat(why.slice(0, 1)), good.length === 1 ? { partialMs: good[0].measuredMs } : {});
+      }
+      let pair = null;
+      for (let i = 0; i < good.length; i++) for (let j = i + 1; j < good.length; j++) { const d = Math.abs(good[i].measuredMs - good[j].measuredMs); if (!pair || d < pair.d) pair = { a: good[i], b: good[j], d }; }
+      if (pair.d > 30) return fail(["the readings disagree (" + good.map((r) => Math.round(r.measuredMs)).join(", ") + " ms): noise or movement, try again"]);
+      const a = pair.a, b = pair.b, am = a.measuredMs, bm = b.measuredMs;
+      const sigLvl = a.level === "high" && b.level === "high" ? "high" : "ok";
+      if (a.noCorrection && b.noCorrection) return Object.assign({}, a, { offsetMs: 0, level: "high", signalLevel: sigLvl, agreed: true, noCorrection: true, measuredMs: (am + bm) / 2, readings: [am, bm] });
+      const close = pair.d <= 12, avg = (a.offsetMs + b.offsetMs) / 2;
+      const out = Object.assign({}, a, { offsetMs: Math.round(avg / 5) * 5, level: close && sigLvl === "high" ? "high" : "ok", signalLevel: sigLvl, agreed: close, noCorrection: false, measuredMs: (am + bm) / 2, readings: [am, bm] });
+      if (!close) out.reasons = (out.reasons || []).concat(["the two readings differed by " + Math.round(pair.d) + " ms"]);
+      return out;
     }
 
     // One-time microphone measurement: the phone plays the beeps through its OWN speaker (Bluetooth off), where the player's
@@ -237,21 +345,22 @@
       const good = results.filter((r) => r.level !== "low" && r.rawMs != null);
       R.mic = true;
       const claim = results.map((r) => r.outLatMs).filter((x) => x != null).sort((a, b) => a - b)[0];
-      R.debug = this._debug(R, results, mic);
-      if (results.some((r) => r.error)) { R.error = results.find((r) => r.error).error; R.reasons.push(results.find((r) => r.error).error); }
+      if (results.some((r) => r.error)) { R.error = results.find((r) => r.error).error; R.reasons.push(R.error); }
+      if (R.route && R.route.changed) { R.reasons = R.route.why.slice(); R.routeChanged = true; return R; }
       if (claim != null && claim >= 130 && !(this.d.simRoom && this.d.simRoom.micAllowBt)) {
         R.reasons.unshift("the phone says its sound output is delayed by " + Math.round(claim) + " ms, which looks like Bluetooth or a car: turn Bluetooth off (or disconnect the speaker) so the phone plays through its own speaker, then try again");
         R.btOutput = true; return R;
       }
-      if (!good.length) { R.reasons = results.map((r) => r.reasons && r.reasons[0]).filter(Boolean).slice(0, 2); if (!R.reasons.length) R.reasons.push("could not find the beeps"); return R; }
-      const v = good.map((r) => r.rawMs);
-      if (good.length >= 2 && Math.abs(v[0] - v[1]) > 30) { R.reasons.push("the two tries differed (" + Math.round(v[0]) + " and " + Math.round(v[1]) + " ms): quieter room, phone near its speaker, try again"); return R; }
-      const ms = v.reduce((a, b) => a + b, 0) / v.length;
+      if (good.some((r) => r.recKind && r.recKind !== "worklet")) { R.reasons.push("this browser can't time the microphone precisely (no AudioWorklet), so it can't be measured here"); return R; }
+      if (good.length < 2) { R.reasons = results.map((r) => r.reasons && r.reasons[0]).filter(Boolean).slice(0, 2); R.reasons.unshift(good.length ? "only one clean reading: two that agree are needed" : "could not find the beeps"); return R; }
+      let pair = null;
+      for (let i = 0; i < good.length; i++) for (let j = i + 1; j < good.length; j++) { const d = Math.abs(good[i].rawMs - good[j].rawMs); if (!pair || d < pair.d) pair = { v: [good[i].rawMs, good[j].rawMs], d }; }
+      if (pair.d > 30) { R.reasons.push("the readings differed (" + good.map((r) => Math.round(r.rawMs)).join(", ") + " ms): quieter room, phone near its speaker, try again"); return R; }
+      const ms = (pair.v[0] + pair.v[1]) / 2;
       if (ms < -20 || ms > 700) { R.reasons.push("the measurement (" + Math.round(ms) + " ms) is not plausible: try again"); return R; }
-      R.micMs = Math.max(0, Math.round(ms)); R.ok = true; R.level = good.length >= 2 && Math.abs(v[0] - v[1]) <= 12 ? "high" : "ok";
+      R.micMs = Math.max(0, Math.round(ms)); R.ok = true; R.level = pair.d <= 12 ? "high" : "ok";
       R.previousMicMs = (AutoSync.loadMicCal(mic.label, this.ctx && this.ctx.sampleRate) || {}).ms;
       AutoSync.saveMicCal(R.micMs, mic.label, this.ctx && this.ctx.sampleRate);
-      R.debug.inMs = R.micMs; R.debug.inSource = "measured just now";
       return R;
     }
     // Everything the readout shows, in milliseconds.  residual = mic arrival - (start + the engine's own latency claim);
@@ -259,20 +368,24 @@
     _debug(R, results, mic) {
       const ok = results.filter((r) => r.rawMs != null), avg = (k) => ok.length ? ok.reduce((a, r) => a + (r[k] || 0), 0) / ok.length : null;
       const c = this.ctx || {}, rnd = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10);
-      const b = ok[0] || {};
+      const b = ok[0] || results[0] || {}, rt = R.route || {};
+      const micMs = R.mic && R.micMs != null ? R.micMs : b.lInMs;
       return { mode: R.mode, engine: b.engine || null, rawLoopMs: rnd(avg("loopMs")), engineClaimMs: rnd(avg("engineClaimMs")), residualMs: rnd(avg("rawMs")),
-        inMs: rnd(b.lInMs), inSource: b.lInSource || null, measuredMs: rnd(R.measuredMs), appliedMs: R.applied && R.offsetMs != null && !R.mic ? R.offsetMs : null,
-        tries: ok.map((r) => rnd(r.rawMs)), btLikely: !!b.btLikely, held: R.needMicCal ? "mic delay unknown" : R.implausible ? "implausible" : null,
+        inMs: rnd(micMs), inSource: R.mic && R.micMs != null ? "measured just now" : (b.lInSource || null), measuredMs: rnd(R.measuredMs), appliedMs: R.applied && R.offsetMs != null && !R.mic ? R.offsetMs : null,
+        tries: results.map((r) => (r.rawMs == null ? "x" : rnd(r.rawMs))), btLikely: !!b.btLikely, held: R.needMicCal ? "mic delay unknown" : R.implausible ? "implausible" : R.routeChanged ? "audio route changed" : R.noAutoApply ? "recorder not precise" : null,
         ctxRate: c.sampleRate || null, baseLatMs: rnd((c.baseLatency || 0) * 1000), ctxOutLatMs: rnd((c.outputLatency || 0) * 1000),
-        micReportedMs: mic && mic.settings && typeof mic.settings.latency === "number" ? rnd(mic.settings.latency * 1000) : null, mic: (mic && mic.label) || "", echoCancel: mic && mic.settings ? mic.settings.echoCancellation : null };
+        micReportedMs: mic && mic.settings && typeof mic.settings.latency === "number" ? rnd(mic.settings.latency * 1000) : null, mic: (mic && mic.label) || "", echoCancel: mic && mic.settings ? mic.settings.echoCancellation : null,
+        route: rt.before ? { beforeMs: rnd(rt.before.med), openMs: rnd(rt.open && rt.open.med), duringMs: results.map((r) => rnd(r.latMedMs)), afterMs: rnd(rt.after && rt.after.med), deltaMs: rnd(rt.deltaMs), stepMs: rnd(rt.stepMs), eventsBefore: rt.eventsBefore, eventsDuring: rt.eventsDuring, verifiable: rt.verifiable, changed: rt.changed, state: rt.changed ? "changed" : rt.verifiable ? "stable" : "unverified" } : null,
+        recorder: b.recKind || null, overlaps: results.reduce((a, r) => a + (r.overlaps || 0), 0), gaps: results.reduce((a, r) => a + (r.gaps || 0), 0), maxGapMs: rnd(Math.max.apply(null, [0].concat(results.map((r) => r.maxGapMs || 0)))),
+        confidence: R.confidence || null, rivalRatio: rnd(b.measure && b.measure.rivalRatio), readings: R.readings ? R.readings.map(rnd) : null };
     }
 
     // ---- own chirps -----------------------------------------------------------------------------------------------------
     async _runOwn(mic, attempt, micMode) {
       const d = this.d, ctx = this.ctx, fs = ctx.sampleRate, train = XL.makeTrain(fs);
       const A = { mode: "own", attempt };
-      let rec = null, stream = mic.stream, simTap = null, ce = null;
-      const maps = { ctx: [], perf: [], el: [], elPerf: [] };
+      let rec = null, stream = mic.stream, simTap = null, ce = null, sampler = null, latT = null, probeT = null;
+      const maps = { ctx: [], perf: [], el: [], elPerf: [] }, probes = [];
       this._mute(true);
       // simulated acoustic path (tests): speaker -> delay -> noise -> microphone
       if (d.simRoom) { simTap = this._simMicStream(ctx, d.simRoom); stream = simTap.stream; }
@@ -281,7 +394,8 @@
         this._say("Hold the phone near the speaker you listen on. Beeps are playing...", 0.15);
         await sleep(350); this._check();
         let claimArrival, claimNote;
-        const sampler = setInterval(() => { maps.ctx.push(ctx.currentTime); maps.perf.push(perfNow()); if (ce) { maps.el.push(ce.currentTime); maps.elPerf.push(perfNow()); } }, 20);
+        sampler = setInterval(() => { maps.ctx.push(ctx.currentTime); maps.perf.push(perfNow()); if (ce) { maps.el.push(ce.currentTime); maps.elPerf.push(perfNow()); } }, 20);
+        probeT = setInterval(() => probes.push(this._probeMs()), 100);   // the output latency the browser reports, all through the beeps
         const lats = [];
         let startedCtx = null;
         if (d.wap) {
@@ -289,9 +403,9 @@
           src.buffer = buf; const g = ctx.createGain(); g.gain.value = 1; src.connect(g);
           g.connect(d.wap.outputNode()); if (simTap) simTap.attach(g);
           startedCtx = ctx.currentTime + 0.35; src.start(startedCtx); A.engine = "webaudio";
-          const latT = setInterval(() => lats.push(this._outLatencySec()), 100);
+          latT = setInterval(() => lats.push(this._outLatencySec()), 100);
           await sleep(Math.round((train.durationSec + 0.35 + 1.4) * 1000));
-          clearInterval(latT);
+          clearInterval(latT); latT = null;
           lats.sort((a, b) => a - b); A.outLatMs = lats.length ? lats[lats.length >> 1] * 1000 : 0;
           claimArrival = startedCtx + (lats.length ? lats[lats.length >> 1] : 0);
           claimNote = "web audio output latency " + A.outLatMs.toFixed(0) + " ms";
@@ -311,27 +425,29 @@
           if (!C) throw new Error("no audio clock");
           claimArrival = C.a * perf0 + C.b; A.outLatMs = 0; claimNote = "element currentTime";
         }
-        clearInterval(sampler);
+        clearInterval(sampler); sampler = null; clearInterval(probeT); probeT = null;
+        probes.sort((x, y) => x - y); if (probes.length) { A.latMedMs = probes[probes.length >> 1]; A.latMinMs = probes[0]; A.latMaxMs = probes[probes.length - 1]; }
         this._say("Working out the delay...", 0.8);
         await sleep(30);
-        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs;
+        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind;
+        if (a.gapMs > 80 || a.maxGapMs > 40) { A.level = "low"; A.reasons = ["the recording was damaged (gaps of " + a.maxGapMs.toFixed(0) + " ms, " + a.gapMs.toFixed(0) + " ms in all): the phone dropped microphone audio. Close other apps and try again"]; return A; }
         const claimIdx = (claimArrival - a.t0) * fs;
         A.recPeak = XL.peakLevel ? XL.peakLevel(a.samples) : null; A.claimMsInRec = claimIdx / fs * 1000;
         if (root.__xlDumpRec) root.__xlDumpRec = { fs, samples: Array.from(a.samples.slice(0, Math.min(a.samples.length, fs * 14))), claimIdx };
         const m = XL.locateTrain(a.samples, fs, train, { searchLo: Math.max(0, claimIdx - 0.3 * fs), searchHi: claimIdx + 1.2 * fs });
-        A.measure = { nBursts: m.nBursts, trainZ: m.trainZ, spreadMs: m.spreadMs, snrDb: m.snrDb, skewPpm: m.skewPpm, peak: m.peak };
+        A.measure = { rivalRatio: m.rivalRatio, nBursts: m.nBursts, trainZ: m.trainZ, spreadMs: m.spreadMs, snrDb: m.snrDb, skewPpm: m.skewPpm, peak: m.peak };
         if (!m.ok) { A.level = "low"; A.reasons = m.reasons.length ? m.reasons : ["could not find the beeps"]; return A; }
         const raw = (a.t0 + m.lagSamples / fs - claimArrival) * 1000;   // mic arrival minus when the engine believed it audible
         A.engineClaimMs = A.outLatMs || 0; A.loopMs = raw + A.engineClaimMs;   // loop = scheduled start -> heard by the microphone
         A.btLikely = (A.outLatMs || 0) >= 90 || !!(mic && mic.btOut);
         const lat = this._micLatency(mic.settings, ctx, mic.label); const lIn = lat.ms;
         const dec = XL.decideOwn(Object.assign({ rawMs: raw }, m), micMode ? { lInMs: 0, lInSource: "measured", btLikely: true, minMs: -50, maxMs: 700 }
-          : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely });
+          : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely, deadMs: (lat.source === "measured" || lat.source === "sim") ? 15 : 30 });
         if (a.gaps > 0 && a.maxGapMs > 20) { dec.reasons.push("the recording had a gap (" + a.maxGapMs.toFixed(0) + " ms)"); if (dec.level === "high") dec.level = "ok"; }
         if (mic.settings && mic.settings.echoCancellation === true) { dec.reasons.push("this phone keeps echo cancellation on, which can hide its own beeps"); }
         Object.assign(A, dec, { rawMs: raw, claim: claimNote, lInMs: micMode ? 0 : lIn, lInSource: micMode ? "-" : lat.source });
         return A;
-      } finally { try { rec.stop(); } catch (e) {} this._mute(false); if (simTap) simTap.close(); }
+      } finally { if (sampler) clearInterval(sampler); if (latT) clearInterval(latT); if (probeT) clearInterval(probeT); try { rec.stop(); } catch (e) {} this._mute(false); if (simTap) simTap.close(); }
     }
 
     // ---- listen to the radio / show speakers ----------------------------------------------------------------------------------
@@ -349,7 +465,7 @@
       if (d.simRoom) { simTap = this._simMicStream(ctx, d.simRoom, { listen: true }); stream = simTap.stream; }
       const rec = await startRecorder(ctx, stream, simTap && simTap.out);
       try {
-        const sampler = setInterval(() => { maps.ctx.push(ctx.currentTime); maps.perf.push(perfNow()); }, 20);
+        sampler = setInterval(() => { maps.ctx.push(ctx.currentTime); maps.perf.push(perfNow()); }, 20);
         if (simTap && d.simRoom.radio) {     // test hook: an FM radio / show speaker playing the show at show time + delay
           await sleep(500);
           const Cm = fitRobust(maps.perf, maps.ctx), tc = ctx.currentTime + 0.25;
