@@ -145,10 +145,15 @@ public:
         std::string b;
         {
             std::lock_guard<std::mutex> l(m_mu);
-            if (k == FwdKind::MediaOpen || k == FwdKind::SeqOpen || f != m_lastFile) { m_instance++; m_lastFile = f; }
+            // one playback instance per media/sequence open, tracked separately for the media and the
+            // sequence stream (a playlist entry with both makes FPP interleave the two callbacks)
+            bool isSeq = k == FwdKind::SeqOpen || k == FwdKind::SeqStart || k == FwdKind::SeqSync || k == FwdKind::SeqStop;
+            uint32_t& inst = isSeq ? m_instSeq : m_instMedia;
+            std::string& last = isSeq ? m_lastSeqFile : m_lastMediaFile;
+            if (k == FwdKind::MediaOpen || k == FwdKind::SeqOpen || f != last || inst == 0) { inst = ++m_instance; last = f; }
             if (v2Locked(now)) {
                 FwdPacket p; p.kind = k; p.seconds = s; p.frame = fr; p.file = f;
-                p.seq = ++m_seq; p.boot = m_boot; p.instance = m_instance; p.source = m_source;
+                p.seq = ++m_seq; p.boot = m_boot; p.instance = inst; p.source = m_source;
                 p.sendMs = now; p.rate = 1.0f; p.flags = 0;   // FPP's sync callbacks carry no rate
                 b = encodeFwd2(p);
             } else b = encodeFwd(k, f, s, fr);
@@ -193,7 +198,8 @@ private:
     std::atomic<bool> m_run{false};
     bool m_forceV1 = false;
     uint32_t m_seq = 0, m_boot = 0, m_instance = 0, m_source = 0;
-    std::string m_lastFile;
+    uint32_t m_instMedia = 0, m_instSeq = 0;
+    std::string m_lastMediaFile, m_lastSeqFile;
     double m_lastPing = -1e18;
 };
 

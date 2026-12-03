@@ -179,7 +179,7 @@ public:
         if (p.ver == 2) {
             if (p.boot != m_boot) {
                 if (m_boot != 0) m_restarts++;
-                m_boot = p.boot; m_haveSeq = false; m_clock.reset(); m_tlF.clear(); m_tlA.clear();
+                m_boot = p.boot; m_haveSeq = false; m_clock.reset(); for (int i = 0; i < 2; ++i) { m_tlF[i].clear(); m_tlA[i].clear(); }
             }
             m_source = p.source;
         }
@@ -196,12 +196,14 @@ public:
         bool sync = p.kind == FwdKind::MediaSync || p.kind == FwdKind::SeqSync;
         if (!sync) { dispatchEvent(p); return; }
         uint32_t inst = p.ver == 2 ? p.instance : 0;
-        double estA = m_tlA.add(arrival, p.seconds, arrival, inst, p.file);   // the old way (stats)
+        int k = p.kind == FwdKind::SeqSync ? 1 : 0;   // media and sequence callbacks are separate timelines
+        if (k == 0) m_lastMediaAt = arrival;
+        double estA = m_tlA[k].add(arrival, p.seconds, arrival, inst, p.file);   // the old way (stats)
         (void)estA;
         if (p.ver == 2 && m_clock.synced()) {
             double t = m_clock.toServer(p.sendMs);
             if (arrival - t > 2000) { m_stale++; return; }      // older than the fit window: ignore
-            double est = m_tlF.add(t, p.seconds, arrival, inst, p.file);
+            double est = m_tlF[k].add(t, p.seconds, arrival, inst, p.file);
             m_mode = "fpp-clock";
             if (p.kind == FwdKind::MediaSync) m_core->mediaSyncEstimated(p.file, est);
             else m_core->seqSyncEstimated(p.file, p.frame, est);
@@ -231,9 +233,10 @@ public:
                  proto, (unsigned long long)m_v1, (unsigned long long)m_v2, (unsigned long long)m_lost, (unsigned long long)m_reorder,
                  (unsigned long long)m_dup, (unsigned long long)m_stale, (unsigned long long)m_restarts, m_boot, m_source, m_instance,
                  (unsigned long long)m_pings);
+        int k = now - m_lastMediaAt < 2000 ? 0 : 1;   // report the media stream while there is one
         // plugin "now" for the offset readout: invert approximately
         return std::string(b) + "\"clock\":" + m_clock.json(now + m_clock.offAt(now)) +
-               ",\"timeline\":{\"mode\":\"" + m_mode + "\",\"residArrivalMs\":" + m_tlA.residJson() + ",\"residFppMs\":" + m_tlF.residJson() + "}}";
+               ",\"timeline\":{\"mode\":\"" + m_mode + "\",\"stream\":\"" + (k ? "sequence" : "media") + "\",\"residArrivalMs\":" + m_tlA[k].residJson() + ",\"residFppMs\":" + m_tlF[k].residJson() + "}}";
     }
 private:
     void dispatchEvent(const FwdPacket& p) {
@@ -250,7 +253,8 @@ private:
     SyncCore* m_core;
     std::mutex m_mu;
     FppClock m_clock;
-    Timeline m_tlA, m_tlF;
+    Timeline m_tlA[2], m_tlF[2];   // [0] media callbacks, [1] sequence callbacks
+    double m_lastMediaAt = -1e9;
     std::string m_mode = "arrival";
     unsigned long long m_v1 = 0, m_v2 = 0, m_lost = 0, m_reorder = 0, m_dup = 0, m_stale = 0, m_restarts = 0, m_pings = 0;
     uint32_t m_boot = 0, m_source = 0, m_lastSeq = 0, m_instance = 0;
