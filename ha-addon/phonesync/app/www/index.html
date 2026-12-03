@@ -352,7 +352,7 @@
   }
   function calProgress(text, frac) { if (text) calMsg(text); if (frac != null) $("calprog").firstElementChild.style.width = Math.round(frac * 100) + "%"; }
   function showInsecure() {
-    const u = cfg.httpsUrl;
+    const u = cfg.certOk === false ? "" : cfg.httpsUrl;   // never send a phone to a link whose certificate is wrong
     $("calmsg").className = "hint warn";
     $("calmsg").textContent = u ? "Auto-sync needs the secure link. Open " + u + " on this phone, then tap Auto-sync there."
                                 : "Auto-sync needs the secure (https) address of this player, and this page is plain http. Ask the show owner to turn on HTTPS (see docs/19).";

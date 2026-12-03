@@ -74,6 +74,24 @@
     return { samples, fs, starts, chirp, chirpLen: chirp.length, length: len, durationSec: len / fs, opts: o };
   }
 
+  // A long "marker" for FPP to play (tools/make-marker.js): chirps whose spacing is searched (seeded, so always the same file)
+  // so that no time shift of up to +-1.2 s lines up more than two bursts: the phone/radio delay can then never be mistaken for a
+  // neighbouring burst.  Returns { samples, starts (seconds), maxCoincidences }.
+  function makeMarker(fs, sec, o) {
+    o = Object.assign({ tolMs: 12, maxShiftSec: 1.2, seed: 7, tries: 4000 }, DEFAULTS, o || {});
+    const chirp = makeChirp(fs, o);
+    let seed = o.seed >>> 0; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const score = (T) => { const cnt = {}; let worst = 0; for (let a = 0; a < T.length; a++) for (let b = 0; b < a; b++) { const d = T[a] - T[b]; if (d > 0.02 && d <= o.maxShiftSec) { const k = Math.round(d / (o.tolMs / 1000)); cnt[k] = (cnt[k] || 0) + 1; } } for (const k in cnt) worst = Math.max(worst, cnt[k]); return worst; };
+    let best = null, bestScore = 1e9;
+    for (let n = 0; n < o.tries && bestScore > 2; n++) {
+      const T = []; let t = 0.3; while (t + o.chirpSec + 0.3 < sec) { T.push(t); t += o.chirpSec + 0.25 + rnd() * 0.75; }
+      const sc = score(T); if (sc < bestScore) { best = T; bestScore = sc; }
+    }
+    const out = new Float32Array(Math.round(sec * fs));
+    best.forEach((t) => { const s0 = Math.round(t * fs); for (let i = 0; i < chirp.length && s0 + i < out.length; i++) out[s0 + i] += chirp[i] * 0.8; });
+    return { samples: out, starts: best, maxCoincidences: bestScore };
+  }
+
   // ---- correlation -----------------------------------------------------------------------------------
   // c[n] = sum_m ref[m] * rec[n + m], n = 0 .. rec.length - ref.length, computed in the frequency domain with the
   // cross spectrum whitened by |C|^beta inside [fLo, fHi] (beta 1 = PHAT, 0 = plain matched filter).
@@ -263,7 +281,7 @@
     const lead = Math.round(0.02 * fs), sep = Math.round(0.0008 * fs);
     const n = Math.min(cA.length, cB.length);
     const lo = o.searchLo / f, hi = Math.min(n - 2, o.searchHi / f);
-    const pr = peakIn(cB, sB, lo, hi, lead, 0.5, sep);                       // the reference alone
+    const pr = peakIn(cB, sB, lo, hi, Math.round(0.05 * fs), 0.5, sep);       // the reference alone (direct path may precede a stronger echo by up to 50 ms)
     if (!pr) return { ok: false, reasons: ["nothing found"] };
     const out = { ok: true, reasons: [], fs: fsIn, two: false, refZ: pr.z, refLag: pr.i * f };
     const at = Math.round(pr.i);
@@ -382,7 +400,7 @@
     return { deviceId: null, label: labelled[0].label, reason: "only Bluetooth microphones listed", btOnly: true };
   }
 
-  const api = { fft, nextPow2, DEFAULTS, makeChirp, makeTrain, xcorr, robustSigma, peakIn, locateTrain, locateDualAB, decimate,
+  const api = { fft, nextPow2, DEFAULTS, makeChirp, makeTrain, makeMarker, xcorr, robustSigma, peakIn, locateTrain, locateDualAB, decimate,
                 decideOwn, decideDual, pickMic, peakLevel, estimateSnr };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLCal = api;
 })(typeof self !== "undefined" ? self : this);

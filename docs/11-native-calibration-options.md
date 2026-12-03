@@ -65,7 +65,7 @@ measurement:
   App Clip link on `appclip.apple.com`, [WWDC23](https://developer.apple.com/videos/play/wwdc2023/10178/)), not the LAN IP.
 - The clip only measures. It never talks to the HA box.
 - It returns the visitor to Safari with a URL such as
-  `https://show.<name>.duckdns.org:8443/?calMs=212`. Safari, not the
+  `https://<name>.duckdns.org:8443/?calMs=212`. Safari, not the
   clip, loads the local player (**INFERRED** that this hand-off works;
   needs a device test). Local DNS still has to resolve that name
   (doc 08).

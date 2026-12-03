@@ -137,11 +137,8 @@ function music(fs, sec, r) {   // 'music': notes with harmonics and decay + nois
     i += Math.round((0.12 + 0.3 * r()) * fs); }
   return out;
 }
-function marker(fs, sec) {   // a long chirp train (same family as the calibration beeps, played by FPP as a "song")
-  const out = new Float32Array(Math.round(sec * fs)), ch = X.makeChirp(fs); let t = 0.2, k = 0; const gaps = [0.31, 0.47, 0.37, 0.53, 0.41, 0.29, 0.59];
-  while (t * fs + ch.length < out.length) { const s = Math.round(t * fs); for (let i = 0; i < ch.length; i++) out[s + i] += ch[i] * 0.8; t += 0.12 + gaps[k++ % gaps.length]; }
-  return out;
-}
+const markerCache = {};
+function marker(fs, sec) { const k = fs + "/" + sec; return markerCache[k] || (markerCache[k] = X.makeMarker(fs, sec).samples); }   // the real marker file generator
 function dualCase(label, mkRef, o) {
   o = o || {};
   const errs = [], lv = { high: 0, ok: 0, low: 0 }; let wrong = 0;
@@ -158,7 +155,7 @@ function dualCase(label, mkRef, o) {
     const m = X.locateDualAB(A, B, refA, refB, fs, { searchLo: 0, searchHi: Math.round(1.6 * fs) });
     const d = X.decideDual(m, 0);
     lv[d.level]++;
-    if (d.level !== "low") { const e = m.deltaMs - delta; errs.push(Math.abs(e)); if (Math.abs(e) > 4) wrong++; }
+    if (d.level !== "low") { const e = m.deltaMs - delta; errs.push(Math.abs(e)); if (Math.abs(e) > 4) { wrong++; if (process.env.DSP_DEBUG) console.log("    wrong: trial", t, "true delta", delta.toFixed(1), "got", m.deltaMs.toFixed(1), JSON.stringify({ ratio: m.ratio, aligned: m.aligned, refZ: m.refZ, phoneZ: m.phoneZ, gamma: m.gamma, halves: m.halves, level: d.level, gain: phoneGain })); } }
   }
   console.log(`  ${label.padEnd(44)} |delta err| p50 ${pct(errs, .5).toFixed(2)} p95 ${pct(errs, .95).toFixed(2)} ms   high/ok/low ${lv.high}/${lv.ok}/${lv.low}  accepted-wrong ${wrong}`);
   check(wrong === 0, label + ": no accepted wrong two-source result");

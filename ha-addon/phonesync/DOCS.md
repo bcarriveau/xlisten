@@ -47,7 +47,8 @@ when both are present.
 
 ## 3. HTTPS (recommended)
 Phones need HTTPS with a **trusted** certificate for the mic-based
-auto-calibration and screen wake-lock. It also avoids "Not secure" warnings.
+**Auto-sync** (one tap, `docs/20`) and screen wake-lock. The step-by-step setup (DuckDNS app, this app's
+options, the UniFi DNS record) is `docs/19-https-duckdns-and-guest-dns.md`; the short version is below. It also avoids "Not secure" warnings.
 A self-signed certificate does **not** work on visitors' phones.
 
 1. Get a certificate into `/ssl` with one of these:
@@ -60,13 +61,14 @@ A self-signed certificate does **not** work on visitors' phones.
 2. Set these options in this add-on:
    ```yaml
    ssl: true
+   domain: yourname.duckdns.org   # exactly the name the DuckDNS app has a certificate for
    certfile: fullchain.pem
    keyfile: privkey.pem
    https_port: 8443     # or 443 if nothing else on the HA host uses it
    http_enabled: true   # keep the plain-HTTP fallback on :8099
    ```
 3. Make the name resolve to the **HA LAN IP** for guests (next section).
-   Then use `https://show.yourname.duckdns.org:8443/` in the QR code.
+   Then use `https://yourname.duckdns.org:8443/` in the QR code (the certificate is for exactly that name).
 
 nginx in the add-on serves the player, the audio (Range requests) and
 **wss://…/ws**. When the DuckDNS or Let's Encrypt add-on renews the
@@ -79,7 +81,7 @@ The certificate is for a name, so phones must resolve that name to the HA
 host's **private** IP. Pick one of these:
 
 - **A. UniFi local DNS record** (best). Add a Host (A) record
-  `show.yourname.duckdns.org → 192.168.x.y` (the HA IP). Where it lives
+  `yourname.duckdns.org → 192.168.x.y` (the HA IP). Where it lives
   depends on the Network app version:
   - 9.0: *Settings → Routing → DNS*
   - 9.3: *Policy Engine → DNS*
@@ -105,7 +107,8 @@ repository.
 | `music_dir` | `/media/phonesync` | Audio folder. Anything under `/media` or `/share` works. |
 | `http_enabled` | `true` | Plain HTTP on `http_port`, for the fallback and captive-portal hand-off. |
 | `http_port` | `8099` | HTTP port. |
-| `ssl` | `false` | Turn on HTTPS. |
+| `ssl` | `true` | Turn on HTTPS when the certificate files exist (otherwise it stays on http and logs a warning). |
+| `domain` | empty | Your DuckDNS (or own) name, e.g. `yourname.duckdns.org`. Used for the secure link phones are sent to and to check the certificate matches. Empty = read the name from the certificate. |
 | `certfile` / `keyfile` | `fullchain.pem` / `privkey.pem` | Files in `/ssl`. |
 | `https_port` | `8443` | HTTPS and wss port. |
 | `multisync_listen` | `true` | Also accept plain FPP MultiSync on `multisync_port`, used when no relay is present. |

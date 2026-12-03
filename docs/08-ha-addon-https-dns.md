@@ -66,13 +66,17 @@ The certificate **must be publicly trusted**. A self-signed or private-CA
 certificate means every visitor has to tap through a full-page warning, and
 some browsers then refuse wss or the mic.
 
+> **0.6.0 correction:** the DuckDNS app's certificate is for exactly `<yourname>.duckdns.org`, so every URL in this chapter uses that
+> name (an earlier draft used `show.<yourname>...`, which would not match the certificate). The one-path version of this chapter
+> is `docs/19-https-duckdns-and-guest-dns.md`.
+
 ## 8.3 Making the name resolve to the HA host's private IP
 TLS validation only checks that the name in the URL matches the
 certificate. It does not care that the IP is private. So the goal is:
-**`show.<yourname>.duckdns.org` resolves to the HA LAN IP for guests.**
+**`<yourname>.duckdns.org` resolves to the HA LAN IP for guests.**
 
 ### Option A: UniFi local DNS record (recommended)
-Create a Host (A) record `show.<yourname>.duckdns.org → <HA LAN IP>`. The
+Create a Host (A) record `<yourname>.duckdns.org → <HA LAN IP>`. The
 menu path depends on the UniFi Network version (per Ubiquiti's help article
 "UniFi DNS Records and Local Hostnames" and community posts):
 - **9.0:** *Settings → Routing → DNS*
@@ -161,7 +165,7 @@ The guest policy now targets the **HA host, not the FPP Pi**.
   set to the HA IP, UDP 32320.
 - **Hotspot (Option B in doc 07):**
   - Pre-Authorization Allowance: the **HA IP**.
-  - Success Landing URL: `https://show.<name>.duckdns.org:8443/welcome.html`,
+  - Success Landing URL: `https://<name>.duckdns.org:8443/welcome.html`,
     or the `http://<HA-IP>:8099/welcome.html` fallback.
   - Guests need DNS before authorizing. The gateway's DNS is reachable from
     the hotspot by default.
@@ -169,7 +173,7 @@ The guest policy now targets the **HA host, not the FPP Pi**.
   DHCP DNS on Auto. If a "block LAN DNS" style rule exists, allow UDP/TCP 53
   to the gateway.
 
-QR code: open `https://show.<name>.duckdns.org:8443/qr.html` from a laptop
+QR code: open `https://<name>.duckdns.org:8443/qr.html` from a laptop
 on the guest network. The URL box is editable. Print it.
 
 ## 8.6 Verified here (Docker, amd64)
