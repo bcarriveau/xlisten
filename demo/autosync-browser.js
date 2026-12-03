@@ -46,6 +46,8 @@ const runCal = async (page, mode, waitMs) => {
     for (const [label, ua] of [["Web Audio (Android UA)", ANDROID], ["element (desktop UA)", null]]) {
       for (const lat of (process.env.RIGLAT ? process.env.RIGLAT.split(",").map(Number) : [1, 8])) {   // number of ~30 ms loopback stages
         execSync(`${path.join(__dirname, "pulse-rig.sh")} stages ${lat}`, { env: Object.assign({}, process.env, { XL_RIG_DIR: process.env.XL_RIG_DIR || "/tmp/xl-rig" }) });
+        const truth = parseFloat(execSync(path.join(__dirname, "rig-truth.sh"), { env: Object.assign({}, process.env, { XL_RIG_DIR: process.env.XL_RIG_DIR || "/tmp/xl-rig" }) }).toString());
+        console.log(`  rig ground truth for ${lat} stage(s) on this load: ${truth} ms`);
         const rb = await chromium.launch({ executablePath: arg("chrome", "/usr/bin/google-chrome"), env: process.env, ignoreDefaultArgs: ["--mute-audio"],
           args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox", "--use-fake-ui-for-media-stream"] });
         const ctx = await rb.newContext(Object.assign(ua ? { userAgent: ua } : {}, { permissions: ["microphone"] }));
@@ -53,15 +55,15 @@ const runCal = async (page, mode, waitMs) => {
         await page.goto(`http://127.0.0.1:${PORT}/`);
         await page.click("#go"); await page.waitForTimeout(6000);
         const r = await runCal(page, "own", 90000);
-        results[label + lat] = r;
+        results[label + lat] = r; r.truth = truth;
         console.log(`REAL LOOP, ${label}, ${lat} loopback stage(s) (~${(lat * 30.3).toFixed(0)} ms): ok=${r.ok} level=${r.level} raw=${r.rawMs && r.rawMs.toFixed(1)} ms measured=${r.measuredMs && r.measuredMs.toFixed(1)} offset=${r.offsetMs} attempts=${r.attempts} mic="${r.micLabel}" ${r.micNote} recPeak=${r.recPeak} recSec=${r.recSec} bursts=${r.measure && r.measure.nBursts} snr=${r.measure && r.measure.snrDb && r.measure.snrDb.toFixed(0)} dB outLat=${r.outLatMs && r.outLatMs.toFixed(0)}\n    "${r.msg}" ${(r.reasons || []).join("; ")}`);
         await ctx.close(); await rb.close();
       }
       const a = results[label + 1], b = results[label + 8];
       if (a && b && a.rawMs != null && b.rawMs != null) {
-        const diff = b.rawMs - a.rawMs;
-        console.log(`  -> ${label}: raw delay moved by ${diff.toFixed(1)} ms for 7 more loopback stages (~212 ms, measured by recording both ends of the loopback)`);
-        check(Math.abs(diff - 212) < 15, label + ": real-loop change " + diff.toFixed(1));
+        const diff = b.rawMs - a.rawMs, tdiff = b.truth - a.truth;
+        console.log(`  -> ${label}: raw delay moved by ${diff.toFixed(1)} ms for 7 more loopback stages (ground truth ${tdiff.toFixed(1)} ms: ${a.truth} -> ${b.truth}, measured by recording both ends of the loopback)`);
+        check(Math.abs(diff - tdiff) < 15, label + ": real-loop change " + diff.toFixed(1));
       } else check(false, label + ": no result in the real loop");
     }
     await browser.close(); sim.kill("SIGTERM"); try { fs.unlinkSync(conf); } catch (e) {}
@@ -87,7 +89,7 @@ const runCal = async (page, mode, waitMs) => {
     }
     const a = own[label + 0], b = own[label + 230];
     if (a && b && a.rawMs != null && b.rawMs != null) {
-      const diff = b.rawMs - a.rawMs;
+      const diff = b.rawMs - a.rawMs, tdiff = b.truth - a.truth;
       console.log(`  -> ${label}: raw delay moved by ${diff.toFixed(1)} ms for an injected 230 ms (want 230 +-8; +-25 on the element path, whose simulated microphone goes through Chrome's captureStream)`);
       check(Math.abs(diff - 230) < (label.startsWith('Web') ? 8 : 25), label + ": measured change " + diff.toFixed(1) + " vs 230 injected");
       check(b.offsetMs != null && Math.abs(b.offsetMs - (a.offsetMs || 0) - 230) <= 20, label + ": the saved offset follows (" + a.offsetMs + " -> " + b.offsetMs + ")");
