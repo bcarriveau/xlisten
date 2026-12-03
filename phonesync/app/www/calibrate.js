@@ -313,8 +313,8 @@
     for (let i = 0; i < n; i++) d[i] = cA[i] / sA - gScale * cB[i] / sB;
     const dsig = robustSigma(d, 0, n);
     // The reference's own peak leaves a little residue right next to itself in d (the two windows hold different stretches of the
-    // sound), so a "phone" within 3 ms of the radio is not believed from d: the aligned test below (gamma) covers that case.
-    const excl = Math.round(0.003 * fs), pLo = Math.max(lo, pr.i + o.phoneLoMs / 1000 * fs), pHi = Math.min(hi, pr.i + o.phoneHiMs / 1000 * fs);
+    // sound), so a "phone" within 12 ms of the radio is not believed from d (0.6.3: was 3 ms; with the phone absent the residue 4.5 ms away passed as a phone): the aligned test below (gamma) covers that case.
+    const excl = Math.round(0.012 * fs), pLo = Math.max(lo, pr.i + o.phoneLoMs / 1000 * fs), pHi = Math.min(hi, pr.i + o.phoneHiMs / 1000 * fs);
     const phA = pr.i - excl > pLo ? peakIn(d, dsig, pLo, pr.i - excl, lead, 0.5, sep) : null, phB = pHi > pr.i + excl ? peakIn(d, dsig, pr.i + excl, pHi, lead, 0.5, sep) : null;
     const ph = phA && phB ? (phA.z > phB.z ? phA : phB) : (phA || phB);
     out.phoneZ = ph ? ph.z : 0;
@@ -322,7 +322,7 @@
     // a real phone must stand clearly above that residue (at least minRatio of the reference's height in window A).
     const refAmp = Math.abs(zA), phAmp = ph ? Math.abs(d[ph.raw]) : 0;
     out.ratio = refAmp > 0 ? Math.min(1, phAmp / refAmp) : 0;
-    if (ph && ph.z >= o.zMin && out.ratio >= (ph.i < pr.i - 0.003 * fs ? o.minRatioAhead : o.minRatio)) {   // a phone AHEAD of the radio is unusual: demand more
+    if (ph && ph.z >= o.zMin && out.ratio >= (ph.i < pr.i - 0.012 * fs ? o.minRatioAhead : o.minRatio)) {   // a phone AHEAD of the radio is unusual: demand more
       out.two = true; out.phoneLag = ph.i * f; out.deltaSamples = (ph.i - pr.i) * f; out.deltaMs = (ph.i - pr.i) / fs * 1000;
     } else if (gamma >= o.alignedGamma && pr.z >= o.zMin) {                   // the phone adds to the reference peak itself
       out.two = true; out.aligned = true; out.deltaMs = 0; out.deltaSamples = 0; out.ratio = Math.min(1, gamma - 1);

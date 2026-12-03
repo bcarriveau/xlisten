@@ -391,7 +391,21 @@
   const fmt = (x) => (x == null ? "n/a" : (Math.round(x * 10) / 10) + " ms");
   function calReadout(R) {
     const D = R && R.debug; if (!D) return;
-    const lines = [
+    const rtl = D.route ? "audio route      " + D.route.state + "   output delay before " + fmt(D.route.beforeMs) + ", mic open " + fmt(D.route.openMs) + ", during " + (D.route.duringMs || []).map(fmt).join(" / ") + ", after " + fmt(D.route.afterMs) + "   biggest change " + fmt(D.route.deltaMs) + "   device-change events " + D.route.eventsBefore + "+" + D.route.eventsDuring : "audio route      n/a";
+    const lines = D.mode === "listen" && D.listen ? [
+      "mode             show-relative (listens to the show speakers / radio AND this phone)   engine " + (D.engine || "?"),
+      "microphone delay not used here: both sounds go through the same microphone, only their gap matters",
+      "captures         " + D.listen.captures.map((c, i) => (i + 1) + ") " + c).join("\n                 "),
+      "show peak        z " + fmt(D.listen.refZ) + "   phone peak z " + fmt(D.listen.phoneZ) + "   ratio " + fmt(D.listen.ratio) + "   reference " + (D.listen.reference || "?"),
+      "agreement        readings " + (D.readings ? D.readings.map(fmt).join(" / ") : "none agreed") + "   spread " + fmt(D.spreadMs),
+      "measured         " + fmt(D.measuredMs) + "   (phone later than the show by this much; negative = phone earlier)",
+      "applied          " + (D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
+      "output looks BT  " + (D.btLikely ? "yes" : "no") + "   (output delay " + fmt(D.route && D.route.beforeMs) + ")   ctx " + D.ctxRate + " Hz",
+      rtl,
+      "recorder         " + (D.recorder || "?") + "   overlaps " + D.overlaps + "   gaps " + D.gaps + " (max " + fmt(D.maxGapMs) + ")",
+      "confidence       " + (D.confidence ? "signal " + D.confidence.signal + ", route " + D.confidence.route : "n/a"),
+      "mic              " + (D.mic || "?") + "   settings " + (D.micSettings || "n/a") + (D.micProcessing ? "   VOICE PROCESSING ON" : ""),
+      "result           " + (R.ok ? R.level : "none") + (R.reasons && R.reasons[0] ? "  - " + R.reasons[0] : "")] : [
       "mode             " + D.mode + (D.mic ? "" : "") + "   engine " + D.engine + "   tries " + (D.tries || []).join(", "),
       "raw loop         " + fmt(D.rawLoopMs) + "   (beep scheduled -> heard by the microphone)",
       "engine claim     " + fmt(D.engineClaimMs) + "   (output latency the player already compensates)",
