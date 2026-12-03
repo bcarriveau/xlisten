@@ -16,6 +16,7 @@
   .card h2 { font-size:1rem; margin:0 0 4px; }
   .err { font: 700 1.4rem ui-monospace, monospace; }
   canvas { width:100%; height:56px; display:block; background:#0b1020; border-radius:8px; margin-top:8px; }
+  .diag { font: 11px ui-monospace, monospace; opacity:.75; white-space:pre-wrap; margin-top:6px; word-break:break-word; }
   .ok { color:#47e07a; } .mid { color:#e0c147; } .bad { color:#ff5a5a; }
 </style>
 </head>
@@ -74,7 +75,7 @@ async function poll() {
     if (!card) {
       card = document.createElement("div");
       card.className = "card"; card.id = "p-" + name;
-      card.innerHTML = "<h2></h2><div class=err></div><div class=file style=opacity:.7;font-size:.85rem></div><canvas width=400 height=56></canvas>";
+      card.innerHTML = "<h2></h2><div class=err></div><div class=file style=opacity:.7;font-size:.85rem></div><canvas width=400 height=56></canvas><div class=diag></div>";
       box.appendChild(card);
     }
     card.querySelector("h2").textContent = name;
@@ -86,6 +87,14 @@ async function poll() {
     }
     card.querySelector(".file").textContent = (p.file || "") + (p.rate ? "  ·  rate " + p.rate.toFixed(3) : "");
     paint(card.querySelector("canvas"), hist[name]);
+    const f = (v, u) => v == null ? "–" : v + (u || "");
+    const ua = p.ua || "", dev = (ua.match(/Android[^;)]*(;[^;)]*)?/) || ua.match(/iPhone|iPad|Macintosh|Windows|Linux/) || [""])[0];
+    const br = (ua.match(/(Chrome|CriOS|Firefox|FxiOS|Version)\/[\d.]+/) || [""])[0];
+    card.querySelector(".diag").textContent = p.path ?
+      `player ${p.path}  clock ${f(p.clock)}  preservesPitch ${f(p.pp)}\n` +
+      `out latency ${f(p.outLatMs, " ms")}  base ${f(p.baseLatMs, " ms")}  audible lag ${f(p.audLatMs, " ms")}\n` +
+      `drift ${f(p.driftPpm, " ppm")}  seeks ${f(p.seeks)}\nrates ${p.rh || "–"}\n${dev} ${br}` :
+      "(old player: no diagnostics - reload the phone page)";
   });
   [...box.children].forEach((c) => { if (!seen.has(c.id.slice(2))) c.remove(); });
 }

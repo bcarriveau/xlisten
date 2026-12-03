@@ -41,7 +41,7 @@
    - Between 8 ms and 250 ms: **playbackRate** = 1 + drift + clamp(-err/1.5 s), limited to ±2 % (±5 % when err > 40 ms).
      The rate is decided once per full sample window at the current rate, which avoids overshoot.
    - A slow integrator learns the phone's clock drift (±1000 ppm), from small errors only.
-   - Hysteresis: correction stops below 3 ms. `preservesPitch` stays on.
+   - Hysteresis: nudging starts above 4 ms and stops below 1 ms; a slow integrator learns the drift. `preservesPitch` is OFF (plain resampling) since 0.4.0: see docs/12-android-chrome-drift.md.
    - Show paused (connected, no callback for 1.2 s): pause. Disconnected: keep free-running for up to 15 s, then pause.
      The phone reconnects with backoff from 0.5 s to 5 s and keeps its clock samples across reconnects.
 6. **HTMLAudioElement rather than Web Audio.** It streams instead of decoding the whole song into RAM, keeps playing with

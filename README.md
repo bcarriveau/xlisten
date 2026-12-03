@@ -3,7 +3,7 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-**Status: prototype (v0.3.0).** Compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been run inside a **real FPP 9.5.3 fppd** (Docker on x86). Headless Chrome phones settled within about **5 ms** (median) of fppd position. **Not yet tested on a real Pi, UniFi guest network, or physical phones.** See `demo/`.
+**Status: prototype (v0.4.0).** Compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been run inside a **real FPP 9.5.3 fppd** (Docker on x86). Headless Chrome phones settled within about **5 ms** (median) of fppd position. **Not yet tested on a real Pi, UniFi guest network, or physical phones.** See `demo/`.
 
 ## How it works
 - An FPP C++ plugin registers as a **MultiSyncPlugin**, the same pattern as fpp-LoRa. It gets every media and sequence
@@ -67,6 +67,8 @@ tools/make-test-media.sh && make -C harness
 node test/headless-sync-test.js && node test/headless-sync-test.js --sim harness/fpp-sim-9
 node test/stress-clients.js 300
 make -C server && node test/headless-sync-test.js --server     # phones on the standalone server, timing relayed from the plugin
+node test/controller-sim-test.js                                # fast fake-clock controller test (element + Web Audio models)
+(cd demo && node browser-smoke.js)                              # real headless Chrome: element and ?engine=webaudio paths
 test/addon-sources-in-sync.sh                                   # HA add-on's vendored sources are current
 ```
 

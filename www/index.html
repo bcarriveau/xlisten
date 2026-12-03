@@ -44,16 +44,27 @@
     <div id="errbig">sync –</div>
     <canvas id="spark" width="400" height="56"></canvas>
     <div id="stat">–</div>
+    <div style="margin-top:6px;font-size:.8rem;opacity:.7">Player: <a id="eng" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
 <script src="sync-engine.js"></script>
+<script src="webaudio-player.js"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  const audio = new Audio();
-  audio.preload = "auto";
-  audio.preservesPitch = true; audio.webkitPreservesPitch = true; audio.mozPreservesPitch = true;
-  audio.setAttribute("playsinline", "");
+  // ?engine=webaudio : play through Web Audio and measure what is at the speaker
+  // (webaudio-player.js).  Default: <audio> element.
+  const qs = new URLSearchParams(location.search);
+  const engine = (qs.get("engine") || localStorage.getItem("phonesync.engine") || "element").toLowerCase();
+  if (qs.get("engine")) localStorage.setItem("phonesync.engine", engine);
+  const useWebAudio = engine === "webaudio" && (window.AudioContext || window.webkitAudioContext);
+  const el = new Audio();
+  el.preload = "auto";
+  // false = plain resampling: rate nudges are exact and linear.  true (pitch-preserving)
+  // made Chrome skip small nudges and time-stretch larger ones non-linearly -> audible drift.
+  el.preservesPitch = false; el.webkitPreservesPitch = false; el.mozPreservesPitch = false;
+  el.setAttribute("playsinline", "");
+  let audio = el, actx = null;
 
   // Served by the plugin's own server (default port 8099): ws and audio are on the same origin.
   const wsUrl = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
@@ -83,6 +94,11 @@
     ctx.lineWidth = 2; ctx.stroke();
   }
   let lastFile = null;
+  if (useWebAudio) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { actx = new AC({ latencyHint: "playback" }); } catch (e) { actx = new AC(); }
+    audio = new WebAudioPlayer({ ctx: actx });
+  }
   const client = new PhoneSync.PhoneSyncClient({
     wsUrl, audio, audioBase: base + "audio/", userOffsetMs: saved,
     tuning: { forceAudioBase: true },
@@ -106,10 +122,14 @@
       $("stat").textContent =
         `mode ${s.mode}  err ${errMs == null ? "–" : errMs.toFixed(0) + " ms"}  rate ${s.rate.toFixed(3)}\n` +
         `clock offset ${s.offsetMs == null ? "–" : s.offsetMs.toFixed(1)} ms  rtt ${s.rttMs == null ? "–" : s.rttMs.toFixed(1)} ms\n` +
-        `seeks ${s.seeks}  seek lead ${s.seekLeadMs.toFixed(0)} ms  reconnects ${s.reconnects}`;
+        `seeks ${s.seeks}  seek lead ${s.seekLeadMs.toFixed(0)} ms  reconnects ${s.reconnects}\n` +
+        `player ${s.path}  clock ${s.clock}` + (s.audLatMs == null ? "" : `  out latency ${s.audLatMs.toFixed(0)} ms`) +
+        `  drift ${s.driftPpm.toFixed(0)} ppm`;
     },
   });
 
+  $("eng").textContent = useWebAudio ? "Web Audio (switch to standard)" : "standard (try Web Audio)";
+  $("eng").href = "?engine=" + (useWebAudio ? "element" : "webaudio");
   window.phonesync = { client, audio };   // debug/measurement hook (used by demo/measure.js)
 
   // A 0.1 s silent WAV, played inside the tap, unlocks this <audio> element on
@@ -133,8 +153,14 @@
   $("go").addEventListener("click", async () => {
     if (!on) {
       on = true; $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
-      audio.src = silentWavUrl();
-      try { await audio.play(); } catch (e) {}
+      if (actx) {
+        // unlock Web Audio inside the tap
+        try { await actx.resume(); } catch (e) {}
+        try { const b = actx.createBuffer(1, 1, 22050), n = actx.createBufferSource(); n.buffer = b; n.connect(actx.destination); n.start(); } catch (e) {}
+      } else {
+        audio.src = silentWavUrl();
+        try { await audio.play(); } catch (e) {}
+      }
       client.loadedFile = null; // force the real file to load next tick
       client.start(); client.kick(); keepAwake();
     } else {
@@ -143,7 +169,7 @@
     }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && on) { client.kick(); keepAwake(); }
+    if (document.visibilityState === "visible" && on) { if (actx && actx.state !== "running") actx.resume().catch(() => {}); client.kick(); keepAwake(); }
   });
   function setOff(v) {
     v = Math.max(-300, Math.min(1000, v)); $("off").value = v; $("offv").textContent = v;

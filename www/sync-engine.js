@@ -10,7 +10,15 @@
  *       err     = audio.currentTime - target          (+ = we are ahead)
  *   |err| > hardSeekSec  -> seek (with a learned seek-latency lead)
  *   |err| > enter        -> playbackRate = 1 - err/correctionHorizon (clamped)
- *   |err| < exit         -> playbackRate = 1
+ *   |err| < exit         -> playbackRate = 1 + learned drift
+ *
+ * Rates: the player pages set preservesPitch = false.  In Chromium a
+ * pitch-preserving element ignores rates within ~0.1 % of 1 (passthrough) and
+ * stretches larger ones with WSOLA, which consumes audio non-linearly; the
+ * engine's small corrections then flip between the two, and what you hear
+ * wanders away from currentTime.  Plain resampling is linear and exact, and the
+ * pitch shift of a <1 % nudge is inaudible.  See docs/12-android-chrome-drift.md.
+ * The `audio` object may also be a WebAudioPlayer (webaudio-player.js).
  *
  * No dependencies.  Exposes globalThis.PhoneSync (browser) / module.exports (Node).
  */
@@ -21,12 +29,18 @@
     tickMs: 200,
     hardSeekSec: 0.12,       // above this, seek instead of rate-nudging
     seekCooldownMs: 1500,
-    rateEnterSec: 0.008,     // start nudging above 8 ms
-    rateExitSec: 0.003,      // stop nudging below 3 ms (hysteresis)
+    rateEnterSec: 0.004,     // start nudging above 4 ms
+    rateExitSec: 0.001,      // stop nudging below 1 ms (hysteresis)
     correctionHorizonSec: 1.5, // aim to remove the error over ~1.5 s
-    maxRateDelta: 0.02,      // small errors: playbackRate within 0.98..1.02 (inaudible with preservesPitch)
-    maxRateDeltaBig: 0.05,   // errors > bigErrSec (typically right after a seek): up to 5 %
-    bigErrSec: 0.04,
+    maxRateDelta: 0.008,     // small errors: playbackRate within 0.992..1.008 (<14 cents of pitch while correcting)
+    maxRateDeltaBig: 0.025,  // errors > bigErrSec (after a seek or Wi-Fi gap): up to 2.5 %, briefly
+    maxRateStep: 0.02,       // slew limit: rate changes by at most this much per decision (no lurching)
+    bigErrSec: 0.015,
+    maxRateDeltaHuge: 0.05,  // errors > hugeErrSec (a seek landed off, slow phones): up to 5 %, for a second or two
+    hugeErrSec: 0.04,
+    driftLearnMaxErrSec: 0.015, // the drift integrator learns only from errors below this...
+    driftLearnAfterSeekMs: 4000, // ...and not right after a seek (the residual is not drift)
+    driftGain: 0.02,         // integrator gain per decision
     maxDriftComp: 0.01,      // learned clock-drift compensation limit (+-1 %). Real audio clocks differ by <0.05 %, but a software-paced master can be off by 0.5 %.
     staleMs: 1200,           // connected but no MultiSync callback for this long -> show paused/stopped
     disconnectGraceMs: 15000,// disconnected: keep free-running on the last anchor this long
@@ -103,6 +117,8 @@
       this.lastErr = null;
       this.stats = { seeks: 0, reconnects: 0, rate: 1 };
       this.seekLog = [];        // [now, target, reason, median err before] (debug/measurement)
+      this.rateHist = [];       // last rate decisions (diagnostics)
+      if (this.audio && this.audio.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; }
     }
 
     start() {
@@ -190,9 +206,27 @@
     _maybeTel() {
       if (!this.ws || this.ws.readyState !== 1) return;
       try {
-        this.ws.send(JSON.stringify({ t: "tel", err: this.lastErr, rate: this.audio && this.audio.playbackRate,
-          file: this.loadedFile || "", name: this.clientName || "" }));
+        this.ws.send(JSON.stringify(Object.assign({ t: "tel", err: this.lastErr, rate: this.audio && this.audio.playbackRate,
+          file: this.loadedFile || "", name: this.clientName || "" }, this.diagnostics())));
       } catch (e) {}
+    }
+
+    // What the status page shows per phone, so a drifting device can be diagnosed remotely.
+    diagnostics() {
+      const a = this.audio || {}, r3 = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 1000) / 1000);
+      const nav = root.navigator;
+      return {
+        ua: nav && nav.userAgent ? String(nav.userAgent).slice(0, 160) : "",
+        path: a.engineName || "element",
+        clock: a.clockPath || "currentTime",
+        pp: a.preservesPitch === undefined ? null : !!a.preservesPitch,
+        outLatMs: a.outputLatency == null ? null : r3(a.outputLatency * 1000),
+        baseLatMs: a.baseLatency == null ? null : r3(a.baseLatency * 1000),
+        audLatMs: a.audibleLatency == null ? null : r3(a.audibleLatency * 1000),
+        driftPpm: Math.round(this.driftComp * 1e6),
+        seeks: this.stats.seeks,
+        rh: this.rateHist.map((x) => x.toFixed(4)).join(" "),
+      };
     }
 
     // fppd announced the next file (MultiSync "open"): pull it into the HTTP cache now so the
@@ -201,6 +235,10 @@
       if (this.prefetched && this.prefetched.has(file)) return;
       (this.prefetched = this.prefetched || new Set()).add(file);
       this.stats.prefetches = (this.stats.prefetches || 0) + 1;
+      if (this.audio && typeof this.audio.prefetch === "function") { // WebAudioPlayer: fetch + decode ahead
+        try { this.audio.prefetch(this.audioBase + encodePath(file)); } catch (e) {}
+        return;
+      }
       try {
         const f = root.fetch;
         if (f) f(this.audioBase + encodePath(file), { cache: "force-cache" }).then((r) => r.arrayBuffer()).catch(() => this.prefetched.delete(file));
@@ -232,7 +270,8 @@
       this.seekLog.push([now, target, reason || "?", errBefore == null ? null : errBefore]);
       if (this.seekLog.length > 200) this.seekLog.shift();
       this.seekKind = reason === "start" ? "start" : "seek";
-      this.audio.currentTime = Math.max(0, target + (this.seekKind === "start" ? this.startLeadSec : this.seekLeadSec));
+      const lead = this.audio.exactSeek ? 0 : (this.seekKind === "start" ? this.startLeadSec : this.seekLeadSec);
+      this.audio.currentTime = Math.max(0, target + lead);
       this.lastSeekAt = now;
       this.errs = [];
       this.nudging = false;
@@ -292,7 +331,8 @@
           // Gain 0.5, step limited to +-150 ms: the first seek after a cold load is an outlier
           // (decoder spin-up) and used to over-correct the next one by +230 ms.
           const step = Math.max(-0.15, Math.min(0.15, 0.5 * median(this.seekResiduals)));
-          if (this.seekKind === "start") this.startLeadSec = Math.min(1.0, Math.max(0, this.startLeadSec - step));
+          if (this.audio.exactSeek) { /* nothing to learn */ }
+          else if (this.seekKind === "start") this.startLeadSec = Math.min(1.0, Math.max(0, this.startLeadSec - step));
           else this.seekLeadSec = Math.min(1.0, Math.max(0, this.seekLeadSec - step));
           this.pendingSeekCheck = null;
         }
@@ -308,16 +348,24 @@
         let d = 0;
         if (outside) {
           this.nudging = true;
-          const lim = Math.abs(e) > this.o.bigErrSec ? this.o.maxRateDeltaBig : this.o.maxRateDelta;
+          const ae = Math.abs(e);
+          const lim = ae > this.o.hugeErrSec ? this.o.maxRateDeltaHuge : ae > this.o.bigErrSec ? this.o.maxRateDeltaBig : this.o.maxRateDelta;
           d = Math.max(-lim, Math.min(lim, -e / this.o.correctionHorizonSec));
-          // slow integrator: learns this device's clock drift vs the show.
-          // Only from small errors -- seek residuals would wind it up.
-          if (Math.abs(e) < this.o.bigErrSec)
-            this.driftComp = Math.max(this.o.maxDriftComp * -1, Math.min(this.o.maxDriftComp, this.driftComp + 0.05 * d));
         } else {
           this.nudging = false;
         }
-        this._setRate(1 + this.driftComp + d);
+        // slow integrator: learns this device's clock drift vs the show.  It also
+        // runs inside the deadband so a constant drift does not park the error at
+        // the band edge.  Only from small errors -- seek residuals would wind it up.
+        if (Math.abs(e) < this.o.driftLearnMaxErrSec && now - this.lastSeekAt > this.o.driftLearnAfterSeekMs) {
+          const di = Math.max(-this.o.maxRateDelta, Math.min(this.o.maxRateDelta, -e / this.o.correctionHorizonSec));
+          this.driftComp = Math.max(-this.o.maxDriftComp, Math.min(this.o.maxDriftComp, this.driftComp + this.o.driftGain * di));
+        }
+        // slew limit: no big jumps between decisions
+        const want = 1 + this.driftComp + d, cur = this.audio.playbackRate || 1;
+        this._setRate(Math.max(cur - this.o.maxRateStep, Math.min(cur + this.o.maxRateStep, want)));
+        this.rateHist.push(this.audio.playbackRate || want);
+        if (this.rateHist.length > 12) this.rateHist.shift();
         this.errs = [];
       }
       this._status("playing", e);
@@ -328,7 +376,8 @@
         mode, err, detail,
         file: this.state && this.state.file,
         offsetMs: this.clock.offset, rttMs: this.clock.rtt,
-        rate: this.audio.playbackRate, seekLeadMs: this.seekLeadSec * 1000, startLeadMs: this.startLeadSec * 1000, driftPpm: this.driftComp * 1e6,
+        rate: this.audio.playbackRate, path: this.audio.engineName || "element", clock: this.audio.clockPath || "currentTime",
+        audLatMs: this.audio.audibleLatency == null ? null : this.audio.audibleLatency * 1000, seekLeadMs: this.seekLeadSec * 1000, startLeadMs: this.startLeadSec * 1000, driftPpm: this.driftComp * 1e6,
         seeks: this.stats.seeks, reconnects: this.stats.reconnects,
         connected: !!(this.ws && this.ws.readyState === 1),
       });

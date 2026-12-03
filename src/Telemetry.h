@@ -2,6 +2,7 @@
 // Last-known sync error from each connected phone ({"t":"tel", ...} over the WebSocket).
 #include <cmath>
 #include <map>
+#include <initializer_list>
 #include <mutex>
 #include <cstdlib>
 #include <sstream>
@@ -20,6 +21,12 @@ public:
         findNumber(msg, "rate", p.rate);
         p.file = findString(msg, "file");
         p.name = findString(msg, "name");
+        // per-device diagnostics (optional; older players do not send them)
+        for (const char* k : {"ua", "path", "clock", "rh"}) p.str[k] = findString(msg, k).substr(0, 200);
+        for (const char* k : {"outLatMs", "baseLatMs", "audLatMs", "driftPpm", "seeks"}) {
+            double v = nan(""); findNumber(msg, k, v); p.num[k] = v;
+        }
+        p.pp = msg.find("\"pp\":true") != std::string::npos ? 1 : msg.find("\"pp\":false") != std::string::npos ? 0 : -1;
         if (p.name.empty()) p.name = "phone-" + std::to_string(id);
         std::lock_guard<std::mutex> l(m_mu);
         m_phones[id] = std::move(p);
@@ -42,18 +49,23 @@ public:
               << ",\"file\":" << quote(p.file) << ",\"rate\":" << p.rate;
             if (!std::isnan(p.err)) o << ",\"errMs\":" << (p.err * 1000.0);
             else o << ",\"errMs\":null";
+            for (auto& sv : p.str) if (!sv.second.empty()) o << ",\"" << sv.first << "\":" << quote(sv.second);
+            for (auto& nv : p.num) if (!std::isnan(nv.second)) o << ",\"" << nv.first << "\":" << nv.second;
+            if (p.pp >= 0) o << ",\"pp\":" << (p.pp ? "true" : "false");
             o << "}";
         }
         o << "]";
         return o.str();
     }
 private:
-    struct Phone { std::string name, file; double err, rate; };
+    struct Phone { std::string name, file; double err, rate; int pp = -1; std::map<std::string, std::string> str; std::map<std::string, double> num; };
     static void findNumber(const std::string& j, const char* k, double& out) {
         std::string pat = std::string("\"") + k + "\":";
         size_t i = j.find(pat);
         if (i == std::string::npos) return;
-        out = std::atof(j.c_str() + i + pat.size());
+        const char* v = j.c_str() + i + pat.size();
+        if (*v != '-' && (*v < '0' || *v > '9')) return; // null / not a number
+        out = std::atof(v);
     }
     static std::string findString(const std::string& j, const char* k) {
         std::string pat = std::string("\"") + k + "\":\"";
