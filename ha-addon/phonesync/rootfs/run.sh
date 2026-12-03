@@ -13,6 +13,8 @@ HTTP_PORT=$(cfg http_port)
 HTTPS_PORT=$(cfg https_port)
 CERT="/ssl/$(cfg certfile)"
 KEY="/ssl/$(cfg keyfile)"
+DOMAIN=$(cfg domain)
+CFG_JSON=/opt/phonesync/www/config.json
 
 mkdir -p "$MUSIC" 2>/dev/null || true
 if [ ! -d "$MUSIC" ]; then
@@ -54,6 +56,32 @@ elif ! cfg_true http_enabled; then
   BIND=0.0.0.0; BACKEND_PORT="$HTTP_PORT"; ARGS[1]="$BACKEND_PORT"; ARGS[3]="$BIND"
 fi
 
+# /config.json (served next to the player): tells the page whether a secure link exists and what it is, so a visitor on
+# plain http can be sent to it, and the status page can show the certificate state.  No secrets in it.
+write_config() {
+  local names="" notafter="" days="" url="" dom="" okc=true msg="" end now
+  if [ "$TLS" = true ]; then
+    names=$(openssl x509 -in "$CERT" -noout -ext subjectAltName 2>/dev/null | grep -o 'DNS:[^, ]*' | sed 's/^DNS://' | paste -sd, -)
+    [ -n "$names" ] || names=$(openssl x509 -in "$CERT" -noout -subject 2>/dev/null | sed -n 's|.*CN *= *\([^,/]*\).*|\1|p')
+    notafter=$(openssl x509 -in "$CERT" -noout -enddate 2>/dev/null | cut -d= -f2)
+    end=$(date -u -D '%b %e %H:%M:%S %Y GMT' -d "$notafter" +%s 2>/dev/null || true); now=$(date -u +%s)
+    [ -n "$end" ] && days=$(( (end - now) / 86400 ))
+    dom="$DOMAIN"
+    [ -n "$dom" ] || dom=$(printf '%s' "$names" | tr ',' '\n' | grep -v '^\*' | head -n1)
+    if [ -n "$dom" ]; then
+      url="https://${dom}"; [ "$HTTPS_PORT" = 443 ] || url="${url}:${HTTPS_PORT}"
+      case ",${names}," in *",${dom},"*) ;; *",*.${dom#*.},"*) ;; *) okc=false; msg="the certificate is for ${names:-an unknown name}, not ${dom}" ;; esac
+    else okc=false; msg="could not read a name from the certificate; set the add-on option domain"; fi
+    if ! openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null 2>&1; then okc=false; msg="the certificate has expired"
+    elif ! openssl x509 -in "$CERT" -noout -checkend 1209600 >/dev/null 2>&1; then msg="${msg:+$msg; }the certificate expires in under 14 days (is the DuckDNS app running and online?)"; fi
+  fi
+  jq -n --arg v "0.6.0" --argjson tls "$TLS" --arg url "$url" --arg dom "$dom" --arg names "$names" --arg na "$notafter" --arg days "$days" --argjson ok "$okc" --arg msg "$msg" --argjson port "${HTTPS_PORT:-0}" \
+    '{version:$v, tls:$tls, httpsUrl:$url, domain:$dom, httpsPort:$port, certNames:($names|split(",")|map(select(.!=""))), certNotAfter:$na, certDaysLeft:(if $days=="" then null else ($days|tonumber) end), certOk:$ok, certMessage:$msg}' \
+    > "${CFG_JSON}.tmp" && mv "${CFG_JSON}.tmp" "$CFG_JSON" || true
+  if [ -n "$msg" ] && [ "${1:-}" != quiet ]; then bashio::log.warning "HTTPS: $msg"; fi
+}
+write_config
+
 if [ "$TLS" = true ]; then
   sed -e "s|%%HTTPS_PORT%%|${HTTPS_PORT}|g" -e "s|%%CERT%%|${CERT}|g" \
       -e "s|%%KEY%%|${KEY}|g" -e "s|%%BACKEND%%|127.0.0.1:${BACKEND_PORT}|g" \
@@ -61,6 +89,7 @@ if [ "$TLS" = true ]; then
   nginx -t -q
   nginx
   bashio::log.info "HTTPS on :${HTTPS_PORT} (player + wss /ws) using ${CERT}"
+  bashio::log.info "Secure link for phones (needed for Auto-sync): $(jq -r .httpsUrl "$CFG_JSON")/"
   # Let's Encrypt/DuckDNS renew in place every ~60 days: reload when the cert changes.
   (
     last=$(stat -c %Y "$CERT" 2>/dev/null || echo 0)
@@ -69,6 +98,7 @@ if [ "$TLS" = true ]; then
       if [ "$now" != "$last" ]; then
         last=$now; bashio::log.info "Certificate changed - reloading nginx"; nginx -s reload || true
       fi
+      write_config quiet
     done
   ) &
 fi

@@ -225,6 +225,14 @@
       return s.pos + (t - s.t) * s.rate;
     }
 
+    // ---- calibration helpers (0.6.0) -----------------------------------------
+    outputNode() { return this._out || this.ctx.destination; }      // where the show's sound goes (same path as calibration beeps)
+    setMuted(on) {                                                    // silence the show while keeping the schedule running
+      this._muted = !!on;
+      const g = this._gain, c = this.ctx;
+      if (g) { try { g.gain.cancelScheduledValues(c.currentTime); g.gain.setValueAtTime(g.gain.value, c.currentTime); g.gain.linearRampToValueAtTime(on ? 0 : 1, c.currentTime + 0.03); } catch (e) {} }
+    }
+
     // ---- element-like API ----------------------------------------------------
     get src() { return this._src; }
     set src(url) {
@@ -339,8 +347,9 @@
       n.buffer = this._buf;
       n.playbackRate.setValueAtTime(this._rate, t);
       n.connect(g); g.connect(this._out || c.destination);
+      if (this.tapNode) { try { g.connect(this.tapNode); } catch (e) {} }     // test hook: a copy of the output for a simulated microphone
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(1, t + this.fadeSec);
+      g.gain.linearRampToValueAtTime(this._muted ? 0 : 1, t + this.fadeSec);
       // `currentTime = pos` means "pos is at the speaker now": start further in by
       // the schedule lead plus the output latency, so it is.
       const ahead = (t - this.audibleCtxTime()) * this._rate;

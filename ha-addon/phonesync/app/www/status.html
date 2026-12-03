@@ -30,8 +30,18 @@
   <pre class="meta" id="meta">loading…</pre>
   <div class="ios-note" id="ios" style="font-size:1rem;margin-bottom:10px"></div>
   <div class="ios-note" id="wd" style="font-size:.9rem;margin-bottom:10px;color:#9fd3ff"></div>
+  <div class="ios-note" id="tls" style="font-size:.9rem;margin-bottom:10px"></div>
   <div class="phones" id="phones"></div>
 <script>
+// 0.6.0: is there a secure (https) link?  Auto-sync (microphone) only works on it.  /config.json is written by the add-on.
+fetch("config.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((c) => {
+  const el = document.getElementById("tls");
+  if (!c) { el.textContent = "Secure link: not configured (this server was not started by the add-on, or HTTPS is off). Auto-sync needs https."; el.style.color = "#ffd699"; return; }
+  if (!c.tls) { el.textContent = "Secure link: OFF - Auto-sync is unavailable. Put fullchain.pem / privkey.pem in /ssl (DuckDNS app) and set ssl: true. See docs/19."; el.style.color = "#ffd699"; return; }
+  const left = c.certDaysLeft == null ? "" : " - certificate valid for " + c.certDaysLeft + " more days";
+  el.textContent = "Secure link: " + c.httpsUrl + "/" + left + (c.certMessage ? "  \u26a0 " + c.certMessage : "");
+  el.style.color = c.certOk && !c.certMessage ? "#47e07a" : "#ffd699";
+}).catch(() => {});
 const hist = {}; // name -> [errMs]
 function cls(v) { const a = Math.abs(v); return a < 30 ? "ok" : a < 80 ? "mid" : "bad"; }
 function paint(cv, arr) {

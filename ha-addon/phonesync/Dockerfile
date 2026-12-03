@@ -2,7 +2,7 @@ ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base:3.20
 FROM ${BUILD_FROM}
 
 # nginx terminates TLS (https + wss) in front of the dependency-free C++ server.
-RUN apk add --no-cache nginx libstdc++ libgcc
+RUN apk add --no-cache nginx libstdc++ libgcc openssl
 
 COPY app /tmp/app
 # Strip Windows CRLF line endings in case the files were copied via Windows.

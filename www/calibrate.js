@@ -1,0 +1,388 @@
+/*
+ * calibrate.js - signal processing for one-tap timing calibration (0.6.0).  No DOM, no audio APIs:
+ * works in the browser (window.XLCal) and in node (module.exports) so it can be tested with simulated
+ * recordings.  See docs/20-chirp-calibration.md.
+ *
+ *   makeChirp / makeTrain   the known test signal (8 log-sweep bursts, irregular gaps, ~7 s)
+ *   locateTrain(rec, fs, train, opts)   where does the train start in a recording, and how sure are we
+ *   locateDual(rec, fs, ref, opts)      two copies of a known signal in one recording (radio + phone)
+ *   decideOwn / decideDual              turn a measurement into an offset suggestion + confidence
+ *   pickMic(devices)                    prefer the built-in microphone over a Bluetooth headset/car mic
+ *
+ * All lags are in samples of the recording unless the name ends in Sec/Ms.
+ */
+(function (root) {
+  "use strict";
+
+  // ---- FFT (radix 2, in place, Float64) -------------------------------------------------------
+  const twCache = {};
+  function twiddles(n) {
+    if (twCache[n]) return twCache[n];
+    const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2);
+    for (let i = 0; i < n / 2; i++) { const a = -2 * Math.PI * i / n; cos[i] = Math.cos(a); sin[i] = Math.sin(a); }
+    return (twCache[n] = { cos, sin });
+  }
+  function fft(re, im, inverse) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    const { cos, sin } = twiddles(n);
+    for (let len = 2; len <= n; len <<= 1) {
+      const half = len >> 1, step = n / len;
+      for (let i = 0; i < n; i += len) {
+        for (let j = 0, k = 0; j < half; j++, k += step) {
+          const wr = cos[k], wi = inverse ? -sin[k] : sin[k];
+          const a = i + j, b = a + half;
+          const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        }
+      }
+    }
+    if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+  }
+  const nextPow2 = (n) => { let p = 1; while (p < n) p <<= 1; return p; };
+
+  // ---- the test signal ---------------------------------------------------------------------------
+  const DEFAULTS = { f0: 800, f1: 5500, chirpSec: 0.12, bursts: 8, leadSec: 0.3, tailSec: 0.5,
+                     gaps: [0.55, 0.8, 0.65, 0.95, 0.6, 0.85, 0.7], amp: 0.8 };
+
+  // Logarithmic sweep f0 -> f1, Tukey fades (no click), unit peak.
+  function makeChirp(fs, o) {
+    o = Object.assign({}, DEFAULTS, o || {});
+    const n = Math.round(o.chirpSec * fs), T = o.chirpSec, r = o.f1 / o.f0, L = Math.log(r);
+    const out = new Float32Array(n), fade = Math.round(0.008 * fs);
+    for (let i = 0; i < n; i++) {
+      const t = i / fs, ph = 2 * Math.PI * o.f0 * T / L * (Math.pow(r, t / T) - 1);
+      let w = 1; if (i < fade) w = 0.5 - 0.5 * Math.cos(Math.PI * i / fade); else if (i > n - fade) w = 0.5 - 0.5 * Math.cos(Math.PI * (n - i) / fade);
+      out[i] = Math.sin(ph) * w;
+    }
+    return out;
+  }
+  // `bursts` chirps with irregular gaps (so the train has one autocorrelation peak, not a comb).
+  function makeTrain(fs, o) {
+    o = Object.assign({}, DEFAULTS, o || {});
+    const chirp = makeChirp(fs, o), starts = [];
+    let t = o.leadSec;
+    for (let k = 0; k < o.bursts; k++) { starts.push(Math.round(t * fs)); t += o.chirpSec + o.gaps[k % o.gaps.length]; }
+    const len = Math.round(t * fs - o.gaps[(o.bursts - 1) % o.gaps.length] * fs + o.tailSec * fs);
+    const samples = new Float32Array(len);
+    starts.forEach((s) => { for (let i = 0; i < chirp.length && s + i < len; i++) samples[s + i] += chirp[i] * o.amp; });
+    return { samples, fs, starts, chirp, chirpLen: chirp.length, length: len, durationSec: len / fs, opts: o };
+  }
+
+  // ---- correlation -----------------------------------------------------------------------------------
+  // c[n] = sum_m ref[m] * rec[n + m], n = 0 .. rec.length - ref.length, computed in the frequency domain with the
+  // cross spectrum whitened by |C|^beta inside [fLo, fHi] (beta 1 = PHAT, 0 = plain matched filter).
+  function xcorr(rec, ref, fs, o) {
+    o = Object.assign({ beta: 0.6, fLo: 600, fHi: 6500 }, o || {});
+    const N = nextPow2(rec.length + ref.length);
+    const ar = new Float64Array(N), ai = new Float64Array(N), br = new Float64Array(N), bi = new Float64Array(N);
+    for (let i = 0; i < rec.length; i++) ar[i] = rec[i];
+    for (let i = 0; i < ref.length; i++) br[i] = ref[i];
+    fft(ar, ai, false); fft(br, bi, false);
+    const kLo = Math.floor(o.fLo / fs * N), kHi = Math.ceil(o.fHi / fs * N), taper = Math.max(2, Math.round(300 / fs * N));
+    // C = A * conj(B), whitened, band limited (Hermitian symmetric so the result is real)
+    let mean = 0, cnt = 0;
+    for (let k = kLo; k <= kHi && k < N / 2; k++) { mean += Math.hypot(ar[k], ai[k]) * Math.hypot(br[k], bi[k]); cnt++; }
+    const eps = 1e-3 * (mean / Math.max(1, cnt)) + 1e-30;
+    const cr = new Float64Array(N), ci = new Float64Array(N);
+    for (let k = kLo; k <= kHi && k < N / 2; k++) {
+      let xr = ar[k] * br[k] + ai[k] * bi[k], xi = ai[k] * br[k] - ar[k] * bi[k];
+      const mag = Math.hypot(xr, xi);
+      const g = 1 / Math.pow(mag + eps, o.beta);
+      let w = 1; if (k < kLo + taper) w = (k - kLo) / taper; else if (k > kHi - taper) w = (kHi - k) / taper;
+      xr *= g * w; xi *= g * w;
+      cr[k] = xr; ci[k] = xi; cr[N - k] = xr; ci[N - k] = -xi;
+    }
+    fft(cr, ci, true);
+    const n = rec.length - ref.length + 1;
+    return n > 0 ? cr.subarray(0, n) : new Float64Array(0);
+  }
+  // robust noise scale of the correlation (sigma from the median absolute deviation)
+  function robustSigma(c, from, to) {
+    from = Math.max(0, from | 0); to = Math.min(c.length, to | 0);
+    const step = Math.max(1, Math.floor((to - from) / 4000)), v = [];
+    for (let i = from; i < to; i += step) v.push(c[i]);
+    if (v.length < 8) return 1;
+    v.sort((a, b) => a - b);
+    const med = v[v.length >> 1];
+    const dev = v.map((x) => Math.abs(x - med)).sort((a, b) => a - b);
+    return Math.max(1e-30, 1.4826 * dev[dev.length >> 1]);
+  }
+  function parabola(c, i) {
+    if (i <= 0 || i >= c.length - 1) return i;
+    const a = c[i - 1], b = c[i], d = c[i + 1], den = a - 2 * b + d;
+    return Math.abs(den) < 1e-30 ? i : i + 0.5 * (a - d) / den;
+  }
+  // Highest |c| in [lo, hi]; returns { i (fractional), z, raw }.  Leading-edge rule: an earlier local maximum within
+  // `lead` samples that is at least `leadFrac` as strong (and more than 0.8 ms before, i.e. not the same pulse) is the
+  // direct sound; the stronger one is a reflection.
+  function peakIn(c, sigma, lo, hi, lead, leadFrac, minSepSamples) {
+    lo = Math.max(1, Math.floor(lo)); hi = Math.min(c.length - 2, Math.ceil(hi));
+    let bi = -1, bv = 0;
+    for (let i = lo; i <= hi; i++) { const v = Math.abs(c[i]); if (v > bv) { bv = v; bi = i; } }
+    if (bi < 0) return null;
+    if (lead > 0) {
+      const sep = minSepSamples || 40;
+      for (let i = Math.max(lo, bi - lead); i < bi - sep; i++) {
+        const v = Math.abs(c[i]);
+        if (v >= leadFrac * bv && v >= Math.abs(c[i - 1]) && v >= Math.abs(c[i + 1])) { bi = i; bv = v; break; }
+      }
+    }
+    return { i: parabola(c, bi), z: bv / sigma, raw: bi };
+  }
+
+  // ---- decimation (the signal lives below 6.5 kHz; correlating at ~16 kHz is 3x cheaper) ---------------------
+  function decimate(x, f) {
+    if (f <= 1) return x;
+    const taps = 16 * f + 1, h = new Float64Array(taps), fc = 0.45 / f, mid = (taps - 1) / 2;   // cut-off 0.45 of the new Nyquist-ish
+    let sum = 0;
+    for (let k = 0; k < taps; k++) {
+      const t = k - mid, sinc = t === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * t) / (Math.PI * t);
+      h[k] = sinc * (0.42 - 0.5 * Math.cos(2 * Math.PI * k / (taps - 1)) + 0.08 * Math.cos(4 * Math.PI * k / (taps - 1)));
+      sum += h[k];
+    }
+    for (let k = 0; k < taps; k++) h[k] /= sum;
+    const n = Math.floor(x.length / f), out = new Float32Array(n);
+    for (let j = 0; j < n; j++) {
+      const c = j * f; let acc = 0;
+      const k0 = Math.max(0, mid - c), k1 = Math.min(taps - 1, x.length - 1 - c + mid);
+      for (let k = k0; k <= k1; k++) acc += h[k] * x[c + k - mid];
+      out[j] = acc;
+    }
+    return out;
+  }
+
+  // ---- where is the train in the recording? ------------------------------------------------------
+  // Correlate with ONE chirp, find the strong peaks, and look for the placement of the 8-burst pattern (irregular gaps,
+  // so it is unique) that explains the most of them.  A single-chirp correlation is not smeared by a recording clock that
+  // runs a few hundred ppm fast or slow, and a dropout only costs the bursts inside it.
+  // opts.searchLo/searchHi: allowed lag range of the train start (samples of rec).  Returns the lag of the train start
+  // (samples of rec, fractional), the matched bursts and the numbers the decision uses.
+  function locateTrain(recIn, fsIn, trainIn, o) {
+    o = Object.assign({ searchLo: 0, searchHi: Infinity, zMin: 8, beta: 0.6, leadFrac: 0.5, maxSkewPpm: 400, topK: 48 }, o || {});
+    const f = Math.max(1, Math.floor(fsIn / 14000)), fs = fsIn / f;
+    const rec = decimate(recIn, f), ch = decimate(trainIn.chirp, f);
+    const starts = trainIn.starts.map((s) => s / f);
+    const out = { ok: false, lagSamples: null, trainZ: 0, reasons: [], bursts: [], nBursts: 0, spreadMs: null, snrDb: null, skewPpm: null, fs: fsIn, peak: peakLevel(recIn) };
+    const c = xcorr(rec, ch, fs, { beta: o.beta });
+    if (!c.length) { out.reasons.push("recording shorter than the test signal"); return out; }
+    const sigma = robustSigma(c, 0, c.length), lead = Math.round(0.02 * fs), sep = Math.round(0.0008 * fs);
+    // candidate peaks: local maxima above zMin, thinned to the strongest topK (>= 3 ms apart)
+    const cand = [], thr = o.zMin * sigma;
+    for (let i = 2; i < c.length - 2; i++) {
+      const v = Math.abs(c[i]);
+      if (v >= thr && v >= Math.abs(c[i - 1]) && v >= Math.abs(c[i + 1]) && v >= Math.abs(c[i - 2]) && v >= Math.abs(c[i + 2])) cand.push({ i, v });
+    }
+    cand.sort((a, b) => b.v - a.v);
+    const kept = []; const nms = Math.round(0.003 * fs);
+    for (const q of cand) { if (kept.length >= o.topK) break; if (!kept.some((k) => Math.abs(k.i - q.i) < nms)) kept.push(q); }
+    if (!kept.length) { out.reasons.push("no beeps heard"); return out; }
+    const tolAt = (dist) => 0.0015 * fs + o.maxSkewPpm * 1e-6 * Math.abs(dist);
+    let best = null;
+    for (const a of kept) for (let j = 0; j < starts.length; j++) {
+      const t0 = a.i - starts[j];
+      if (t0 < o.searchLo / f - 0.05 * fs || t0 > o.searchHi / f + 0.05 * fs) continue;
+      let score = 0, n = 0;
+      for (let k = 0; k < starts.length; k++) {
+        const pred = t0 + starts[k], tol = tolAt(starts[k] - starts[j]);
+        let m = 0;
+        for (const q of kept) if (Math.abs(q.i - pred) <= tol && q.v > m) m = q.v;
+        if (m > 0) { n++; score += Math.min(m / sigma, 200); }
+      }
+      if (!best || n > best.n || (n === best.n && score > best.score)) best = { t0, n, score, anchor: a.i, j };
+    }
+    if (!best || best.n < 3) { out.reasons.push("beeps not found in the expected pattern"); out.nBursts = best ? best.n : 0; return out; }
+    // refine: per burst, the direct (earliest strong) peak near the prediction, then a robust line t = T0 + (1+eps) * start
+    let t0 = best.t0, eps = 0, pts = [];
+    for (let pass = 0; pass < 2; pass++) {
+      pts = [];
+      starts.forEach((s, k) => {
+        const pred = t0 + (1 + eps) * s, tol = tolAt(s - starts[best.j]) + 0.002 * fs;
+        const p = peakIn(c, sigma, pred - tol - lead, pred + tol, lead, o.leadFrac, sep);   // look back `lead` for the direct sound before an echo
+        if (p && p.z >= 6) pts.push({ k, s, t: p.i, z: p.z });
+      });
+      if (pts.length < 3) break;
+      if (pts.length >= 5) {                                        // least squares with one outlier-rejection pass
+        const fit = (P) => { const mx = P.reduce((a, q) => a + q.s, 0) / P.length, my = P.reduce((a, q) => a + q.t, 0) / P.length; let sxy = 0, sxx = 0; P.forEach((q) => { sxy += (q.s - mx) * (q.t - my); sxx += (q.s - mx) * (q.s - mx); }); const sl = sxx > 0 ? sxy / sxx : 1; return { sl, ic: my - sl * mx }; };
+        let L = fit(pts); let res = pts.map((q) => q.t - (L.ic + L.sl * q.s));
+        const keep = pts.filter((q, i) => Math.abs(res[i]) < 0.0015 * fs + 2e-4 * fs);
+        if (keep.length >= 5 && keep.length < pts.length) { pts = keep; L = fit(pts); }
+        t0 = L.ic; eps = Math.max(-o.maxSkewPpm * 1e-6, Math.min(o.maxSkewPpm * 1e-6, L.sl - 1));
+        out.skewPpm = (L.sl - 1) * 1e6;
+      } else { const m = pts.map((q) => q.t - q.s).sort((a, b) => a - b)[pts.length >> 1]; t0 = m; }
+    }
+    if (pts.length < 3) { out.reasons.push("beeps not found in the expected pattern"); out.nBursts = pts.length; return out; }
+    const resid = pts.map((q) => q.t - (t0 + (1 + eps) * q.s));
+    const adev = resid.map(Math.abs).sort((a, b) => a - b);
+    out.nBursts = pts.length;
+    out.bursts = pts.map((q, i) => ({ k: q.k, residMs: resid[i] / fs * 1000, z: q.z }));
+    out.spreadMs = adev[adev.length >> 1] / fs * 1000;
+    out.trainZ = pts.map((q) => q.z).sort((a, b) => a - b)[pts.length >> 1];
+    out.lagSamples = t0 * f;
+    out.snrDb = estimateSnr(recIn, fsIn, out.lagSamples, trainIn);
+    out.ok = true;
+    return out;
+  }
+  function rmsOf(a, i0, i1) { i0 = Math.max(0, i0 | 0); i1 = Math.min(a.length, i1 | 0); let s = 0; for (let i = i0; i < i1; i++) s += a[i] * a[i]; return Math.sqrt(s / Math.max(1, i1 - i0)); }
+  function estimateSnr(rec, fs, lag, train) {
+    if (!(lag >= 0)) return null;
+    let sig = 0, k = 0;
+    train.starts.forEach((s) => { const i0 = Math.round(lag + s); if (i0 + train.chirpLen < rec.length) { sig += rmsOf(rec, i0, i0 + train.chirpLen); k++; } });
+    sig = k ? sig / k : 0;
+    // noise: the gaps between bursts (skip 0.15 s after each burst for reverb), rms of the quietest third of 50 ms blocks
+    const blocks = [], B = Math.round(0.05 * fs);
+    for (let i = 0; i + B < train.length; i += B) {
+      const i0 = Math.round(lag) + i; if (i0 < 0 || i0 + B > rec.length) continue;
+      let near = false; for (const s of train.starts) if (i > s - 0.02 * fs && i < s + train.chirpLen + 0.25 * fs) { near = true; break; }
+      if (!near) blocks.push(rmsOf(rec, i0, i0 + B));
+    }
+    if (!blocks.length || sig <= 0) return null;
+    blocks.sort((a, b) => a - b);
+    const noise = Math.max(1e-9, blocks[Math.floor(blocks.length / 2)]);
+    return 20 * Math.log10(sig / noise);
+  }
+  const peakLevel = (rec) => { let m = 0; for (let i = 0; i < rec.length; i++) { const v = Math.abs(rec[i]); if (v > m) m = v; } return m; };
+
+  // ---- radio / speakers + phone: told apart by muting the phone halfway ---------------------------------------
+  // The mic hears the reference (FM radio, show speakers: ~0 delay) AND the phone, both playing the same known sound.
+  // Room echoes make a "second peak" ambiguous, so the phone mutes itself for the second window: whatever disappears
+  // is the phone.  recA = phone audible, recB = phone muted; refA/refB = the known signal for each window (shorter than
+  // the window, so the lag has room).  Returns the delay of the phone behind the reference.
+  function dualOnce(recAin, recBin, refAin, refBin, fsIn, o) {
+    o = Object.assign({ beta: 0.7, zMin: 7, searchLo: 0, searchHi: Infinity, phoneLoMs: -250, phoneHiMs: 900, alignedGamma: 1.35, minRatio: 0.4, minRatioAhead: 0.6 }, o || {});
+    const f = Math.max(1, Math.floor(fsIn / 14000)), fs = fsIn / f;
+    const recA = decimate(recAin, f), recB = decimate(recBin, f), refA = decimate(refAin, f), refB = decimate(refBin, f);
+    const cA = xcorr(recA, refA, fs, { beta: o.beta }), cB = xcorr(recB, refB, fs, { beta: o.beta });
+    if (!cA.length || !cB.length) return { ok: false, reasons: ["recording shorter than the reference"] };
+    const sA = robustSigma(cA, 0, cA.length), sB = robustSigma(cB, 0, cB.length);
+    const lead = Math.round(0.02 * fs), sep = Math.round(0.0008 * fs);
+    const n = Math.min(cA.length, cB.length);
+    const lo = o.searchLo / f, hi = Math.min(n - 2, o.searchHi / f);
+    const pr = peakIn(cB, sB, lo, hi, lead, 0.5, sep);                       // the reference alone
+    if (!pr) return { ok: false, reasons: ["nothing found"] };
+    const out = { ok: true, reasons: [], fs: fsIn, two: false, refZ: pr.z, refLag: pr.i * f };
+    const at = Math.round(pr.i);
+    const zA = cA[at] / sA, zB = cB[at] / sB;
+    // How much louder the reference peak looks with the phone playing too.  The two windows hold different stretches of
+    // the sound, so each peak is first divided by that stretch's own best-possible (self-correlation) height.
+    const selfPeak = (r) => { const pad = new Float32Array(r.length + (r.length >> 1)); pad.set(r); const cc = xcorr(pad, r, fs, { beta: o.beta }); return Math.abs(cc[0]) || 1; };
+    const nA = selfPeak(refA), nB = selfPeak(refB);
+    const gamma = zB !== 0 ? (zA / nA * nB) / zB : 1;
+    out.gamma = gamma;
+    const d = new Float64Array(n);
+    const gScale = zB !== 0 ? zA / zB : 1;                                  // cancel the reference peak itself (exactly zero at its lag)
+    for (let i = 0; i < n; i++) d[i] = cA[i] / sA - gScale * cB[i] / sB;
+    const dsig = robustSigma(d, 0, n);
+    const ph = peakIn(d, dsig, Math.max(lo, pr.i + o.phoneLoMs / 1000 * fs), Math.min(hi, pr.i + o.phoneHiMs / 1000 * fs), lead, 0.5, sep);
+    out.phoneZ = ph ? ph.z : 0;
+    // The two windows hold different stretches of the sound, so the reference's own echoes do not cancel perfectly in d:
+    // a real phone must stand clearly above that residue (at least minRatio of the reference's height in window A).
+    const refAmp = Math.abs(zA), phAmp = ph ? Math.abs(d[ph.raw]) : 0;
+    out.ratio = refAmp > 0 ? Math.min(1, phAmp / refAmp) : 0;
+    if (ph && ph.z >= o.zMin && out.ratio >= (ph.i < pr.i - 0.003 * fs ? o.minRatioAhead : o.minRatio)) {   // a phone AHEAD of the radio is unusual: demand more
+      out.two = true; out.phoneLag = ph.i * f; out.deltaSamples = (ph.i - pr.i) * f; out.deltaMs = (ph.i - pr.i) / fs * 1000;
+    } else if (gamma >= o.alignedGamma && pr.z >= o.zMin) {                   // the phone adds to the reference peak itself
+      out.two = true; out.aligned = true; out.deltaMs = 0; out.deltaSamples = 0; out.ratio = Math.min(1, gamma - 1);
+      out.phoneZ = pr.z * Math.min(1, gamma - 1);
+    }
+    return out;
+  }
+
+  // Windows: recA/recB 5.0 s, refA/refB 3.0 s taken 0.5 s into each window (so the radio is expected ~0.5 s into the recording).
+  // Besides the whole window, each half of the reference is evaluated on its own; a real phone shows up at the same
+  // delay in all of them, echo residue and chance peaks do not.  All found answers must agree within `agreeMs`.
+  function locateDualAB(recA, recB, refA, refB, fsIn, o) {
+    o = Object.assign({ verify: true, agreeMs: 4, searchLo: 0, searchHi: Infinity }, o || {});
+    const full = dualOnce(recA, recB, refA, refB, fsIn, o);
+    if (!o.verify || !full.ok || !full.two) return full;
+    const fs = fsIn, S = (x, a, b) => x.subarray(Math.round(a * fs), Math.min(x.length, Math.round(b * fs)));
+    if (recA.length < 4.9 * fs || refA.length < 2.95 * fs) return full;      // other geometry: no verification
+    const h1 = dualOnce(S(recA, 0, 3.4), S(recB, 0, 3.4), S(refA, 0, 1.5), S(refB, 0, 1.5), fs, Object.assign({}, o, { searchLo: o.searchLo, searchHi: o.searchHi }));
+    const h2 = dualOnce(S(recA, 1.0, 5.0), S(recB, 1.0, 5.0), S(refA, 1.5, 3.0), S(refB, 1.5, 3.0), fs, Object.assign({}, o, { searchLo: o.searchLo + 1.0 * fs, searchHi: o.searchHi + 1.0 * fs }));
+    const ds = [full.deltaMs]; let found = 0;
+    [h1, h2].forEach((h) => { if (h.ok && h.two) { ds.push(h.deltaMs); found++; } });
+    full.halves = [h1.two ? h1.deltaMs : null, h2.two ? h2.deltaMs : null];
+    const spread = Math.max.apply(null, ds) - Math.min.apply(null, ds);
+    full.verifySpreadMs = spread;
+    if (found < 1 || spread > o.agreeMs) { full.two = false; full.inconsistent = true; full.reasons = ["the two halves of the recording disagreed (" + ds.map((x) => x.toFixed(0)).join(", ") + " ms)"]; }
+    return full;
+  }
+
+  // ---- decisions -------------------------------------------------------------------------------------------
+  // Own chirps.  rawMs = (arrival of the chirp in the recording) - (when the player claims it is audible).
+  // lInMs: our estimate of the microphone's own latency (unknown on a real phone, see docs).
+  function decideOwn(m, o) {
+    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: 800, minMs: -250, zMin: 8 }, o || {});
+    const R = { level: "low", applied: false, offsetMs: null, uncMs: null, reasons: [], rawMs: m.rawMs, lInMs: o.lInMs };
+    if (!m.ok) { R.reasons.push(m.reasons && m.reasons[0] || "no measurement"); return R; }
+    const d = m.rawMs - o.lInMs;
+    R.measuredMs = d;
+    // How much do we believe it?
+    let score = 0;
+    if (m.trainZ >= 3 * o.zMin) score += 2; else if (m.trainZ >= o.zMin) score += 1; else R.reasons.push("the test sound was barely louder than the noise: turn the phone volume up or move the phone closer to the speaker");
+    if (m.nBursts >= 7) score += 2; else if (m.nBursts >= 5) score += 1; else R.reasons.push("only " + m.nBursts + " of 8 beeps were heard: turn the volume up or go somewhere quieter");
+    if (m.spreadMs != null) { if (m.spreadMs <= 1.5) score += 2; else if (m.spreadMs <= 4) score += 1; else R.reasons.push("the beeps landed unevenly (" + m.spreadMs.toFixed(1) + " ms): echo or noise"); }
+    if (m.skewPpm != null && Math.abs(m.skewPpm) > 3000) { score -= 2; R.reasons.push("the recording had gaps"); }
+    if (m.peak != null && m.peak > 0.97) { score -= 1; R.reasons.push("the microphone clipped: lower the volume a little"); }
+    if (m.snrDb != null && m.snrDb < 6) { score -= 1; }
+    if (d > o.maxMs || d < o.minMs) { score = 0; R.reasons.push("the measured delay (" + Math.round(d) + " ms) is outside what is plausible"); }
+    R.score = score;
+    R.level = score >= 5 ? "high" : score >= 3 ? "ok" : "low";
+    R.uncMs = Math.round(Math.hypot(o.lInUncMs, m.spreadMs || 0, 1.5));
+    if (R.level !== "low") {
+      // inside the dead zone the measurement cannot tell "perfect" from "mic latency guess is wrong": keep 0
+      if (Math.abs(d) <= o.deadMs) { R.offsetMs = 0; R.applied = true; R.noCorrection = true; }
+      else { R.offsetMs = Math.round(d / 5) * 5; R.applied = true; }
+    }
+    return R;
+  }
+  // Radio / speakers (two sources).  deltaMs = phone minus reference, as heard in one recording; currentOffsetMs is
+  // what the engine was applying while the phone played.
+  function decideDual(m, currentOffsetMs, o) {
+    o = Object.assign({ deadMs: 8, maxMs: 800, minMs: -250 }, o || {});
+    const R = { level: "low", applied: false, offsetMs: null, uncMs: null, reasons: [] };
+    if (!m.ok) { R.reasons.push(m.reasons && m.reasons[0] || "no measurement"); return R; }
+    if (!m.two) { R.reasons.push(m.inconsistent ? m.reasons[0] + ": noise or movement, try again" : m.refZ < 7 ? "the radio / show speakers were not heard (is the volume up and the mic uncovered?)" : "the phone's own sound was not heard separately from the radio: turn the phone volume up"); return R; }
+    const d = m.deltaMs;
+    R.measuredMs = d;
+    let score = 0;
+    if (m.refZ >= 15 && m.phoneZ >= 15) score += 2; else if (m.refZ >= 8 && m.phoneZ >= 8) score += 1; else R.reasons.push("one of the two sounds was faint");
+    if (m.aligned) score += 1; else if (m.ratio >= 0.4) score += 1;
+    if (d > o.minMs) score += 1; else R.reasons.push("the phone seems far ahead of the radio/speakers");
+    if (d > o.maxMs || d < o.minMs) { score = 0; R.reasons.push("the delay between the two (" + Math.round(d) + " ms) is outside what is plausible"); }
+    R.score = score;
+    R.level = score >= 4 ? "high" : score >= 3 ? "ok" : "low";
+    R.uncMs = 3;
+    if (R.level !== "low") {
+      R.offsetMs = Math.round(((currentOffsetMs || 0) + d) / 5) * 5;
+      R.applied = true;
+      if (Math.abs(d) <= o.deadMs) R.noCorrection = true;
+    }
+    return R;
+  }
+
+  // ---- which microphone ----------------------------------------------------------------------------------
+  // Opening a Bluetooth headset/car microphone switches the link to the phone-call profile (HFP): mono, low
+  // quality and a different delay than the music link we want to measure.  Prefer the built-in microphone.
+  const BT_RE = /(bluetooth|hands-?free|hfp|sco|airpods|buds|headset|headphone|car\b|handsfree|bt\b|earbud|wh-|wf-)/i;
+  const BUILTIN_RE = /(built-?in|internal|phone|microphone array|mic1|primary|front|bottom|default - (?!bluetooth))/i;
+  function pickMic(devices) {
+    const ins = (devices || []).filter((d) => d.kind === "audioinput");
+    if (!ins.length) return { deviceId: null, reason: "no input device listed" };
+    const labelled = ins.filter((d) => d.label);
+    if (!labelled.length) return { deviceId: null, reason: "labels hidden" };
+    const good = labelled.filter((d) => !BT_RE.test(d.label));
+    const builtin = good.find((d) => BUILTIN_RE.test(d.label)) || good[0];
+    if (builtin) return { deviceId: builtin.deviceId, label: builtin.label, reason: "preferred a non-Bluetooth microphone", btPresent: labelled.length > good.length };
+    return { deviceId: null, label: labelled[0].label, reason: "only Bluetooth microphones listed", btOnly: true };
+  }
+
+  const api = { fft, nextPow2, DEFAULTS, makeChirp, makeTrain, xcorr, robustSigma, peakIn, locateTrain, locateDualAB, decimate,
+                decideOwn, decideDual, pickMic, peakLevel, estimateSnr };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLCal = api;
+})(typeof self !== "undefined" ? self : this);

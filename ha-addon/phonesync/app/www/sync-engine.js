@@ -475,6 +475,13 @@
     // ---- control loop -----------------------------------------------------
     serverNow() { const t = this.now(), o = this.clock.offsetAt(t); return o === null ? null : t + o; }
 
+    // Where the show is at performance-clock time `t` (ms), by the same state as showPosition(); null if unknown.  (calibration)
+    showPositionAtPerf(t) {
+      const st = this.state, o = this.clock.offsetAt(t);
+      if (!st || o === null || !st.playing || !st.file) return null;
+      return st.pos + (t + o - st.at) / 1000;
+    }
+
     // Where the show is right now (s), or null if nothing should be playing.
     showPosition() {
       const st = this.state, sn = this.serverNow();

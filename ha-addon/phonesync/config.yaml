@@ -1,5 +1,5 @@
 name: FPP Phone Sync
-version: "0.5.1"
+version: "0.6.0"
 slug: phonesync
 description: >-
   Local PulseMesh-style phone audio for Falcon Player shows. Serves the show
@@ -23,7 +23,8 @@ options:
   music_dir: /media/phonesync
   http_enabled: true
   http_port: 8099
-  ssl: false
+  ssl: true
+  domain: ""
   certfile: fullchain.pem
   keyfile: privkey.pem
   https_port: 8443
@@ -37,6 +38,7 @@ schema:
   http_enabled: bool
   http_port: port
   ssl: bool
+  domain: str?
   certfile: str
   keyfile: str
   https_port: port

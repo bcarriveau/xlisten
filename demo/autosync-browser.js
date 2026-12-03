@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+// Real-browser test of the one-tap Auto-sync (0.6.0): headless Chrome, the real page, the real sync client, the simulated
+// show (harness/fpp-sim).  The microphone and speaker are a SIMULATED room: the page's own test hook (window.__xlSimRoom)
+// feeds the beeps through a delay + noise into the "microphone" stream.  So this tests the page flow, the timing maths
+// against the real AudioContext/element clocks, and the confidence logic.  It does NOT test a real phone's microphone latency.
+// Usage: NODE_PATH=demo/node_modules node demo/autosync-browser.js [--chrome /usr/bin/google-chrome] [--port 8899] [--only name]
+"use strict";
+const { spawn } = require("child_process");
+const path = require("path"), fs = require("fs"), os = require("os");
+const { chromium } = require("playwright-core");
+const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
+const ROOT = path.resolve(__dirname, ".."), PORT = +arg("port", "8899"), only = arg("only", "");
+const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36";
+const lanIp = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === "IPv4" && !i.internal);
+let fails = 0; const check = (ok, msg) => { if (!ok) { fails++; console.log("  FAIL: " + msg); } };
+
+async function open(browser, ua, room, url) {
+  const ctx = await browser.newContext(Object.assign(ua ? { userAgent: ua } : {}, { permissions: [] }));
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => console.log("  [pageerror] " + e));
+  if (room) await page.addInitScript((r) => { window.__xlSimRoom = r; }, room);
+  await page.goto(url || `http://127.0.0.1:${PORT}/`);
+  return { ctx, page };
+}
+const runCal = async (page, mode, waitMs) => {
+  if (mode === "listen") { await page.click("#calmore summary"); await page.click("#callisten"); } else await page.click("#calgo");
+  await page.waitForFunction(() => window.__xlLastCal, null, { timeout: waitMs || 60000 });
+  return page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; return { ok: r.ok, level: r.level, offsetMs: r.offsetMs, measuredMs: r.measuredMs, rawMs: r.rawMs, noCorrection: r.noCorrection, applied: r.applied, error: r.error,
+    reasons: r.reasons, attempts: r.attempts, engine: r.engine, outLatMs: r.outLatMs, deltaMs: r.deltaMs, reference: r.reference, measure: r.measure, previous: r.previousOffsetMs, msg: document.getElementById("calmsg").textContent, off: document.getElementById("offv").textContent, uncMs: r.uncMs, agreed: r.agreed, recPeak: r.first && r.first.recPeak, recSec: r.first && r.first.recSec, micLabel: r.micLabel, micNote: r.micNote }; });
+};
+
+(async () => {
+  const conf = path.join(os.tmpdir(), `autosync-${process.pid}.conf`);
+  fs.writeFileSync(conf, `Port = "${PORT}"\nGlobalOffsetMs = "0"\n`);
+  const sim = spawn(path.join(ROOT, "harness/fpp-sim"), ["--config", conf, "--media", path.join(ROOT, "harness/media"), "--repo", ROOT, "--truth-port", String(PORT + 1), "--skew-ppm", "100"], { stdio: ["ignore", "ignore", "pipe"] });
+  await new Promise((res) => { let l = ""; sim.stderr.on("data", (d) => { l += d; if (l.includes("SIM_READY")) res(); }); });
+  const browser = await chromium.launch({ executablePath: arg("chrome", "/usr/bin/google-chrome"), args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox"] });
+  const want = (n) => !only || n.includes(only);
+
+  // ---- REAL audio loop (optional, --rig): Chrome's real output -> a PulseAudio null sink -> a loopback with a chosen delay ->
+  // Chrome's real microphone.  Needs a private PulseAudio with sinks `cabin` and `micbus` (see docs/20); PULSE_SERVER set.
+  if (process.argv.includes("--rig")) {
+    const { execSync } = require("child_process");
+    const pa = (c) => execSync("pactl " + c, { env: process.env }).toString().trim();
+    const results = {};
+    for (const [label, ua] of [["Web Audio (Android UA)", ANDROID], ["element (desktop UA)", null]]) {
+      for (const lat of (process.env.RIGLAT ? process.env.RIGLAT.split(",").map(Number) : [1, 8])) {   // number of ~30 ms loopback stages
+        execSync(`${path.join(__dirname, "pulse-rig.sh")} stages ${lat}`, { env: Object.assign({}, process.env, { XL_RIG_DIR: process.env.XL_RIG_DIR || "/tmp/xl-rig" }) });
+        const rb = await chromium.launch({ executablePath: arg("chrome", "/usr/bin/google-chrome"), env: process.env, ignoreDefaultArgs: ["--mute-audio"],
+          args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox", "--use-fake-ui-for-media-stream"] });
+        const ctx = await rb.newContext(Object.assign(ua ? { userAgent: ua } : {}, { permissions: ["microphone"] }));
+        const page = await ctx.newPage(); page.on("pageerror", (e) => console.log("  [pageerror] " + e));
+        await page.goto(`http://127.0.0.1:${PORT}/`);
+        await page.click("#go"); await page.waitForTimeout(6000);
+        const r = await runCal(page, "own", 90000);
+        results[label + lat] = r;
+        console.log(`REAL LOOP, ${label}, ${lat} loopback stage(s) (~${(lat * 30.3).toFixed(0)} ms): ok=${r.ok} level=${r.level} raw=${r.rawMs && r.rawMs.toFixed(1)} ms measured=${r.measuredMs && r.measuredMs.toFixed(1)} offset=${r.offsetMs} attempts=${r.attempts} mic="${r.micLabel}" ${r.micNote} recPeak=${r.recPeak} recSec=${r.recSec} bursts=${r.measure && r.measure.nBursts} snr=${r.measure && r.measure.snrDb && r.measure.snrDb.toFixed(0)} dB outLat=${r.outLatMs && r.outLatMs.toFixed(0)}\n    "${r.msg}" ${(r.reasons || []).join("; ")}`);
+        await ctx.close(); await rb.close();
+      }
+      const a = results[label + 1], b = results[label + 8];
+      if (a && b && a.rawMs != null && b.rawMs != null) {
+        const diff = b.rawMs - a.rawMs;
+        console.log(`  -> ${label}: raw delay moved by ${diff.toFixed(1)} ms for 7 more loopback stages (~212 ms, measured by recording both ends of the loopback)`);
+        check(Math.abs(diff - 212) < 15, label + ": real-loop change " + diff.toFixed(1));
+      } else check(false, label + ": no result in the real loop");
+    }
+    await browser.close(); sim.kill("SIGTERM"); try { fs.unlinkSync(conf); } catch (e) {}
+    console.log(fails ? "RESULT: FAIL (" + fails + ")" : "RESULT: PASS"); process.exit(fails ? 1 : 0);
+  }
+
+  // ---- own chirps, two engines, two acoustic delays ----------------------------------------------------------------------
+  const own = {};
+  for (const [label, ua, engQ] of [["Web Audio (Android UA)", ANDROID, ""], ["element (desktop UA)", null, ""]]) {
+    if (!want("own")) break;
+    for (const extra of [0, 230]) {
+      const { ctx, page } = await open(browser, ua, { extraDelayMs: extra, noise: 0.01, gain: 0.5 });
+      await page.click("#go"); await page.waitForTimeout(6000);
+      const r = await runCal(page, "own");
+      own[label + extra] = r;
+      console.log(`own chirps, ${label}, extra delay ${extra} ms: ok=${r.ok} level=${r.level} raw=${r.rawMs && r.rawMs.toFixed(1)} ms measured=${r.measuredMs && r.measuredMs.toFixed(1)} offset=${r.offsetMs} attempts=${r.attempts} bursts=${r.measure && r.measure.nBursts} outLat=${r.outLatMs && r.outLatMs.toFixed(0)}\n    "${r.msg}"`);
+      check(r.measure && r.measure.nBursts >= 7, label + " " + extra + ": at least 7 of 8 beeps found");
+      check(r.ok || r.noCorrection, label + " " + extra + ": a result was accepted (" + (r.reasons || []).join("; ") + ")");
+      // the page's engine keeps its sync while the beeps run (the show was muted, not stopped)
+      const err = await page.evaluate(() => window.phonesync.client.lastErr);
+      check(err == null || Math.abs(err * 1000) < 60, label + " " + extra + ": the player still in sync afterwards (err " + (err && (err * 1000).toFixed(0)) + " ms)");
+      await ctx.close();
+    }
+    const a = own[label + 0], b = own[label + 230];
+    if (a && b && a.rawMs != null && b.rawMs != null) {
+      const diff = b.rawMs - a.rawMs;
+      console.log(`  -> ${label}: raw delay moved by ${diff.toFixed(1)} ms for an injected 230 ms (want 230 +-8; +-25 on the element path, whose simulated microphone goes through Chrome's captureStream)`);
+      check(Math.abs(diff - 230) < (label.startsWith('Web') ? 8 : 25), label + ": measured change " + diff.toFixed(1) + " vs 230 injected");
+      check(b.offsetMs != null && Math.abs(b.offsetMs - (a.offsetMs || 0) - 230) <= 20, label + ": the saved offset follows (" + a.offsetMs + " -> " + b.offsetMs + ")");
+    }
+  }
+
+  // ---- nothing audible: refuse, change nothing ----------------------------------------------------------------------------------
+  if (want("silent")) {
+    const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: 100, noise: 0.02, gain: 0 });
+    await page.click("#go"); await page.waitForTimeout(5000);
+    const r = await runCal(page, "own");
+    console.log(`own chirps, microphone hears nothing but noise: ok=${r.ok} level=${r.level} offset=${r.off}  "${r.msg}"`);
+    check(!r.ok && r.level === "low", "noise only must be rejected"); check(/0 ms|default/.test(r.off) || r.off.trim() === "0 ms", "offset untouched (" + r.off + ")");
+    await ctx.close();
+  }
+
+  // ---- plain http on a LAN address: the secure-link message ---------------------------------------------------------------------------
+  if (want("insecure") && lanIp) {
+    const { ctx, page } = await open(browser, ANDROID, null, `http://${lanIp.address}:${PORT}/`);
+    const secure = await page.evaluate(() => window.isSecureContext);
+    await page.click("#calgo"); await page.waitForTimeout(500);
+    const msg = await page.evaluate(() => document.getElementById("calmsg").textContent);
+    console.log(`plain http on ${lanIp.address}: isSecureContext=${secure}  message: "${msg}"`);
+    check(secure === false && /secure/i.test(msg), "insecure page explains that Auto-sync needs the secure link");
+    // with a config.json that names the https address the message carries a link
+    await page.route("**/config.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ tls: true, httpsUrl: "https://example.duckdns.org:8443" }) }));
+    await page.reload(); await page.waitForTimeout(500); await page.click("#calgo"); await page.waitForTimeout(300);
+    const m2 = await page.evaluate(() => ({ t: document.getElementById("calmsg").textContent, href: (document.querySelector("#calmsg a") || {}).href }));
+    console.log(`  with config.json: "${m2.t}" link=${m2.href}`);
+    check(/example\.duckdns\.org:8443/.test(m2.t) && /example\.duckdns\.org:8443/.test(m2.href || ""), "message carries the https link from config.json");
+    await ctx.close();
+  }
+  // ---- microphone permission refused ---------------------------------------------------------------------------------------------------
+  if (want("denied")) {
+    const { ctx, page } = await open(browser, ANDROID, null);
+    await page.click("#calgo"); await page.waitForFunction(() => window.__xlLastCal || /Couldn|blocked|failed/.test(document.getElementById("calmsg").textContent), null, { timeout: 20000 });
+    const msg = await page.evaluate(() => document.getElementById("calmsg").textContent);
+    console.log(`microphone refused/unavailable: "${msg}"`);
+    check(/Couldn|blocked|failed|microphone/i.test(msg), "a clear message when the microphone is not available");
+    await ctx.close();
+  }
+
+  // ---- listen to a radio: the phone mutes itself for the second half ---------------------------------------------------------------------------
+  if (want("listen")) {
+    for (const [label, ua] of [["Web Audio (Android UA)", ANDROID], ["element (desktop UA)", null]]) {
+      const { ctx, page } = await open(browser, ua, { extraDelayMs: 230, noise: 0.005, gain: 0.5, radio: { delayMs: 20, gain: 0.5 } });
+      await page.click("#go"); await page.waitForTimeout(8000);
+      const r = await runCal(page, "listen", 90000);
+      console.log(`listen to radio (+20 ms), phone 230 ms late, ${label}: ok=${r.ok} level=${r.level} delta=${r.deltaMs && r.deltaMs.toFixed(1)} ms offset=${r.offsetMs} ref=${r.reference} measure=${JSON.stringify(r.measure)}\n    "${r.msg}" ${(r.reasons || []).join("; ")}`);
+      if (label.startsWith("Web")) { check(r.ok && Math.abs(r.deltaMs - 210) < 8, label + ": delay between radio and phone measured (want 210 +-8, got " + (r.deltaMs && r.deltaMs.toFixed(1)) + ")"); }
+      else console.log("  (element-engine listen: informational; Chrome's captureStream of a muted element decides what the simulated microphone hears)");
+      await ctx.close();
+    }
+  }
+  await browser.close(); sim.kill("SIGTERM"); try { fs.unlinkSync(conf); } catch (e) {}
+  console.log(fails ? "RESULT: FAIL (" + fails + ")" : "RESULT: PASS"); process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });
