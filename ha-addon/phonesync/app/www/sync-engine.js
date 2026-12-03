@@ -34,6 +34,10 @@
     correctionHorizonSec: 1.5, // aim to remove the error over ~1.5 s
     maxRateDelta: 0.008,     // small errors: playbackRate within 0.992..1.008 (<14 cents of pitch while correcting)
     maxRateDeltaBig: 0.025,  // errors > bigErrSec (after a seek or Wi-Fi gap): up to 2.5 %, briefly
+    hiccupJumpSec: 0.045,    // a rate change followed (within 2.5 s) by a position jump this big = this device stalls on rate changes
+    unsafeSeekSec: 0.04,     // ...then: never touch the rate again, correct with seeks above this
+    minRateIntervalMs: 0,    // iOS: every playbackRate change can cost a 80-300 ms audio hiccup (WebKit bug 163433) -> rare changes
+    rateQuantum: 0.0001,     // ignore rate changes smaller than this
     maxRateStep: 0.02,       // slew limit: rate changes by at most this much per decision (no lurching)
     bigErrSec: 0.015,
     maxRateDeltaHuge: 0.05,  // errors > hugeErrSec (a seek landed off, slow phones): up to 5 %, for a second or two
@@ -140,7 +144,21 @@
     setUserOffsetMs(ms) { this.userOffsetSec = ms / 1000; this.errs = []; }
     // (drift compensation survives seeks and track changes: it is a property of the phone)
     // Call on visibilitychange->visible / network change: resync fast.
-    kick() { this.lastSeekAt = -1e9; this.errs = []; this.pingsSent = 0; this._schedulePing(0); }
+    kick() { this.resync(); this.pingsSent = 0; this._schedulePing(0); }
+    // After anything that may have moved our audio relative to the show (resume after the
+    // screen was off, an audio-focus loss, a context interruption): drop old measurements
+    // and fix the position with ONE seek on the next measurement, not a long rate slew.
+    resync() {
+      this.lastSeekAt = -1e9; this.errs = []; this.nudging = false; this.resyncPending = true;
+      this.stats.resyncs = (this.stats.resyncs || 0) + 1;
+    }
+    // Swap the audio backend at run time (Web Audio -> <audio> element fallback).
+    setAudio(a) {
+      try { this.audio.pause(); } catch (e) {}
+      this.audio = a; this.loadedFile = null; this.errs = []; this.lastSeekAt = -1e9; this.nudging = false;
+      this.pendingSeekCheck = null; this.wasStalled = false;
+      if (a.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; } else { this.seekLeadSec = 0.08; this.startLeadSec = 0.12; }
+    }
 
     // ---- connection -------------------------------------------------------
     _connect() {
@@ -225,6 +243,14 @@
         audLatMs: a.audibleLatency == null ? null : r3(a.audibleLatency * 1000),
         driftPpm: Math.round(this.driftComp * 1e6),
         seeks: this.stats.seeks,
+        resyncs: this.stats.resyncs || 0,
+        rateChanges: this.stats.rateChanges || 0,
+        rateUnsafe: this.rateUnsafe ? 1 : 0,
+        audioSession: root.navigator && root.navigator.audioSession ? String(root.navigator.audioSession.type) : "",
+        rateHiccups: this.stats.rateHiccups || 0,
+        plat: this.o.platform || "",
+        vis: root.document && root.document.visibilityState || "",
+        ...(a.diag ? a.diag() : {}),
         rh: this.rateHist.map((x) => x.toFixed(4)).join(" "),
       };
     }
@@ -259,11 +285,19 @@
       return st.pos + (sn - st.at) / 1000;
     }
 
-    _setRate(r) {
-      if (Math.abs(this.audio.playbackRate - r) > 0.0001) {
-        this.audio.playbackRate = r;
-        this.stats.rate = r;
-      }
+    _setRate(r, force) {
+      if (this.rateUnsafe) { if (force && Math.abs(this.audio.playbackRate - 1) > 0.0001) { this.audio.playbackRate = 1; this.stats.rate = 1; } return; }
+      if (Math.abs(this.audio.playbackRate - r) <= this.o.rateQuantum) return;
+      const t = this.now();
+      // Rare-change mode (iOS): at most one rate change per minRateIntervalMs, except returning to ~1.0 after a seek.
+      if (!force && this.o.minRateIntervalMs && t - (this.lastRateAt || -1e9) < this.o.minRateIntervalMs) return;
+      this.lastRateAt = t;
+      const old = this.audio.playbackRate;
+      // err0 = the last raw sample before the change; err moves by (rate - 1) per second
+      this.rateWatch = !force && this.lastRaw ? { at: t, ct0: this.lastRaw.ct, t0: this.lastRaw.t, old, nw: r, hits: 0 } : null;
+      this.audio.playbackRate = r;
+      this.stats.rate = r;
+      this.stats.rateChanges = (this.stats.rateChanges || 0) + 1;
     }
 
     _seek(target, now, reason, errBefore) {
@@ -275,7 +309,8 @@
       this.lastSeekAt = now;
       this.errs = [];
       this.nudging = false;
-      this._setRate(1 + this.driftComp);
+      this.rateWatch = null;
+      this._setRate(1 + this.driftComp, true);
       this.stats.seeks++;
       this.pendingSeekCheck = now + 700; // measure residual to learn seek latency
       this.seekResiduals = [];
@@ -286,6 +321,15 @@
       const pos = this.showPosition();
       const st = this.state;
       const a = this.audio;
+
+      // Web Audio player: the browser suspended/interrupted the context (screen off, call, focus loss).
+      if (a.stalled) {
+        this.wasStalled = true;
+        if (a.recover) a.recover();
+        this._status("suspended", null);
+        return;
+      }
+      if (this.wasStalled) { this.wasStalled = false; this.resync(); }
 
       if (pos === null) {
         if (!a.paused) a.pause();
@@ -319,6 +363,26 @@
       if (a.seeking) return;
 
       const err = a.currentTime - target;
+      if (this.rateWatch) {   // did the last rate change stall the audio?
+        const w = this.rateWatch, dt = (now - w.at) / 1000;
+        if (dt > 2.5) this.rateWatch = null;
+        else if (dt > 0.15) {
+          // Judge the AUDIO clock only (the show timeline can jump when the link reconnects or
+          // re-times, which is not a stall): how far did currentTime advance vs. what the rates predict?
+          const expected = (w.old * (w.at - w.t0) + w.nw * (now - w.at)) / 1000;
+          w.hits = (a.currentTime - w.ct0) - expected < -this.o.hiccupJumpSec ? w.hits + 1 : 0;
+          if (w.hits >= 2) {   // two samples in a row
+            this.rateWatch = null; this.rateUnsafe = true; this.stats.rateHiccups = (this.stats.rateHiccups || 0) + 1;
+            this.log("rate changes stall this device: seek-only mode");
+            this.audio.playbackRate = 1; this.stats.rate = 1;
+          }
+        }
+      }
+      this.lastRaw = { err, t: now, ct: a.currentTime };
+      if (this.resyncPending) {
+        this.resyncPending = false;
+        if (Math.abs(err) > 0.03 && now - this.lastSeekAt > 300) { this._seek(target, now, "resync", err); return; }
+      }
       this.errs.push(err);
       if (this.errs.length > this.o.errWindow) this.errs.shift();
       const e = median(this.errs);
@@ -338,7 +402,8 @@
         }
       }
 
-      if (Math.abs(e) > this.o.hardSeekSec && this.errs.length >= 3) {
+      const hardSeek = this.rateUnsafe ? this.o.unsafeSeekSec : this.o.hardSeekSec;
+      if (Math.abs(e) > hardSeek && this.errs.length >= 3) {
         if (now - this.lastSeekAt > this.o.seekCooldownMs) this._seek(target, now, "err", e);
       } else if (this.errs.length >= this.o.errWindow) {
         // Decide only on a full window of samples taken at the current rate,
@@ -384,7 +449,22 @@
     }
   }
 
-  const api = { PhoneSyncClient, ClockSync, DEFAULTS, median, encodePath };
+  // Tuning for iOS (every browser there is WebKit): a playbackRate change while playing can make
+  // AVFoundation stall audio for ~80-300 ms (WebKit bug 163433, reproduced up to iOS 17; later versions
+  // unconfirmed), so change the rate rarely and only for audible errors (>30 ms), with a horizon equal
+  // to the minimum interval so one change finishes the job.  Real phone clocks are within ~50 ppm
+  // (3 ms/min), so this means about one correction per ~10 minutes.  Seeks also gap: hard-seek limit 150 ms.
+  const PROFILES = {
+    ios: {
+      rateEnterSec: 0.030, rateExitSec: 0.010, minRateIntervalMs: 15000, rateQuantum: 0.0003,
+      correctionHorizonSec: 15,           // = minRateIntervalMs: one rate change removes the whole error
+      maxRateDelta: 0.004, maxRateDeltaBig: 0.008, maxRateDeltaHuge: 0.015, bigErrSec: 0.06, hugeErrSec: 0.1,
+      hardSeekSec: 0.15, driftGain: 0,    // no steady-state drift learning: it would mean constant rate changes
+      disconnectGraceMs: 30000,
+    },
+  };
+
+  const api = { PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PhoneSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -22,6 +22,11 @@
   #stat { font: 12px ui-monospace, monospace; opacity:.85; white-space:pre-wrap; }
   #errbig { font: 700 1.6rem ui-monospace, monospace; margin: 0 0 6px; }
   #spark { width:100%; height:56px; display:block; background:#0b1020; border-radius:8px; }
+  #offbar { position:relative; height:10px; border-radius:5px; background:#26305a; margin:14px 4px 4px; }
+  #offtick { position:absolute; top:-5px; width:2px; height:20px; background:#8ab4ff; }
+  #offdot { position:absolute; top:-3px; width:16px; height:16px; margin-left:-8px; border-radius:50%; background:#47e07a; }
+  .scale { display:flex; justify-content:space-between; font-size:.7rem; opacity:.7; }
+  #offpanel[hidden] { display:none; }
   .hint { font-size:.85rem; opacity:.7; text-align:center; max-width:420px; }
 </style>
 </head>
@@ -30,13 +35,22 @@
   <div id="track">Not connected</div>
   <button id="go">Tap to<br>listen</button>
 
-  <div class="card">
-    <label for="off">Audio delay fix: <b id="offv">0</b> ms
-      <span style="opacity:.6">(Bluetooth / car: slide right if sound is late)</span></label>
-    <input id="off" type="range" min="-300" max="1000" step="5" value="0">
-    <div class="row" style="margin-top:8px">
-      <button data-d="-20">−20</button><button data-d="-5">−5</button>
-      <button data-d="5">+5</button><button data-d="20">+20</button>
+  <div class="card" id="timing">
+    <div class="row" style="margin-bottom:0">
+      <div>Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
+      <button id="offtoggle" type="button" style="flex:0 0 auto;padding:8px 14px">Adjust timing</button>
+    </div>
+    <div id="offpanel" hidden>
+      <div id="offbar" aria-hidden="true"><i id="offtick"></i><i id="offdot"></i></div>
+      <div class="scale"><span>earlier</span><span id="offdeflabel">default 0</span><span>later</span></div>
+      <p class="hint" style="margin:8px 0">Leave this at 0 unless the sound is late or early compared with the show (Bluetooth speakers and cars are usually late: tap + ). Each tap moves it a little.</p>
+      <div class="row">
+        <button type="button" data-d="-50">−50</button><button type="button" data-d="-5">−5</button>
+        <button type="button" data-d="5">+5</button><button type="button" data-d="50">+50</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button type="button" id="offreset">Reset to 0</button><button type="button" id="offdone">Done</button>
+      </div>
     </div>
   </div>
   <p class="hint">Keep this page open. Locking the screen is OK on most phones, but if the sound drifts, open this page again and it will snap back in sync.</p>
@@ -44,7 +58,8 @@
     <div id="errbig">sync –</div>
     <canvas id="spark" width="400" height="56"></canvas>
     <div id="stat">–</div>
-    <div style="margin-top:6px;font-size:.8rem;opacity:.7">Player: <a id="eng" style="color:#8ab4ff" href="#"></a></div>
+    <div style="margin-top:6px;font-size:.8rem;opacity:.75">Player: <span id="eng"></span><br>
+      <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
 <script src="sync-engine.js"></script>
@@ -52,27 +67,72 @@
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
-  // ?engine=webaudio : play through Web Audio and measure what is at the speaker
-  // (webaudio-player.js).  Default: <audio> element.
   const qs = new URLSearchParams(location.search);
-  const engine = (qs.get("engine") || localStorage.getItem("phonesync.engine") || "element").toLowerCase();
-  if (qs.get("engine")) localStorage.setItem("phonesync.engine", engine);
-  const useWebAudio = engine === "webaudio" && (window.AudioContext || window.webkitAudioContext);
+  const ua = navigator.userAgent;
+  const AC = window.AudioContext || window.webkitAudioContext;
+
+  // ---- which player ---------------------------------------------------------------
+  // "element": a plain <audio> element.  "webaudio": decode + play through Web Audio and
+  // measure what is at the speaker (webaudio-player.js); a playing <audio> element rides along
+  // so Android keeps the page alive with the screen off.
+  // Default: Web Audio on Android Chrome (auto), the element everywhere else.  ?engine=element|webaudio
+  // (or the Player link) is a manual choice that sticks; ?engine=auto clears it.
+  // iOS: every browser there is WebKit.  Keep the plain <audio> element (it keeps playing when the screen
+  // is locked and ignores the mute switch once the audio session is "playback"); Web Audio is suspended
+  // in the background and muted by the ringer switch unless set up carefully.  See docs/14-ios.md.
+  const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const platform = isIOS ? "ios" : /Android/.test(ua) ? "android" : "desktop";
+  // iOS 16.4+/17+: tell the OS this page is media playback (not an ambient sound effect).
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+  const isAndroidChrome = /Android/.test(ua) && /Chrome\//.test(ua) && !/(Firefox|OPR|OPiOS|EdgA|SamsungBrowser|UCBrowser|MiuiBrowser)/.test(ua);
+  if (qs.get("engine") === "auto") { localStorage.removeItem("phonesync.engine"); localStorage.removeItem("phonesync.waFail"); }
+  else if (qs.get("engine")) localStorage.setItem("phonesync.engine", qs.get("engine").toLowerCase());
+  if (qs.get("route")) localStorage.setItem("phonesync.route", qs.get("route").toLowerCase());
+  if (qs.get("streamMs")) localStorage.setItem("phonesync.streamMs", qs.get("streamMs"));
+  const chosen = localStorage.getItem("phonesync.engine");              // "element" | "webaudio" | null (auto)
+  const waFail = localStorage.getItem("phonesync.waFail");              // auto-mode: Web Audio failed here once
+  const route = localStorage.getItem("phonesync.route") === "stream" ? "stream" : "keepalive";
+  const wantWA = !!AC && (chosen ? chosen === "webaudio" : isAndroidChrome && !waFail);
+  let engineNote = chosen ? "chosen" : "auto" + (waFail ? " (Web Audio failed earlier: " + waFail + ")" : "");
+
   const el = new Audio();
   el.preload = "auto";
   // false = plain resampling: rate nudges are exact and linear.  true (pitch-preserving)
   // made Chrome skip small nudges and time-stretch larger ones non-linearly -> audible drift.
   el.preservesPitch = false; el.webkitPreservesPitch = false; el.mozPreservesPitch = false;
   el.setAttribute("playsinline", "");
-  let audio = el, actx = null;
+  let audio = el, actx = null, wap = null, client = null, on = false;
 
   // Served by the plugin's own server (default port 8099): ws and audio are on the same origin.
   const wsUrl = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
   const base = "/";
 
-  const saved = parseInt(localStorage.getItem("phonesync.offsetMs") || "0", 10) || 0;
-  $("off").value = saved; $("offv").textContent = saved;
-
+  // The "audio delay fix" is stored per engine: Web Audio already compensates the device's
+  // output latency, so an offset tuned on the <audio> element would be wrong there (and vice versa).
+  // The old single key (<= 0.4.0, always tuned on the element engine) migrates to "element".
+  const OFF_KEY = "phonesync.offsetMs";
+  try {
+    const old = localStorage.getItem(OFF_KEY);
+    if (old !== null) {
+      if (localStorage.getItem(OFF_KEY + ".element") === null) localStorage.setItem(OFF_KEY + ".element", old);
+      localStorage.removeItem(OFF_KEY);
+    }
+  } catch (e) {}
+  const offEngine = () => (wap ? "webaudio" : "element");
+  function loadOff() {
+    let v = 0;
+    try { v = parseInt(localStorage.getItem(OFF_KEY + "." + offEngine()) || "0", 10) || 0; } catch (e) {}
+    return Math.max(-300, Math.min(1000, v));
+  }
+  const OFF_MIN = -300, OFF_MAX = 1000;
+  function showOff(v) {
+    $("offv").textContent = (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + " ms";
+    $("offdef").textContent = v === 0 ? " · default" : "";
+    $("offreset").disabled = v === 0;
+    const pos = (x) => ((x - OFF_MIN) / (OFF_MAX - OFF_MIN) * 100) + "%";
+    $("offtick").style.left = pos(0); $("offdot").style.left = pos(v);
+    $("offv").dataset.ms = v;
+  }
 
   const errHist = [];
   const spark = $("spark");
@@ -94,23 +154,45 @@
     ctx.lineWidth = 2; ctx.stroke();
   }
   let lastFile = null;
-  if (useWebAudio) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    try { actx = new AC({ latencyHint: "playback" }); } catch (e) { actx = new AC(); }
-    audio = new WebAudioPlayer({ ctx: actx });
+
+  if (wantWA) {
+    try {
+      try { actx = new AC({ latencyHint: "playback" }); } catch (e) { actx = new AC(); }
+      wap = new WebAudioPlayer({
+        ctx: actx, el, route,
+        streamExtraMs: parseInt(localStorage.getItem("phonesync.streamMs") || "40", 10),
+        onFatal: (why) => fallbackToElement(why),            // decode / out-of-memory
+        onRecover: () => { if (client) client.resync(); },   // context running again after an interruption
+      });
+      audio = wap;
+    } catch (e) { actx = null; wap = null; engineNote += "; Web Audio unavailable: " + e; }
   }
-  const client = new PhoneSync.PhoneSyncClient({
+
+  // Web Audio could not decode (memory, codec): continue with the plain <audio> element.
+  function fallbackToElement(why) {
+    if (!wap) return;
+    const w = wap; wap = null;
+    try { w.release(); } catch (e) {}
+    actx = null; audio = el; el.loop = false;
+    engineNote = "fell back to the standard player: " + why;
+    if (!chosen) { try { localStorage.setItem("phonesync.waFail", String(why).slice(0, 80)); } catch (e) {} }
+    if (client) client.setAudio(el);
+    const ov = loadOff(); showOff(ov); if (client) client.setUserOffsetMs(ov);   // this engine's own saved offset
+    showPlayer();
+  }
+
+  const saved = loadOff();
+  showOff(saved);   // slider shows the restored value on load
+  client = new PhoneSync.PhoneSyncClient({
     wsUrl, audio, audioBase: base + "audio/", userOffsetMs: saved,
-    tuning: { forceAudioBase: true },
+    tuning: Object.assign({ forceAudioBase: true, platform }, isIOS && PhoneSync.PROFILES ? PhoneSync.PROFILES.ios : {}),
     onStatus: (s) => {
       $("track").textContent = !s.connected ? "Reconnecting…" :
         s.mode === "idle" ? "Waiting for the show…" :
+        s.mode === "suspended" ? "Audio paused by the phone – reopening…" :
         s.mode === "blocked" ? "Tap the button to allow audio" :
         (s.file || "").replace(/\.[^.]+$/, "");
-      if (s.file && s.file !== lastFile && "mediaSession" in navigator) {
-        lastFile = s.file;
-        try { navigator.mediaSession.metadata = new MediaMetadata({ title: s.file.replace(/\.[^.]+$/, ""), artist: "Light show" }); } catch (e) {}
-      }
+      if (s.file && s.file !== lastFile) { lastFile = s.file; setSession(s.file.replace(/\.[^.]+$/, "")); }
       const errMs = s.err == null ? null : s.err * 1000;
       const big = $("errbig");
       if (errMs == null) { big.textContent = "sync –"; big.style.color = ""; }
@@ -123,14 +205,39 @@
         `mode ${s.mode}  err ${errMs == null ? "–" : errMs.toFixed(0) + " ms"}  rate ${s.rate.toFixed(3)}\n` +
         `clock offset ${s.offsetMs == null ? "–" : s.offsetMs.toFixed(1)} ms  rtt ${s.rttMs == null ? "–" : s.rttMs.toFixed(1)} ms\n` +
         `seeks ${s.seeks}  seek lead ${s.seekLeadMs.toFixed(0)} ms  reconnects ${s.reconnects}\n` +
-        `player ${s.path}  clock ${s.clock}` + (s.audLatMs == null ? "" : `  out latency ${s.audLatMs.toFixed(0)} ms`) +
+        `player ${s.path}` + (wap ? " (" + wap.route + ", ctx " + actx.state + ")" : "") + `  clock ${s.clock}` + (s.audLatMs == null ? "" : `  out latency ${s.audLatMs.toFixed(0)} ms`) +
         `  drift ${s.driftPpm.toFixed(0)} ppm`;
     },
   });
 
-  $("eng").textContent = useWebAudio ? "Web Audio (switch to standard)" : "standard (try Web Audio)";
-  $("eng").href = "?engine=" + (useWebAudio ? "element" : "webaudio");
-  window.phonesync = { client, audio };   // debug/measurement hook (used by demo/measure.js)
+  function showPlayer() {
+    const other = wap ? "element" : "webaudio";
+    $("eng").textContent = (wap ? "Web Audio" : "standard") + " – " + engineNote;
+    $("eng2").textContent = wap ? "switch to standard" : "try Web Audio";
+    $("eng2").href = "?engine=" + other;
+    $("eng3").href = "?engine=auto";
+    $("rt").style.display = wap ? "" : "none";
+    if (wap) { $("rt").textContent = wap.route === "stream" ? "output via media stream (switch to keep-alive)" : "output direct + keep-alive (switch to media stream)";
+               $("rt").href = "?route=" + (wap.route === "stream" ? "keepalive" : "stream"); }
+  }
+  showPlayer();
+
+  window.phonesync = { client, get audio() { return audio; }, get wap() { return wap; } };   // debug/measurement hook (used by demo/measure.js)
+
+  // ---- lock-screen controls / media notification ------------------------------------
+  function setSession(title) {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: title || "Waiting for the show…", artist: "Light show", album: "Show Audio" });
+      navigator.mediaSession.playbackState = on ? "playing" : "none";
+    } catch (e) {}
+  }
+  if ("mediaSession" in navigator) {
+    const act = (n, f) => { try { navigator.mediaSession.setActionHandler(n, f); } catch (e) {} };
+    act("play", () => { if (!on) startListening(); else { if (wap) wap.recover(); client.kick(); } });
+    act("pause", () => { if (on) stopListening(); });
+    act("stop", () => { if (on) stopListening(); });
+  }
 
   // A 0.1 s silent WAV, played inside the tap, unlocks this <audio> element on
   // iOS/Android so later src changes and play() calls are allowed.
@@ -149,35 +256,56 @@
     try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
   }
 
-  let on = false;
-  $("go").addEventListener("click", async () => {
-    if (!on) {
-      on = true; $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
-      if (actx) {
-        // unlock Web Audio inside the tap
-        try { await actx.resume(); } catch (e) {}
-        try { const b = actx.createBuffer(1, 1, 22050), n = actx.createBufferSource(); n.buffer = b; n.connect(actx.destination); n.start(); } catch (e) {}
-      } else {
-        audio.src = silentWavUrl();
-        try { await audio.play(); } catch (e) {}
-      }
-      client.loadedFile = null; // force the real file to load next tick
-      client.start(); client.kick(); keepAwake();
+  function startListening() {
+    on = true; $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
+    // Everything that needs the tap's user activation is started synchronously, first.
+    if (wap) {
+      const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
+      try { const b = actx.createBuffer(1, 1, 22050), n = actx.createBufferSource(); n.buffer = b; n.connect(actx.destination); n.start(); } catch (e) {}
+      u.catch(() => {});
     } else {
-      on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
-      client.stop(); if (wakeLock) wakeLock.release().catch(() => {});
+      el.src = silentWavUrl();
+      el.play().catch(() => {});
     }
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && on) { if (actx && actx.state !== "running") actx.resume().catch(() => {}); client.kick(); keepAwake(); }
-  });
-  function setOff(v) {
-    v = Math.max(-300, Math.min(1000, v)); $("off").value = v; $("offv").textContent = v;
-    localStorage.setItem("phonesync.offsetMs", v); client.setUserOffsetMs(v);
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}  // in the tap, before any sound
+    setSession();
+    client.loadedFile = null; // force the real file to load next tick
+    client.start(); client.kick(); keepAwake();
   }
-  $("off").addEventListener("input", (e) => setOff(parseInt(e.target.value, 10)));
+  function stopListening() {
+    on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
+    client.stop(); if (wap) wap.shutdown();
+    if (wakeLock) wakeLock.release().catch(() => {});
+    if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
+  }
+  $("go").addEventListener("click", () => { on ? stopListening() : startListening(); });
+
+  // Back from screen-off / another app: the context may be suspended or interrupted and the
+  // audio is certainly out of place; reconnect, re-measure and fix with one seek.
+  function wake() {
+    if (!on) return;
+    if (wap) wap.recover();
+    client.kick(); keepAwake();
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
+  window.addEventListener("pageshow", wake);
+  window.addEventListener("online", wake);
+
+  function setOff(v) {
+    v = Math.max(OFF_MIN, Math.min(OFF_MAX, v)); showOff(v);
+    try { localStorage.setItem(OFF_KEY + "." + offEngine(), v); } catch (e) {}
+    client.setUserOffsetMs(v);
+  }
+  // No free-drag control: changes are deliberate taps inside a panel that is closed by default.
+  const curOff = () => parseInt($("offv").dataset.ms || "0", 10) || 0;
+  $("offtoggle").addEventListener("click", () => {
+    const open = $("offpanel").hidden; $("offpanel").hidden = !open;
+    $("offtoggle").textContent = open ? "Hide" : "Adjust timing";
+  });
+  $("offdone").addEventListener("click", () => { $("offpanel").hidden = true; $("offtoggle").textContent = "Adjust timing"; });
+  $("offreset").addEventListener("click", () => setOff(0));
   document.querySelectorAll("[data-d]").forEach((b) =>
-    b.addEventListener("click", () => setOff(parseInt($("off").value, 10) + parseInt(b.dataset.d, 10))));
+    b.addEventListener("click", () => setOff(curOff() + parseInt(b.dataset.d, 10))));
 })();
 </script>
 </body>

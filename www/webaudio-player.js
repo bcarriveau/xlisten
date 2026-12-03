@@ -7,43 +7,136 @@
  * playbackRate goes through Chrome's pitch-preserving stretcher (WSOLA), whose
  * timing is non-linear.  Here every sample we schedule is known, so
  *   audible position = position of the sample at the speaker right now
- * is computed exactly from our own schedule plus AudioContext.getOutputTimestamp()
+ * is computed from our own schedule plus AudioContext.getOutputTimestamp()
  * (fallback: currentTime - outputLatency - baseLatency).
  *
- * Costs: the whole track is decoded to PCM (about 90 MB for 4 minutes of stereo
- * at 48 kHz), and the next announced track is decoded ahead.  Opt-in via
- * index.html?engine=webaudio until it is proven on real phones.
+ * Staying alive with the screen off (Android Chrome): Web Audio alone is not
+ * "media playback" to Android, so the page is backgrounded and the sound stops.  A
+ * playing <audio> element is.  Two routes (opts.route), both need unlock() inside a tap:
+ *   "keepalive" (default): sound goes straight to ctx.destination (exact latency from
+ *       getOutputTimestamp); a 10 s inaudible (+-1 LSB) WAV loops in the element purely so
+ *       Chrome sees media playback / shows the media notification.
+ *   "stream": sound goes ctx -> MediaStreamAudioDestinationNode -> element.srcObject, i.e.
+ *       the element IS the output.  Chrome's MediaStream renderer adds its own buffer and
+ *       sink that getOutputTimestamp() does not see; we add `streamExtraSec` (estimate).
+ *
+ * Memory: only the current track is decoded.  The next announced track is kept as
+ * compressed bytes and decoded `predecodeLeadSec` before the current one ends (or on
+ * demand), and the old PCM is dropped at the switch.  (~90 MB per decoded 4-minute stereo track.)
  *
  * No dependencies.  Exposes globalThis.WebAudioPlayer (browser) / module.exports (Node).
  */
 (function (root) {
   "use strict";
 
+  // 10 s, 8 kHz, mono, 16-bit, samples alternate +1/-1: inaudible, but not digital silence.
+  function keepaliveWavUrl() {
+    const n = 80000, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, i & 1 ? -1 : 1, true);
+    return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+  }
+
   class WebAudioPlayer {
     constructor(opts) {
       opts = opts || {};
-      this.ctx = opts.ctx;                       // a running AudioContext (create it in a tap)
+      this.ctx = opts.ctx;                       // an AudioContext (create it in a tap)
+      this.el = opts.el || null;                 // the <audio> element used for keepalive / stream output
+      this.route = opts.route || "keepalive";
+      this.streamExtraSec = (opts.streamExtraMs == null ? 40 : opts.streamExtraMs) / 1000;
       this.fetch = opts.fetch || ((u) => root.fetch(u));
       this.perfNow = opts.now || (() => performance.now());
+      this.onFatal = opts.onFatal || null;       // decode / memory failure: caller should fall back to <audio>
+      this.onRecover = opts.onRecover || null;   // the context is running again after an interruption
       this.startLeadSec = opts.startLeadSec == null ? 0.03 : opts.startLeadSec; // schedule this far ahead of the render clock
       this.fadeSec = opts.fadeSec == null ? 0.006 : opts.fadeSec;               // crossfade on seeks (no clicks)
+      this.predecodeLeadSec = opts.predecodeLeadSec == null ? 25 : opts.predecodeLeadSec;
       this.engineName = "webaudio";
       this.exactSeek = true;                     // seeks land where asked: the engine needs no seek lead
       this.preservesPitch = false;               // resampling: rate changes are exact and linear
       this._src = ""; this.currentSrc = "";
       this.readyState = 0; this.duration = NaN; this.paused = true; this.seeking = false;
       this._rate = 1;
-      this._buf = null; this._node = null; this._gain = null;
+      this._buf = null; this._node = null; this._gain = null; this._out = null;
       this._segs = [];                           // [{t: graph time, pos: track s, rate}] - what plays when
-      this._cache = new Map();                   // url -> Promise<AudioBuffer>  (current + one ahead)
+      this._bytes = new Map();                   // url -> Promise<ArrayBuffer>  (compressed; current + next only)
+      this._next = null;                         // {url, p: Promise<AudioBuffer>} pre-decoded next track
       this._latHist = [];
       this.clockPath = "none";
-      this._gen = 0;
+      this.stalls = 0; this.resumes = 0; this.decodeFails = 0;
+      this._gen = 0; this._wasStalled = false; this._elWanted = false; this._lastRecover = 0;
     }
 
     // ---- diagnostics -------------------------------------------------------
     get outputLatency() { const c = this.ctx; return c && typeof c.outputLatency === "number" ? c.outputLatency : null; }
     get baseLatency() { const c = this.ctx; return c && typeof c.baseLatency === "number" ? c.baseLatency : null; }
+    diag() {
+      return { route: this.route, ctxState: this.ctx.state, streamExtraMs: this.route === "stream" ? Math.round(this.streamExtraSec * 1000) : 0,
+        stalls: this.stalls, resumes: this.resumes };
+    }
+
+    // ---- lifecycle: call unlock() inside a tap, shutdown() when the listener stops ----------
+    unlock() {
+      const c = this.ctx, el = this.el;
+      this._elWanted = !!el;
+      try { c.resume(); } catch (e) {}
+      if (!c.onstatechange && "onstatechange" in c) c.onstatechange = () => this._onCtxState();
+      if (el) {
+        if (this.route === "stream" && typeof c.createMediaStreamDestination === "function") {
+          this._dest = this._dest || c.createMediaStreamDestination();
+          this._out = this._dest;
+          el.srcObject = this._dest.stream;
+          el.loop = false;
+        } else {
+          this.route = "keepalive";
+          this._out = null;                     // ctx.destination
+          if (!this._wav) this._wav = keepaliveWavUrl();
+          el.srcObject = null; el.src = this._wav; el.loop = true;
+        }
+        if (!el._wapBound) {
+          el._wapBound = true;
+          // Another app took audio focus, or the system paused us: try to take it back (see recover()).
+          const ev = () => { if (this._elWanted) this._onCtxState(); };
+          el.addEventListener("pause", ev); el.addEventListener("play", ev); el.addEventListener("playing", ev);
+        }
+        const p = el.play();
+        return p && p.then ? p.catch(() => {}) : Promise.resolve();
+      }
+      return Promise.resolve();
+    }
+    shutdown() {
+      this._elWanted = false;
+      this._stopNode(this.ctx.currentTime); this._segs = [];
+      this.paused = true;
+      const el = this.el;
+      if (el) { try { el.pause(); el.removeAttribute("src"); el.srcObject = null; el.loop = false; el.load && el.load(); } catch (e) {} }
+      this._buf = null; this._next = null; this._bytes.clear();
+      try { this.ctx.suspend(); } catch (e) {}
+    }
+    release() { this.shutdown(); try { this.ctx.close(); } catch (e) {} }
+
+    get stalled() {
+      return this.ctx.state !== "running" || !!(this._elWanted && this.el && this.el.paused);
+    }
+    _onCtxState() {
+      if (this.stalled) { if (!this._wasStalled) { this._wasStalled = true; this.stalls++; } return; }
+      if (this._wasStalled) {
+        this._wasStalled = false; this.resumes++;
+        this._latHist = [];                      // latency may have changed (device switch)
+        if (this.onRecover) this.onRecover();
+      }
+    }
+    // Ask the browser to run again.  Throttled; safe to call every tick.
+    recover() {
+      const t = this.perfNow();
+      if (t - this._lastRecover < 1500) return;
+      this._lastRecover = t;
+      try { if (this.ctx.state !== "running") { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+      try { if (this._elWanted && this.el && this.el.paused) { const p = this.el.play(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+    }
 
     // Graph (context) time of the sample reaching the speaker right now.
     audibleCtxTime() {
@@ -68,6 +161,10 @@
       if (this._latHist.length > 15) this._latHist.shift();
       const s = this._latHist.slice().sort((a, b) => a - b);
       this.audibleLatency = s[s.length >> 1];
+      // Stream route: the sound leaves through the element's own sink, behind the context's
+      // device.  Chrome's MediaStream renderer (TrackAudioRenderer) re-times through an
+      // AudioShifter with ~20 ms clock accuracy: not visible to getOutputTimestamp(), so estimate.
+      if (this._out && this._out === this._dest) { this.audibleLatency += this.streamExtraSec; this.clockPath += "+stream"; }
       return ct - this.audibleLatency;
     }
 
@@ -88,38 +185,67 @@
       this._stopNode(this.ctx.currentTime);
       this._src = url; this.currentSrc = url;
       this.paused = true; this._pausedAt = 0;   // like the element's load algorithm
-      this.readyState = 0; this.duration = NaN; this._buf = null; this._segs = [];
+      this.readyState = 0; this.duration = NaN; this._segs = [];
+      this._buf = null;                          // free the old PCM before decoding the new one
+      this.error = null;
       const gen = ++this._gen;
       if (!url) return;
-      this._decode(url).then((buf) => {
-        if (gen !== this._gen) return;
-        this._buf = buf; this.duration = buf.duration; this.readyState = 4;
-        for (const k of [...this._cache.keys()]) if (k !== url && k !== this._ahead) this._cache.delete(k);
-      }, (e) => { if (gen === this._gen) { this.error = String(e); this._cache.delete(url); } });
+      this._load(url, gen, 0);
     }
     load() {}
-    // Decode the next announced track while this one plays (keeps memory to two tracks).
+    _load(url, gen, attempt) {
+      const pre = this._next && this._next.url === url ? this._next.p : null;
+      this._next = null;
+      (pre || this._decode(url)).then((buf) => {
+        if (gen !== this._gen) return;
+        this._buf = buf; this.duration = buf.duration; this.readyState = 4; this.decodeFails = 0;
+        this._bytes.delete(url);
+      }, (e) => {
+        if (gen !== this._gen) return;
+        this._bytes.delete(url);
+        if (e && e._net && attempt < 6) { setTimeout(() => { if (gen === this._gen) this._load(url, gen, attempt + 1); }, 1500); return; }
+        this.error = String(e && e.message || e);
+        this.decodeFails++;
+        if (!(e && e._net) && this.decodeFails >= 2 && this.onFatal) this.onFatal(this.error);
+        else if (!(e && e._net)) setTimeout(() => { if (gen === this._gen) this._load(url, gen, attempt + 1); }, 1500);
+      });
+    }
+    // Next announced track: fetch the compressed bytes now (cheap), decode later.
     prefetch(url) {
       this._ahead = url;
-      for (const k of [...this._cache.keys()]) if (k !== url && k !== this._src) this._cache.delete(k);
-      this._decode(url).catch(() => this._cache.delete(url));
+      for (const k of [...this._bytes.keys()]) if (k !== url && k !== this._src) this._bytes.delete(k);
+      if (this._next && this._next.url !== url) this._next = null;
+      this._fetchBytes(url).catch(() => this._bytes.delete(url));
+    }
+    _fetchBytes(url) {
+      if (!this._bytes.has(url)) {
+        this._bytes.set(url, this.fetch(url).then((r) => {
+          if (r.ok === false) throw Object.assign(new Error("HTTP " + r.status), { _net: true });
+          return r.arrayBuffer();
+        }, (e) => { throw Object.assign(new Error(String(e && e.message || e)), { _net: true }); }));
+      }
+      return this._bytes.get(url);
     }
     _decode(url) {
-      if (!this._cache.has(url)) {
-        this._cache.set(url, this.fetch(url).then((r) => {
-          if (r.ok === false) throw new Error("HTTP " + r.status);
-          return r.arrayBuffer();
-        }).then((ab) => new Promise((res, rej) => {
-          const p = this.ctx.decodeAudioData(ab, res, rej);  // callback form: old Safari has no promise
-          if (p && p.then) p.then(res, rej);
-        })));
-      }
-      return this._cache.get(url);
+      return this._fetchBytes(url).then((ab) => new Promise((res, rej) => {
+        const p = this.ctx.decodeAudioData(ab, res, rej);  // callback form: old Safari has no promise
+        if (p && p.then) p.then(res, rej);
+      }));
+    }
+    // Decode the announced next track shortly before the current one ends.
+    _maybePredecode(pos) {
+      if (!this._ahead || this._next || !this._buf || this._ahead === this._src || !this._bytes.has(this._ahead)) return;
+      if (this._buf.duration - pos > this.predecodeLeadSec) return;
+      const url = this._ahead, p = this._decode(url);
+      this._next = { url, p };
+      p.catch(() => { if (this._next && this._next.url === url) this._next = null; });
     }
 
     get currentTime() {
       if (!this._segs.length) return this._pausedAt || 0;
-      return this._posAt(this.audibleCtxTime());
+      const pos = this._posAt(this.audibleCtxTime());
+      this._maybePredecode(pos);
+      return pos;
     }
     set currentTime(x) {
       this._pausedAt = x;
@@ -158,7 +284,7 @@
       const g = c.createGain(), n = c.createBufferSource();
       n.buffer = this._buf;
       n.playbackRate.setValueAtTime(this._rate, t);
-      n.connect(g); g.connect(c.destination);
+      n.connect(g); g.connect(this._out || c.destination);
       g.gain.setValueAtTime(0, t);
       g.gain.linearRampToValueAtTime(1, t + this.fadeSec);
       // `currentTime = pos` means "pos is at the speaker now": start further in by
@@ -182,6 +308,6 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer };
+  if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else root.WebAudioPlayer = WebAudioPlayer;
 })(typeof globalThis !== "undefined" ? globalThis : this);

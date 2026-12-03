@@ -18,7 +18,7 @@
  * jumps more than maxRateStep per decision, and C reports the right output latency.
  */
 "use strict";
-const { PhoneSyncClient, DEFAULTS } = require("../www/sync-engine.js");
+const { PhoneSyncClient, DEFAULTS, PROFILES } = require("../www/sync-engine.js");
 const { WebAudioPlayer } = require("../www/webaudio-player.js");
 
 let T = 0; // fake ms clock shared by everything
@@ -26,7 +26,8 @@ const rnd = (() => { let s = 12345; return () => ((s = (s * 1103515245 + 12345) 
 
 // ---- model of Chrome's <audio> pipeline ------------------------------------
 class ChromeElement {
-  constructor({ preservesPitch, driftPpm = 400, sampleRate = 48000, quantMs = 0, noiseMs = 0 }) {
+  constructor({ preservesPitch, driftPpm = 400, sampleRate = 48000, quantMs = 0, noiseMs = 0, hiccupMs = 0 }) {
+    this.hiccupMs = hiccupMs; this._stallUntil = 0; this.hiccups = 0;
     this.preservesPitch = preservesPitch; this.driftPpm = driftPpm; this.quantMs = quantMs; this.noiseMs = noiseMs;
     this.band = 1 / Math.round(0.02 * sampleRate);
     this._rep = 0; this._aud = 0; this._t = T; this._rate = 1; this.paused = true; this.seeking = false;
@@ -40,7 +41,9 @@ class ChromeElement {
   _adv() {
     const dt = (T - this._t) / 1000; this._t = T;
     if (this.paused || this.seeking) return;
-    const { r } = this._eff(), d = dt * r * (1 + this.driftPpm * 1e-6);
+    // WebKit/iOS model: a rate change stalls the audio (and the clock with it) for hiccupMs
+    const stalledMs = Math.max(0, Math.min(T, this._stallUntil) - (T - dt * 1000)), live = Math.max(0, dt - Math.min(dt * 1000, stalledMs) / 1000);
+    const { r } = this._eff(), d = live * r * (1 + this.driftPpm * 1e-6);
     this._rep += d; this._aud += d;
   }
   get trueTime() { this._adv(); const saw = this._eff().mode === "wsola" ? 0.010 * Math.sin(this._rep * 2 * Math.PI / 0.37) : 0; return this._aud + saw; }
@@ -53,7 +56,9 @@ class ChromeElement {
   set currentTime(x) { this._adv(); this.seeking = true; this._seekDone = T + 100; this._seekTo = x; }
   get playbackRate() { return this._rate; }
   set playbackRate(r) {
-    this._adv(); this._rate = r;
+    this._adv();
+    if (this.hiccupMs && Math.abs(r - this._rate) > 1e-9) { this._stallUntil = T + this.hiccupMs; this.hiccups++; }
+    this._rate = r;
     const m = this._eff().mode;
     if (m !== this._mode) { this._mode = m; this.modeSwitches++; if (this.preservesPitch) this._aud += 0.010 * rnd(); }
   }
@@ -65,43 +70,7 @@ class ChromeElement {
   step() { if (this.seeking && T >= this._seekDone) { this._adv(); this.seeking = false; this._rep = this._aud = this._seekTo + 0.1 * (1 + this.driftPpm * 1e-6); this._t = T; } }
 }
 
-// ---- fake Web Audio ---------------------------------------------------------
-class FakeParam {
-  constructor(v) { this.ev = [{ t: -1, v }]; }
-  setValueAtTime(v, t) { this.ev.push({ t, v }); this.ev.sort((a, b) => a.t - b.t); }
-  linearRampToValueAtTime() {}
-}
-class FakeCtx {
-  constructor({ driftPpm = -150, latencySec = 0.085, sr = 48000 }) {
-    Object.assign(this, { driftPpm, latencySec, sr }); this.state = "running"; this.destination = {};
-    this.outputLatency = latencySec - 0.01; this.baseLatency = 0.01; this.sources = [];
-  }
-  get _clock() { return T / 1000 * (1 + this.driftPpm * 1e-6); }
-  get currentTime() { const q = 128 / this.sr; return Math.floor(this._clock / q) * q; }
-  getOutputTimestamp() {
-    const q = 128 / this.sr, ct = this.currentTime;
-    const blockAt = ct / (1 + this.driftPpm * 1e-6) * 1000;       // perf time the block started
-    return { contextTime: ct - this.latencySec, performanceTime: blockAt + (rnd() - 0.5) * 6 }; // +-3 ms bounce
-  }
-  createGain() { return { gain: new FakeParam(1), connect() {} }; }
-  createBufferSource() {
-    const ctx = this;
-    const n = { playbackRate: new FakeParam(1), connect() {}, start(t, off) { n.t0 = t; n.off = off; ctx.sources.push(n); }, stop(t) { n.tEnd = t; } };
-    return n;
-  }
-  decodeAudioData(ab, ok) { ok({ duration: 300 }); }
-  // ground truth: what is at the speaker now
-  audible() {
-    const at = this._clock - this.latencySec;
-    let cur = null;
-    for (const n of this.sources) if (n.t0 <= at && !(n.tEnd <= at)) cur = n;
-    if (!cur) return null;
-    let pos = cur.off, t = cur.t0;
-    const ev = cur.playbackRate.ev; let rate = ev[0].v;
-    for (const e of ev) { if (e.t <= cur.t0) { rate = e.v; continue; } if (e.t > at) break; pos += (e.t - t) * rate; t = e.t; rate = e.v; }
-    return pos + (at - t) * rate;
-  }
-}
+const { FakeCtx } = require("./fake-webaudio.js");
 
 function pct(a, p) { const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; }
 
@@ -150,7 +119,14 @@ async function run(name, audio, truth, tuning, seconds = 240) {
   const B2 = await run("B2 same, phone clock -900 ppm", b2, () => b2.trueTime, {});
   const b3 = new ChromeElement({ preservesPitch: false, driftPpm: -250, quantMs: 20, noiseMs: 4 });
   const B3 = await run("B3 coarse currentTime (20 ms steps, 4 ms noise)", b3, () => b3.trueTime, {});
-  const ctx = new FakeCtx({ driftPpm: -150, latencySec: 0.085 });
+  // iOS: WebKit may stall audio ~100-250 ms on every playbackRate change (WebKit bug 163433)
+  const w1 = new ChromeElement({ preservesPitch: false, driftPpm: 60, hiccupMs: 100 });
+  const I0 = await run("I0 WebKit hiccup model (100 ms), 60 ppm, Android tuning", w1, () => w1.trueTime, {});
+  const w2 = new ChromeElement({ preservesPitch: false, driftPpm: 60, hiccupMs: 100 });
+  const I1 = await run("I1 same, iOS profile", w2, () => w2.trueTime, PROFILES.ios, 600);
+  const w3 = new ChromeElement({ preservesPitch: false, driftPpm: -250, hiccupMs: 250, quantMs: 10 });
+  const I2 = await run("I2 harsher: 250 ms hiccups, -250 ppm, 10 ms clock, iOS", w3, () => w3.trueTime, PROFILES.ios, 600);
+  const ctx = new FakeCtx({ T: () => T, rnd, driftPpm: -150, latencySec: 0.085 });
   const w = new WebAudioPlayer({ ctx, fetch: () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }), now: () => T });
   const C = await run("C WebAudioPlayer (fake ctx, 85 ms latency)", w, () => ctx.audible(), {});
 
@@ -163,6 +139,11 @@ async function run(name, audio, truth, tuning, seconds = 240) {
     check(r.maxStep <= DEFAULTS.maxRateStep + 1e-9, `${r.name}: rate step ${r.maxStep}`);
     check(r.seeks <= 2, `${r.name}: ${r.seeks} seeks`);
   }
+  for (const r of [I1, I2]) {
+    check(r.audP95 < 70 && r.audMax < 120, `${r.name}: audible p95 ${r.audP95.toFixed(1)} / max ${r.audMax.toFixed(1)} ms`);
+    check(r.rateChanges <= 4 && r.diag.rateUnsafe, `${r.name}: ${r.rateChanges} rate changes in 10 min (each may cost a hiccup)`);
+  }
+  console.log(`(under the hiccup model Android tuning makes ${I0.rateChanges} rate changes in 4 min (${w1.hiccups} hiccups); iOS profile ${I1.rateChanges} in 10 min)`);
   // 20 ms steps hide up to 20 ms (mean ~10 ms) from the engine; what matters is no wander on top
   check(B3.audMax - Math.abs(B3.audMean) < 20, `B3: wander ${(B3.audMax - Math.abs(B3.audMean)).toFixed(1)} ms beyond its bias`);
   check(C.diag.path === "webaudio" && C.diag.clock === "outputTimestamp", "C: clock path " + C.diag.clock);

@@ -17,6 +17,9 @@
   .err { font: 700 1.4rem ui-monospace, monospace; }
   canvas { width:100%; height:56px; display:block; background:#0b1020; border-radius:8px; margin-top:8px; }
   .diag { font: 11px ui-monospace, monospace; opacity:.75; white-space:pre-wrap; margin-top:6px; word-break:break-word; }
+  .badge { display:inline-block; font-size:.72rem; font-weight:700; padding:2px 8px; border-radius:99px; margin-left:8px; vertical-align:middle; background:#26305a; }
+  .badge.ios { background:#7a4a00; color:#ffd699; } .badge.warn { background:#7a0016; color:#ffd0d6; }
+  .ios-note { font-size:.8rem; color:#ffd699; margin-top:4px; }
   .ok { color:#47e07a; } .mid { color:#e0c147; } .bad { color:#ff5a5a; }
 </style>
 </head>
@@ -25,6 +28,7 @@
   <p><a href="/">Open the player</a> · <a href="/qr.html">QR sign</a></p>
   <div class="now" id="now">–</div>
   <pre class="meta" id="meta">loading…</pre>
+  <div class="ios-note" id="ios" style="font-size:1rem;margin-bottom:10px"></div>
   <div class="phones" id="phones"></div>
 <script>
 const hist = {}; // name -> [errMs]
@@ -62,6 +66,9 @@ async function poll() {
     "\nsequence sync     " + rate(q) +
     (j.multiSyncSending != null ? "\nMultiSync sending  " + (j.multiSyncSending ? "ON" : "OFF") : "");
   const box = document.getElementById("phones");
+  const iph = (j.phones || []).filter((p) => p.plat === "ios" || /iPhone|iPad|iPod/.test(p.ua || ""));
+  const worst = iph.reduce((m, p) => (p.errMs == null ? m : Math.max(m, Math.abs(p.errMs))), 0);
+  document.getElementById("ios").textContent = iph.length ? "iPhones/iPads connected: " + iph.length + "   worst sync error " + worst.toFixed(0) + " ms" + (worst > 30 ? "   ⚠ check them" : "") : "";
   const list = j.phones || [];
   const seen = new Set();
   list.forEach((p) => {
@@ -78,7 +85,22 @@ async function poll() {
       card.innerHTML = "<h2></h2><div class=err></div><div class=file style=opacity:.7;font-size:.85rem></div><canvas width=400 height=56></canvas><div class=diag></div>";
       box.appendChild(card);
     }
-    card.querySelector("h2").textContent = name;
+    const ios = p.plat === "ios" || /iPhone|iPad|iPod/.test(p.ua || "");
+    const h2 = card.querySelector("h2");
+    h2.textContent = name;
+    if (ios) {
+      const badWA = p.path && p.path !== "element";
+      const b = document.createElement("span"); b.className = "badge ios" + (badWA || p.rateUnsafe ? " warn" : "");
+      b.textContent = "iPhone/iPad · " + (p.path === "webaudio" ? "Web Audio (not recommended)" : "standard player");
+      h2.appendChild(b);
+      card.dataset.ios = "1";
+    }
+    let note = card.querySelector(".ios-note");
+    if (!note) { note = document.createElement("div"); note.className = "ios-note"; card.insertBefore(note, card.querySelector(".err")); }
+    note.textContent = !ios ? "" :
+      (p.rateUnsafe ? "Rate changes stall this device: seek-only mode (±40 ms). " : "") +
+      (p.audioSession ? "audio session: " + p.audioSession + ". " : "audio session API not available. ") +
+      (p.errMs != null && Math.abs(p.errMs) > 30 ? "OUT OF SYNC." : "");
     const errEl = card.querySelector(".err");
     if (p.errMs == null) { errEl.textContent = "sync –"; errEl.className = "err"; }
     else {
@@ -93,6 +115,9 @@ async function poll() {
     card.querySelector(".diag").textContent = p.path ?
       `player ${p.path}  clock ${f(p.clock)}  preservesPitch ${f(p.pp)}\n` +
       `out latency ${f(p.outLatMs, " ms")}  base ${f(p.baseLatMs, " ms")}  audible lag ${f(p.audLatMs, " ms")}\n` +
+      (p.route ? `output ${p.route}${p.streamExtraMs ? " (+" + p.streamExtraMs + " ms est.)" : ""}  context ${f(p.ctxState)}  page ${f(p.vis)}\n` +
+                 `interruptions ${f(p.stalls)}  recovered ${f(p.resumes)}  resyncs ${f(p.resyncs)}\n` : "") +
+      (p.rateChanges != null ? `rate changes ${p.rateChanges}  stalled-by-rate-change ${p.rateHiccups || 0}${p.rateUnsafe ? " (seek-only)" : ""}\n` : "") +
       `drift ${f(p.driftPpm, " ppm")}  seeks ${f(p.seeks)}\nrates ${p.rh || "–"}\n${dev} ${br}` :
       "(old player: no diagnostics - reload the phone page)";
   });
