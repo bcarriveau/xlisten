@@ -24,7 +24,7 @@ d = X.decideOwn(Object.assign({ rawMs: 100 }, good), { lInMs: 0 });
 ok(d.level !== "low" && d.offsetMs === 100, "defaults (tests of 0.6.0) behave as before");
 
 // ---- 0.6.2: assembling the microphone recording (audit claim: overlapping chunks threw / shifted the audio)
-const AS = require("../www/auto-sync.js"), fsA = 48000, ramp = new Float32Array(16384); for (let i = 0; i < ramp.length; i++) ramp[i] = i + 1;
+global.self = global; const AS = require("../www/auto-sync.js"), fsA = 48000, ramp = new Float32Array(16384); for (let i = 0; i < ramp.length; i++) ramp[i] = i + 1;
 const chunk = (at, len) => ({ t: 1 + at / fsA, d: ramp.slice(at, at + len) });
 const wrong = (r) => { let b = 0; for (let i = 0; i < r.samples.length; i++) if (r.samples[i] !== 0 && r.samples[i] !== i + 1) b++; return b; };
 let r;
@@ -43,4 +43,33 @@ m = loc([[48000, 0.5], [48000 + 4800, 0.5]]); ok(!m.ok && m.ambiguous, "an equal
 m = loc([[48000 - 4800, 0.35], [48000, 0.5]]); ok(!m.ok && m.ambiguous, "a weaker arrival 100 ms EARLIER than a stronger one (could be the direct sound): refused");
 m = loc([[48000 - 4800, 0.5], [48000, 0.35]]); ok(m.ok && Math.abs(m.lagSamples - (48000 - 4800)) < 12, "the strong arrival is the earlier one: chosen");
 m = loc([[48000, 0.5], [48000 + 480, 0.4]]); ok(m.ok && Math.abs(m.lagSamples - 48000) < 40, "a strong reflection only 10 ms later (inside the direct-sound window): still fine");
+
+// ---- 0.6.2 real-phone data (Android 10 + Bluetooth speaker, claim ~190 ms): "tune by ear", no beeps on Bluetooth, spread-based confidence
+d = dec(180, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 191 });
+ok(d.level === "low" && d.tuneByEar && d.offsetMs == null, "claim 191 ms and an applied offset of -180: rejected with 'tune by ear'");
+d = dec(245, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 191 });
+ok(d.level === "low" && d.tuneByEar, "claim 191 ms, -115: rejected as tune by ear");
+d = dec(400, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 191 });
+ok(d.level === "low" && d.needShowRelative && !d.tuneByEar && d.offsetMs == null, "claim 191 ms, +40 measured: not applied on a Bluetooth output (needs show-speakers method)");
+d = dec(140, { lInMs: 25, lInSource: "measured", btLikely: false, claimMs: 80 });
+ok(d.level !== "low" && !d.tuneByEar && !d.needShowRelative, "claim 80 ms (phone speaker/wired): beeps still used");
+d = dec(150, { lInMs: 25, lInSource: "assumed", btLikely: true, claimMs: 135 });
+ok(d.level === "low" && d.needShowRelative, "claim just over 130: not trusted");
+{
+  const a = new AS.AutoSync({}), mk = (m) => ({ level: "high", offsetMs: m, measuredMs: m, rawMs: m, score: 8, uncMs: 15, lInSource: "measured" });
+  let c = a._combine([mk(-180), mk(-115)]);
+  ok(c.level === "low" && c.offsetMs == null && /65/.test(c.reasons[0]), "two 'high' readings 65 ms apart (-180, -115): refused, spread 65 reported: " + c.reasons[0]);
+  c = a._combine([mk(-180), mk(-115), mk(-176)]);
+  ok(c.level !== "low" && Math.abs(c.offsetMs - -180) <= 5 && c.spreadMs === 4 && c.uncMs >= 5, "third reading agrees with the first: spread 4 reported");
+  c = a._combine([mk(100), mk(118)]);
+  ok(c.level === "ok" && c.spreadMs === 18 && c.uncMs >= 18, "18 ms apart: usable but 'ok', and +- is at least the spread (" + c.uncMs + ")");
+  c = a._combine([mk(100), mk(106)]);
+  ok(c.level === "high" && c.spreadMs === 6, "6 ms apart: high");
+  c = a._combine([mk(100)]);
+  ok(c.level === "low", "one reading alone is never enough");
+}
+try { global.localStorage = { _d: { "phonesync.micLat.v1": JSON.stringify({ ms: 360, label: "x", rate: 48000, t: 1 }) }, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = v; }, removeItem(k) { delete this._d[k]; } };
+  ok(AS.AutoSync.loadMicCal("x", 48000) == null && global.localStorage.getItem("phonesync.micLat.v1") == null, "a mic delay saved by 0.6.1 (360 ms) is ignored and deleted");
+  AS.AutoSync.saveMicCal(100, "x", 48000, { claimMs: 70 }); const l = AS.AutoSync.loadMicCal("x", 48000);
+  ok(l && l.ms === 100, "a new baseline is saved under the v2 key"); } catch (e) { ok(false, "mic invalidation test: " + e); }
 console.log(fails ? "RESULT: FAIL (" + fails + ")" : "RESULT: PASS"); process.exit(fails ? 1 : 0);

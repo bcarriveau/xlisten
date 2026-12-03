@@ -357,7 +357,7 @@
   function decideOwn(m, o) {
     // lInSource: "measured" (this phone's microphone delay was measured, see AutoSync mode "mic"), "sim", "reported", "assumed".
     // btLikely: the player's own output latency claim or the device names say Bluetooth / car.
-    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: 800, minMs: -250, zMin: 8, lInSource: "measured", btLikely: true, bigMs: 150, implausibleMs: 250 }, o || {});
+    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: 800, minMs: -250, zMin: 8, lInSource: "measured", btLikely: true, bigMs: 150, implausibleMs: 250, claimMs: 0, btClaimMs: 130, allowBt: false }, o || {});
     const R = { level: "low", applied: false, offsetMs: null, uncMs: null, reasons: [], rawMs: m.rawMs, lInMs: o.lInMs, lInSource: o.lInSource };
     if (!m.ok) { R.reasons.push(m.reasons && m.reasons[0] || "no measurement"); return R; }
     const d = m.rawMs - o.lInMs;
@@ -371,6 +371,15 @@
     if (m.peak != null && m.peak > 0.97) { score -= 1; R.reasons.push("the microphone clipped: lower the volume a little"); }
     if (m.snrDb != null && m.snrDb < 6) { score -= 1; }
     if (d > o.maxMs || d < o.minMs) { score = 0; R.reasons.push("the measured delay (" + Math.round(d) + " ms) is outside what is plausible"); }
+    // 0.6.2 (real-phone data, Android 10 + Bluetooth speaker: -180, then -115, both labelled high): on an output the phone itself says
+    // is delayed by 130 ms or more, the beeps-through-the-microphone method is NOT trusted: it needs the microphone's delay, which cannot
+    // be measured without assuming the phone speaker's output claim is right (it is not on every phone), and Bluetooth start-up
+    // latency varies by tens of ms between runs.  An early (negative) answer there is impossible; any answer is only informational.
+    if (score > 0 && o.claimMs >= o.btClaimMs && o.lInSource !== "sim" && !o.allowBt) {
+      score = 0;
+      if (d < -30) { R.tuneByEar = true; R.reasons.unshift("the beeps say the sound is " + Math.round(-d) + " ms EARLY on an output the phone says is delayed by " + Math.round(o.claimMs) + " ms. Bluetooth is never early, so this reading is wrong. Nothing was changed: tune it by ear with the + and \u2212 buttons, or use the show-speakers method"); }
+      else { R.needShowRelative = true; R.reasons.unshift("on a Bluetooth or car output (the phone reports " + Math.round(o.claimMs) + " ms of delay) the beeps are not reliable enough to set the timing (this reading: " + Math.round(d) + " ms). Nothing was changed. Use the show-speakers method (the phone hears the show speakers and its own sound together), or tune it by ear"); }
+    }
     // The microphone's own delay is the one thing the chirp cannot see.  On Android it can be 100-300 ms by itself, so a big
     // answer from a phone whose microphone delay was never measured is more likely the microphone than the speaker: hold it back.
     if (score > 0 && Math.abs(d) > o.bigMs && (o.lInSource === "assumed" || o.lInSource === "reported")) {
