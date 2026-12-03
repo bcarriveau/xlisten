@@ -86,6 +86,7 @@ const cases = [
     if (e.streamSignal && !(extra.peak > 0.01)) why.push("stream carries no audio (peak " + extra.peak + ")");
     if (cs.recover && r.diag.stalls < 1) why.push("the suspension was never noticed");
     if (r.errMs == null || Math.abs(r.errMs) > 40) why.push("err " + r.errMs);
+    if (!cs.recover && r.diag.reanchors) why.push("watchdog fired on a healthy phone: " + r.diag.wdWhy);
     if (cs.recover && r.diag.resumes < 1) why.push("no resume counted");
     console.log(`${why.length ? "FAIL" : "ok  "} ${cs.name}\n      path=${r.diag.path} route=${r.diag.route || "-"} clock=${r.diag.clock} err=${r.errMs == null ? "-" : r.errMs.toFixed(1)} ms ctx=${r.diag.ctxState || "-"} stalls=${r.diag.stalls || 0} resumes=${r.diag.resumes || 0} resyncs=${r.diag.resyncs}` +
       `${extra.peak != null ? " streamPeak=" + extra.peak.toFixed(2) : ""}${extra.mid ? " mid=" + JSON.stringify(extra.mid) : ""}${r.ms ? " session=\"" + r.ms + "\"" : ""} audLat=${r.diag.audLatMs}\n      ${r.eng}${why.length ? "\n      -> " + why.join("; ") : ""}`);

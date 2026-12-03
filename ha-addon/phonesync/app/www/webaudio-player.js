@@ -67,6 +67,8 @@
       this._latHist = [];
       this.clockPath = "none";
       this.stalls = 0; this.resumes = 0; this.decodeFails = 0;
+      this.ctxJumps = 0; this.latSteps = 0; this._chk = null; this._latStepN = 0; this._latStep = false; this._lastLatRead = -1e9;
+      this.jumpWindowSec = opts.jumpWindowSec == null ? 0.6 : opts.jumpWindowSec;
       this._gen = 0; this._wasStalled = false; this._elWanted = false; this._lastRecover = 0;
     }
 
@@ -75,8 +77,37 @@
     get baseLatency() { const c = this.ctx; return c && typeof c.baseLatency === "number" ? c.baseLatency : null; }
     diag() {
       return { route: this.route, ctxState: this.ctx.state, streamExtraMs: this.route === "stream" ? Math.round(this.streamExtraSec * 1000) : 0,
-        stalls: this.stalls, resumes: this.resumes };
+        stalls: this.stalls, resumes: this.resumes, ctxJumps: this.ctxJumps, latSteps: this.latSteps };
     }
+
+    // ---- self-checks (called every engine tick) ---------------------------------------------------
+    // Returns a reason string if something is inconsistent, so the engine can re-anchor cleanly:
+    //  "ctx-jump":      the context clock and performance.now() disagree by more than a render
+    //                   buffer over >= 0.6 s while the context is running (clock discontinuity, or the
+    //                   render thread stalled without the state changing)
+    //  "latency-step":  the measured output latency moved by >30 ms and stayed (route change, device
+    //                   switch, timestamp path change); the old estimate is dropped
+    health() {
+      const c = this.ctx;
+      if (c.state !== "running" || this.paused) { this._chk = null; }
+      else {
+        const ct = c.currentTime, pt = this.perfNow();
+        if (!this._chk) this._chk = { ct, pt };
+        else {
+          const dperf = (pt - this._chk.pt) / 1000;
+          if (dperf >= this.jumpWindowSec) {
+            const dev = (ct - this._chk.ct) - dperf;
+            this._chk = { ct, pt };
+            if (Math.abs(dev) > Math.max(0.08, 3 * (this.baseLatency || 0))) { this.ctxJumps++; this._latHist = []; this.lastJumpMs = Math.round(dev * 1000); return "ctx-jump"; }
+          }
+        }
+      }
+      if (this._latStep) { this._latStep = false; return "latency-step"; }
+      return null;
+    }
+    // Engine-initiated clean restart of our measurements; the engine follows with a seek, which
+    // rebuilds the source node and the position schedule.
+    reanchor() { this._chk = null; this._latHist = []; this._latStepN = 0; }
 
     // ---- lifecycle: call unlock() inside a tap, shutdown() when the listener stops ----------
     unlock() {
@@ -157,6 +188,16 @@
       }
       // The output latency is constant while a stream runs; a median over the
       // last reads removes Chrome's timestamp bounce and the 128-frame steps.
+      const nowP = this.perfNow();
+      if (nowP - this._lastLatRead > 3000) { this._latHist = []; this._latStepN = 0; }   // idle for a while (between songs, paused): measure afresh
+      this._lastLatRead = nowP;
+      const h0 = this._latHist;
+      if (h0.length >= 8) {   // a step that persists = the device/route changed
+        const m0 = h0.slice().sort((a, b) => a - b)[h0.length >> 1];
+        if (Math.abs(lat - m0) > 0.03) {
+          if (++this._latStepN >= 3) { this._latHist = h0.slice(-2); this._latStepN = 0; this.latSteps++; this._latStep = true; }
+        } else this._latStepN = 0;
+      }
       this._latHist.push(lat);
       if (this._latHist.length > 15) this._latHist.shift();
       const s = this._latHist.slice().sort((a, b) => a - b);

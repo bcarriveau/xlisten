@@ -1,3 +1,13 @@
+## 0.4.2
+Self-healing: everything a page reload used to reset is now reset by the player itself, and the status page says when it did.
+- **Watchdog re-anchor** (the in-page equivalent of a reload: forget learned drift / seek leads / latency history / filters, rebuild the audio schedule with one seek). Fires on: error stuck above 20 ms for 12 s (`stuck-error`), playback rate pinned near its limit for 15 s (`rates-pinned`), error of one sign and >10 ms for 30 s, or 15 s when the learned drift looks implausible (`one-sided`), a server clock step (`clock-step`), the audio context clock disagreeing with the wall clock (`ctx-jump`), a persistent output-latency step (`latency-step`), element stuck seeking 6 s (`seek-stuck`) or loading 20 s (`load-stuck`).
+- Clock offset: samples older than 30 s are ignored; a sample the round trip cannot explain triggers fast re-pinging, and three consistent ones are taken as a real step (previously the old lowest-RTT sample kept winning for up to 24 s).
+- Seek-only mode after a rate-change stall is now retried (after 10 min, doubling), not latched for the whole session; it is never used on the Web Audio engine, whose schedule cannot stall.
+- Every song start re-anchors cleanly (implausible learned drift, over 0.3 %, is dropped). An fppd restart (new epoch) forces one clean seek. The "next track" prefetch now works on every pass through the playlist (it was skipped after the first pass).
+- Output latency is re-measured after any idle period (between songs / paused).
+- Status page: per-phone "watchdog re-anchors N (reason@seconds into the session)", clock steps, latency steps, context jumps, drift resets; summary line at the top; the phone page shows "self-repairs N".
+- New fault-injection test (`test/watchdog-test.js`). Details: docs/15-self-healing.md.
+
 ## 0.4.1
 - Web Audio now keeps playing with the screen off on Android Chrome: a playing `<audio>` element (an inaudible looping keep-alive file, or optionally the context's MediaStream via `?route=stream`) makes Chrome treat the page as media playback; Media Session metadata + play/pause lock-screen controls.
 - Interruptions handled: the player notices a suspended/interrupted AudioContext or a paused element, asks the browser to resume, then fixes the position with one seek (no long speed slew).

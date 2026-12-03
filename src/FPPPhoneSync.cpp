@@ -57,7 +57,7 @@
 #endif
 
 #define PHONESYNC_PLUGIN_NAME "xlisten"
-#define PHONESYNC_VERSION "0.4.1"
+#define PHONESYNC_VERSION "0.4.2"
 
 namespace {
 

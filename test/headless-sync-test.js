@@ -220,7 +220,7 @@ async function main() {
     const signed = r.samples.filter((x) => x.settled).map((x) => x.err * 1000);
     const mean = signed.reduce((a, b) => a + b, 0) / Math.max(1, signed.length);
     console.log(`${r.name.padEnd(20)} ${String(s.length).padStart(9)}  ${mean.toFixed(1).padStart(6)}  ${p50.toFixed(1).padStart(5)}  ${p95.toFixed(1).padStart(5)}  ${mx.toFixed(1).padStart(5)}  ${pct(all, 0.95).toFixed(0).padStart(9)}  ${String(r.c.stats.seeks).padStart(5)}  ${String(r.c.stats.reconnects).padStart(10)}  ${(r.c.seekLeadSec * 1000).toFixed(0).padStart(6)}ms  ${String(r.pausedLate || 0).padStart(8)}ms  ${((Math.max(0, ...(r.conv || [0]))) / 1000).toFixed(1).padStart(8)}`);
-    if (process.env.DBG) { const d = r.c.diagnostics(); console.log('  diag', JSON.stringify({ seeks: d.seeks, rateChanges: d.rateChanges, rateUnsafe: d.rateUnsafe, rateHiccups: d.rateHiccups, rh: d.rh, resyncs: d.resyncs })); }
+    if (process.env.DBG) { const d = r.c.diagnostics(); console.log('  diag', JSON.stringify({ seeks: d.seeks, rateChanges: d.rateChanges, rateUnsafe: d.rateUnsafe, rateHiccups: d.rateHiccups, rh: d.rh, resyncs: d.resyncs, reanchors: d.reanchors, wdWhy: d.wdWhy })); }
     const pass = s.length > (r.limits.minN || 80) && p95 < r.limits.p95 && mx < r.limits.max && (r.pausedLate || 0) < 4000;
     if (!pass) { ok = false; console.log(`  FAIL: ${r.name}`); }
   }

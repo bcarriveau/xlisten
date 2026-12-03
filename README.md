@@ -3,11 +3,11 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-## Where we are (v0.4.1)
+## Where we are (v0.4.2)
 
 **Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
 run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.4.1** (or the plugin alone).
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.4.2** (or the plugin alone).
 
 | Area | State |
 |---|---|
@@ -16,7 +16,8 @@ of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.4.1** (or 
 | **Android Chrome** | Web Audio engine (measures what is at the speaker, `getOutputTimestamp`) is the default, with a playing keep-alive `<audio>` element + Media Session so it should keep playing with the **screen off**; falls back to the standard player. Drift on the standard player was fixed in 0.4.0 (`preservesPitch=false`). **Screen-off behaviour is built from documented Chrome behaviour and tests, but still needs a real-phone check** (`docs/13-android-screen-off.md`) |
 | **iPhone / iPad** | standard `<audio>` player, `audioSession='playback'`, rare rate changes with automatic fallback to seek-only. **No real iPhone has been tried**; choices are documented-behaviour guesses (`docs/14-ios.md`) |
 | Visitor controls | one big button; a collapsed **Adjust timing** panel (default 0 ms, tap -50/-5/+5/+50, Reset to 0) saved separately for each engine |
-| Diagnostics | `/status.html`: per-phone card with engine, clock source, output latency, rates, stalls/recoveries, and an iOS badge |
+| Diagnostics | `/status.html`: per-phone card with engine, clock source, output latency, rates, stalls/recoveries, an iOS badge, and the **watchdog re-anchor counter with reasons** |
+| Self-healing (0.4.2) | a watchdog re-anchors the player (what a page reload used to fix) when it detects stuck/biased error, a clock step, a context clock jump, a latency step or a stuck element; see `docs/15-self-healing.md` |
 
 Not done yet: auto-calibration for Bluetooth/cars (`docs/09`, `docs/11`), real-device tests, HTTPS on the guest network.
 
@@ -79,7 +80,7 @@ add-on), `ServeLocally` (turn off when the add-on serves the phones).
 | `harness/` | `fpp-sim`: runs the real plugin with simulated or real-UDP MultiSync; shims for FPP 10+ and 9.5 API shapes |
 | `test/` | headless end-to-end sync test, 300-client stress test |
 | `tools/` | fake MultiSync UDP sender, test-audio generator |
-| `docs/` | **`07-unifi-guest-setup.md` (guest Wi-Fi on UniFi)**, **`08-ha-addon-https-dns.md`**, **`09-auto-calibration-plan.md`**, **`12-android-chrome-drift.md`**, **`13-android-screen-off.md`**, **`14-ios.md`**, `images/` (README screenshots), research, version differences, architecture, testing, network/QR/captive portal, next steps |
+| `docs/` | **`07-unifi-guest-setup.md` (guest Wi-Fi on UniFi)**, **`08-ha-addon-https-dns.md`**, **`09-auto-calibration-plan.md`**, **`12-android-chrome-drift.md`**, **`13-android-screen-off.md`**, **`14-ios.md`**, **`15-self-healing.md`**, `images/` (README screenshots), research, version differences, architecture, testing, network/QR/captive portal, next steps |
 | `demo/` | Docker FPP 9.5.3 demo, measurement script, screenshots, one-command `run-demo.sh` |
 | `pluginInfo.json`, `Makefile`, `scripts/`, `menu.inc`, `*.php` | standard FPP plugin packaging |
 
@@ -97,6 +98,7 @@ node test/stress-clients.js 300
 make -C server && node test/headless-sync-test.js --server     # phones on the standalone server, timing relayed from the plugin
 node test/controller-sim-test.js                                # fast fake-clock controller test (element + Web Audio models)
 node test/webaudio-player-test.js                               # screen-off recovery, stream-route latency, memory, fallback
+node test/watchdog-test.js                                    # fault injection: latency change, clock step, mis-learned drift, context jump -> recovery without reload
 (cd demo && node browser-smoke.js)                              # real headless Chrome: engine choice, keep-alive/stream routes, fallback, suspend recovery
 (cd demo && node offset-persist.js)                             # timing control: per-engine storage, reset, closed by default
 test/addon-sources-in-sync.sh                                   # HA add-on's vendored sources are current

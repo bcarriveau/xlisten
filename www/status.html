@@ -29,6 +29,7 @@
   <div class="now" id="now">–</div>
   <pre class="meta" id="meta">loading…</pre>
   <div class="ios-note" id="ios" style="font-size:1rem;margin-bottom:10px"></div>
+  <div class="ios-note" id="wd" style="font-size:.9rem;margin-bottom:10px;color:#9fd3ff"></div>
   <div class="phones" id="phones"></div>
 <script>
 const hist = {}; // name -> [errMs]
@@ -69,6 +70,8 @@ async function poll() {
   const iph = (j.phones || []).filter((p) => p.plat === "ios" || /iPhone|iPad|iPod/.test(p.ua || ""));
   const worst = iph.reduce((m, p) => (p.errMs == null ? m : Math.max(m, Math.abs(p.errMs))), 0);
   document.getElementById("ios").textContent = iph.length ? "iPhones/iPads connected: " + iph.length + "   worst sync error " + worst.toFixed(0) + " ms" + (worst > 30 ? "   ⚠ check them" : "") : "";
+  const wdp = (j.phones || []).filter((p) => p.reanchors > 0);
+  document.getElementById("wd").textContent = wdp.length ? "Self-repairs (watchdog re-anchors): " + wdp.map((p) => (p.name || ("phone-" + p.id)) + " ×" + p.reanchors + " [" + (p.wdWhy || "") + "]").join("   ") : "";
   const list = j.phones || [];
   const seen = new Set();
   list.forEach((p) => {
@@ -117,6 +120,8 @@ async function poll() {
       `out latency ${f(p.outLatMs, " ms")}  base ${f(p.baseLatMs, " ms")}  audible lag ${f(p.audLatMs, " ms")}\n` +
       (p.route ? `output ${p.route}${p.streamExtraMs ? " (+" + p.streamExtraMs + " ms est.)" : ""}  context ${f(p.ctxState)}  page ${f(p.vis)}\n` +
                  `interruptions ${f(p.stalls)}  recovered ${f(p.resumes)}  resyncs ${f(p.resyncs)}\n` : "") +
+      (p.reanchors != null ? `watchdog re-anchors ${p.reanchors}${p.wdWhy ? " (" + p.wdWhy + ")" : ""}  of session ${f(p.upS, " s")}\n` +
+                 `clock steps ${f(p.clockSteps)}  latency steps ${f(p.latSteps)}  context jumps ${f(p.ctxJumps)}  drift resets ${f(p.driftResets)}\n` : "") +
       (p.rateChanges != null ? `rate changes ${p.rateChanges}  stalled-by-rate-change ${p.rateHiccups || 0}${p.rateUnsafe ? " (seek-only)" : ""}\n` : "") +
       `drift ${f(p.driftPpm, " ppm")}  seeks ${f(p.seeks)}\nrates ${p.rh || "–"}\n${dev} ${br}` :
       "(old player: no diagnostics - reload the phone page)";

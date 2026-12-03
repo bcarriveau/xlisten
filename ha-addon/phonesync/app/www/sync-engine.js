@@ -54,6 +54,24 @@
     errWindow: 5,            // median filter over audio position error
     reconnectMinMs: 500,
     reconnectMaxMs: 5000,
+    // ---- self-healing (0.4.2): what a page reload used to reset ---------------------------------
+    watchdog: true,
+    reanchorCooldownMs: 10000, // the same reason does not re-anchor more often than this
+    stuckErrSec: 0.02,       // |error| above this for stuckMs without a seek = something is wrong
+    stuckMs: 12000,
+    biasErrSec: 0.010,       // error of the same sign and above this for biasMs = a bias the loop cannot remove
+    biasMs: 30000,
+    biasMsDrift: 15000,      // ...sooner when the learned drift is implausibly large (|drift| > suspectDriftComp)
+    suspectDriftComp: 0.002, // real audio clocks differ by < 0.05 %
+    songDriftResetComp: 0.003, // at a song start a learned drift beyond this is discarded
+    pinRateDelta: 0.0075,    // playbackRate pinned at +-0.75 % or more for pinMs
+    pinMs: 15000,
+    seekStuckMs: 6000,       // element: seeking never finishes
+    loadStuckMs: 20000,      // no metadata after this long: load again
+    rateUnsafeRetryMs: 600000, // seek-only mode (rate changes stalled once) is retried after this (doubles per strike, max x8)
+    clockMaxAgeMs: 30000,    // clock samples older than this are not used
+    clockStepSlackMs: 10,    // a clock sample off by more than slack + rtt/2 + rtt_best/2 is inconsistent
+    clockStepConfirm: 3,     // this many consistent inconsistent samples in a row = the offset really stepped
   };
 
   function median(a) {
@@ -68,24 +86,58 @@
   }
 
   class ClockSync {
-    constructor(windowSize) {
+    constructor(windowSize, opts) {
+      opts = opts || {};
       this.samples = [];
       this.windowSize = windowSize;
+      this.maxAgeMs = opts.maxAgeMs || 30000;
+      this.stepSlackMs = opts.stepSlackMs == null ? 10 : opts.stepSlackMs;
+      this.stepConfirm = opts.stepConfirm || 3;
+      this.suspects = [];
+      this.steps = 0;
       this.offset = null; // server - local (ms)
       this.rtt = null;
     }
-    add(c0, s, r, c1) {
-      const rtt = (c1 - c0) - (r - s);
-      const off = ((s - c0) + (r - c1)) / 2;
-      if (rtt < 0 || !isFinite(off)) return;
-      this.samples.push({ rtt, off, t: c1 });
-      if (this.samples.length > this.windowSize) this.samples.shift();
+    _pick() {
       let best = this.samples[0];
       for (const x of this.samples) if (x.rtt < best.rtt) best = x;
       this.offset = best.off;
       this.rtt = best.rtt;
     }
-    reset() { this.samples = []; this.offset = null; this.rtt = null; }
+    // Returns null (normal), "suspect" (this sample disagrees with the current estimate beyond what
+    // its round trip can explain) or "step" (several in a row agree with each other: the offset moved,
+    // e.g. the phone's monotonic clock paused during sleep, or the server restarted).
+    add(c0, s, r, c1) {
+      const rtt = (c1 - c0) - (r - s);
+      const off = ((s - c0) + (r - c1)) / 2;
+      if (rtt < 0 || !isFinite(off)) return null;
+      if (this.offset !== null) {
+        // an asymmetric path can fake at most rtt/2 of offset error, so more than that is a real change
+        const tol = this.stepSlackMs + rtt / 2 + this.rtt / 2;
+        if (Math.abs(off - this.offset) > tol) {
+          this.suspects.push({ rtt, off, t: c1 });
+          if (this.suspects.length > 8) this.suspects.shift();
+          const n = this.stepConfirm;
+          if (this.suspects.length >= n) {
+            const last = this.suspects.slice(-n);
+            const lo = Math.min(...last.map((x) => x.off)), hi = Math.max(...last.map((x) => x.off));
+            if (hi - lo <= this.stepSlackMs + Math.max(...last.map((x) => x.rtt)) / 2) {
+              this.samples = last.slice(); this._pick(); this.suspects = []; this.steps++;
+              return "step";
+            }
+          }
+          return "suspect";
+        }
+      }
+      this.suspects = [];
+      this.samples.push({ rtt, off, t: c1 });
+      if (this.samples.length > this.windowSize) this.samples.shift();
+      // old samples go stale (a sleeping phone, a long Wi-Fi outage): the newest always stays
+      this.samples = this.samples.filter((x) => c1 - x.t <= this.maxAgeMs);
+      this._pick();
+      return null;
+    }
+    reset() { this.samples = []; this.suspects = []; this.offset = null; this.rtt = null; }
   }
 
   class PhoneSyncClient {
@@ -101,7 +153,12 @@
       this.clientName = opts.clientName || "";
       this.userOffsetSec = (opts.userOffsetMs || 0) / 1000;
       this.globalOffsetSec = 0; // from the plugin's settings (hello.globalOffsetMs)
-      this.clock = new ClockSync(this.o.pingWindow);
+      this.clock = new ClockSync(this.o.pingWindow, { maxAgeMs: this.o.clockMaxAgeMs, stepSlackMs: this.o.clockStepSlackMs, stepConfirm: this.o.clockStepConfirm });
+      this.t0 = this.now();     // session start (diagnostics: when did a re-anchor happen)
+      this.wd = { stuckSince: 0, pinSince: 0, sign: 0, signSince: 0, seekingSince: 0, loadingSince: 0, last: {} };
+      this.reanchorLog = [];    // [{reason, t}] most recent last
+      this.reanchorPending = false;
+      this.rateUnsafe = false; this.rateUnsafeAt = 0; this.unsafeStrikes = 0;
       this.state = null;        // last "state" message
       this.loadedFile = null;
       this.errs = [];
@@ -119,7 +176,7 @@
       this.reconnectMs = this.o.reconnectMinMs;
       this.running = false;
       this.lastErr = null;
-      this.stats = { seeks: 0, reconnects: 0, rate: 1 };
+      this.stats = { seeks: 0, reconnects: 0, rate: 1, reanchors: 0, clockSteps: 0, driftResets: 0, rateRetries: 0 };
       this.seekLog = [];        // [now, target, reason, median err before] (debug/measurement)
       this.rateHist = [];       // last rate decisions (diagnostics)
       if (this.audio && this.audio.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; }
@@ -140,6 +197,38 @@
       clearTimeout(this._reconnectTimer);
       if (this.ws) try { this.ws.close(); } catch (e) {}
       try { this.audio.pause(); } catch (e) {}
+    }
+    // The in-page equivalent of reloading the page: drop every piece of learned/measured session
+    // state that could be wrong (drift, seek leads, latency history, rate-change watch, filter
+    // windows) and put the audio back on the show with ONE seek on the next measurement, whatever
+    // the error looks like.  `opts.reload` also re-loads the audio source (element stuck seeking/loading).
+    // Returns false (and does nothing) if the same reason fired within reanchorCooldownMs.
+    _reanchor(reason, opts) {
+      const now = this.now(), w = this.wd;
+      if (w.last[reason] != null && now - w.last[reason] < this.o.reanchorCooldownMs) return false;
+      w.last[reason] = now;
+      this.stats.reanchors++;
+      this.reanchorLog.push({ reason, t: now });
+      if (this.reanchorLog.length > 8) this.reanchorLog.shift();
+      this.log("watchdog re-anchor: " + reason);
+      this.driftComp = 0; this.errs = []; this.nudging = false; this.rateWatch = null; this.lastRaw = null;
+      this.seekResiduals = []; this.pendingSeekCheck = null; this.resyncPending = false;
+      this._wdClear();
+      this.lastSeekAt = -1e9;
+      if (!(this.audio && this.audio.exactSeek)) { this.seekLeadSec = 0.08; this.startLeadSec = 0.12; }
+      try { if (this.audio && this.audio.reanchor) this.audio.reanchor(reason); } catch (e) {}
+      if (opts && opts.reload) { this.loadedFile = null; }
+      else this.reanchorPending = true;
+      return true;
+    }
+    _wdClear() { const w = this.wd; w.stuckSince = 0; w.pinSince = 0; w.sign = 0; w.signSince = 0; w.seekingSince = 0; }
+    // Always-on, cheap: every song start is a fresh anchor.
+    _songStart(now) {
+      this.errs = []; this.nudging = false; this.rateWatch = null; this.lastRaw = null;
+      this.resyncPending = false; this.reanchorPending = false; this.pendingSeekCheck = null; this.seekResiduals = [];
+      this._wdClear(); this.wd.loadingSince = now;
+      if (Math.abs(this.driftComp) > this.o.songDriftResetComp) { this.driftComp = 0; this.stats.driftResets++; }
+      if (this.prefetched) this.prefetched.delete(this.loadedFile); // it is playing now: a later announcement must prefetch again
     }
     setUserOffsetMs(ms) { this.userOffsetSec = ms / 1000; this.errs = []; }
     // (drift compensation survives seeks and track changes: it is a property of the phone)
@@ -209,9 +298,14 @@
         const c0 = this.pending.get(m.id);
         if (c0 === undefined) return;
         this.pending.delete(m.id);
-        this.clock.add(c0, m.s, m.r, this.now());
+        const ev = this.clock.add(c0, m.s, m.r, this.now());
+        if (ev === "suspect") { this.pingsSent = Math.min(this.pingsSent, 6); this._schedulePing(this.o.pingFastMs); } // confirm quickly
+        else if (ev === "step") {
+          this.stats.clockSteps++; this.pingsSent = Math.min(this.pingsSent, 6);
+          if (this.o.watchdog) this._reanchor("clock-step");
+        }
       } else if (m.t === "state") {
-        if (this.state && m.epoch !== this.state.epoch) this.errs = [];
+        if (this.state && m.epoch !== this.state.epoch) this.resync();   // fppd restarted / new run: one clean seek
         this.state = m;
       } else if (m.t === "prepare" && m.file) {
         this._prefetch(m.file);
@@ -248,6 +342,9 @@
         rateUnsafe: this.rateUnsafe ? 1 : 0,
         audioSession: root.navigator && root.navigator.audioSession ? String(root.navigator.audioSession.type) : "",
         rateHiccups: this.stats.rateHiccups || 0,
+        reanchors: this.stats.reanchors, clockSteps: this.stats.clockSteps, driftResets: this.stats.driftResets,
+        rateRetries: this.stats.rateRetries, upS: Math.round((this.now() - this.t0) / 1000),
+        wdWhy: this.reanchorLog.slice(-3).reverse().map((x) => x.reason + "@" + Math.round((x.t - this.t0) / 1000) + "s").join(", "),
         plat: this.o.platform || "",
         vis: root.document && root.document.visibilityState || "",
         ...(a.diag ? a.diag() : {}),
@@ -310,6 +407,7 @@
       this.errs = [];
       this.nudging = false;
       this.rateWatch = null;
+      this._wdClear();
       this._setRate(1 + this.driftComp, true);
       this.stats.seeks++;
       this.pendingSeekCheck = now + 700; // measure residual to learn seek latency
@@ -337,8 +435,12 @@
         this._status("idle", null);
         return;
       }
+      if (this.rateUnsafe && this.o.rateUnsafeRetryMs && now - this.rateUnsafeAt > this.o.rateUnsafeRetryMs * (1 << Math.min(3, Math.max(0, this.unsafeStrikes - 1)))) {
+        this.rateUnsafe = false; this.stats.rateRetries++;   // one stall must not disable rate control for the whole session
+      }
       if (st.file !== this.loadedFile) {
         this.loadedFile = st.file;
+        this._songStart(now);
         this.prebuffered = false;
         a.src = this.audioBase + encodePath(st.file);
         try { a.load && a.load(); } catch (e) {}
@@ -347,7 +449,15 @@
         this._status("loading", null);
         return;
       }
-      if (a.readyState < 1) { this._status("loading", null); return; } // no metadata yet
+      if (a.readyState < 1) {   // no metadata yet
+        if (this.o.watchdog && this.wd.loadingSince && now - this.wd.loadingSince > this.o.loadStuckMs) this._reanchor("load-stuck", { reload: true });
+        this._status("loading", null); return;
+      }
+      this.wd.loadingSince = 0;
+      if (this.o.watchdog && a.health) {   // the player's own consistency checks (context clock vs wall clock, output latency step)
+        const why = a.health();
+        if (why) this._reanchor(why);
+      }
       const target = pos + this.userOffsetSec + this.globalOffsetSec;
       if (a.duration && isFinite(a.duration) && target > a.duration + 0.5) {
         if (!a.paused) a.pause();
@@ -355,30 +465,38 @@
         return;
       }
       if (a.paused) {
+        this.reanchorPending = false;
         this._seek(target, now, "start");
         const p = a.play();
         if (p && p.catch) p.catch((e) => this._status("blocked", null, String(e)));
         return;
       }
-      if (a.seeking) return;
+      if (a.seeking) {
+        const w = this.wd;
+        if (!w.seekingSince) w.seekingSince = now;
+        else if (this.o.watchdog && now - w.seekingSince > this.o.seekStuckMs) this._reanchor("seek-stuck", { reload: true });
+        return;
+      }
+      this.wd.seekingSince = 0;
 
       const err = a.currentTime - target;
       if (this.rateWatch) {   // did the last rate change stall the audio?
         const w = this.rateWatch, dt = (now - w.at) / 1000;
         if (dt > 2.5) this.rateWatch = null;
-        else if (dt > 0.15) {
+        else if (dt > 0.15 && !a.exactSeek) {   // a Web Audio schedule cannot stall on a rate change
           // Judge the AUDIO clock only (the show timeline can jump when the link reconnects or
           // re-times, which is not a stall): how far did currentTime advance vs. what the rates predict?
           const expected = (w.old * (w.at - w.t0) + w.nw * (now - w.at)) / 1000;
           w.hits = (a.currentTime - w.ct0) - expected < -this.o.hiccupJumpSec ? w.hits + 1 : 0;
           if (w.hits >= 2) {   // two samples in a row
-            this.rateWatch = null; this.rateUnsafe = true; this.stats.rateHiccups = (this.stats.rateHiccups || 0) + 1;
+            this.rateWatch = null; this.rateUnsafe = true; this.rateUnsafeAt = now; this.unsafeStrikes++; this.stats.rateHiccups = (this.stats.rateHiccups || 0) + 1;
             this.log("rate changes stall this device: seek-only mode");
             this.audio.playbackRate = 1; this.stats.rate = 1;
           }
         }
       }
       this.lastRaw = { err, t: now, ct: a.currentTime };
+      if (this.reanchorPending) { this.reanchorPending = false; this._seek(target, now, "reanchor", err); return; }
       if (this.resyncPending) {
         this.resyncPending = false;
         if (Math.abs(err) > 0.03 && now - this.lastSeekAt > 300) { this._seek(target, now, "resync", err); return; }
@@ -402,6 +520,7 @@
         }
       }
 
+      if (this._watchdog(now, e, a)) return;
       const hardSeek = this.rateUnsafe ? this.o.unsafeSeekSec : this.o.hardSeekSec;
       if (Math.abs(e) > hardSeek && this.errs.length >= 3) {
         if (now - this.lastSeekAt > this.o.seekCooldownMs) this._seek(target, now, "err", e);
@@ -434,6 +553,34 @@
         this.errs = [];
       }
       this._status("playing", e);
+    }
+
+    // Error-pattern watchdog.  Each rule describes a state the normal loop cannot get out of by itself.
+    _watchdog(now, e, a) {
+      const o = this.o, w = this.wd;
+      if (!o.watchdog) return false;
+      const ae = Math.abs(e);
+      const rarely = !!o.minRateIntervalMs || this.rateUnsafe;   // iOS / seek-only: a large steady error is by design
+      // 1. a clearly audible error that neither rate nudges nor seeks have removed for a long time
+      const stuckErr = rarely ? Math.max(0.06, 1.5 * (this.rateUnsafe ? o.unsafeSeekSec : o.rateEnterSec)) : Math.max(o.stuckErrSec, 2 * o.rateEnterSec);
+      const stuckMs = Math.max(o.stuckMs, 2.5 * (o.minRateIntervalMs || 0));
+      if (ae > stuckErr && now - this.lastSeekAt > 2000) {
+        if (!w.stuckSince) w.stuckSince = now;
+        else if (now - w.stuckSince > stuckMs) return this._reanchor("stuck-error");
+      } else w.stuckSince = 0;
+      if (rarely) return false;
+      // 2. rate pinned near its limit: wrong learned drift, or the audio does not follow the rate
+      if (Math.abs((a.playbackRate || 1) - 1) >= o.pinRateDelta && now - this.lastSeekAt > 3000) {
+        if (!w.pinSince) w.pinSince = now;
+        else if (now - w.pinSince > o.pinMs) return this._reanchor("rates-pinned");
+      } else w.pinSince = 0;
+      // 3. the error keeps the same sign and never crosses zero: a bias (mis-learned drift, wrong
+      //    latency/clock estimate) that the proportional loop settles into instead of removing
+      const sgn = e > 0 ? 1 : -1;
+      if (ae < o.biasErrSec) { w.sign = 0; w.signSince = 0; }
+      else if (sgn !== w.sign) { w.sign = sgn; w.signSince = now; }
+      else if (now - w.signSince > (Math.abs(this.driftComp) > o.suspectDriftComp ? o.biasMsDrift : o.biasMs)) return this._reanchor("one-sided");
+      return false;
     }
 
     _status(mode, err, detail) {
