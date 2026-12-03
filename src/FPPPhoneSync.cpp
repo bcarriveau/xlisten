@@ -57,7 +57,7 @@
 #endif
 
 #define PHONESYNC_PLUGIN_NAME "xlisten"
-#define PHONESYNC_VERSION "0.4.2"
+#define PHONESYNC_VERSION "0.5.0"
 
 namespace {
 
@@ -108,6 +108,8 @@ public:
         m_serveLocally = toInt(s, "ServeLocally", 1) != 0;
         auto ft = s.find("ForwardTo");
         if (ft != s.end() && !ft->second.empty()) m_forwardTo = ft->second;
+        auto fp = s.find("ForwardProtocol");   // "1" = never switch to PSYN v2 (default: auto)
+        if (fp != s.end()) m_forwardV1 = (fp->second == "1");
         m_musicDir = FPP_DIR_MEDIA("/music");
         m_wwwDir = FPP_DIR_PLUGIN("/" PHONESYNC_PLUGIN_NAME "/www");
         m_core.setSequenceAudioResolver([this](const std::string& seq) { return resolveSeqAudio(seq); });
@@ -157,7 +159,7 @@ private:
             return;
         }
         if (!m_forwardTo.empty()) {
-            if (m_fwd.open(m_forwardTo))
+            if (m_fwd.open(m_forwardTo, 32399, m_forwardV1))
                 LogInfo(VB_PLUGIN, "xlisten: forwarding sync to %s (PSYN/UDP)\n", m_forwardTo.c_str());
             else
                 LogWarn(VB_PLUGIN, "xlisten: cannot resolve ForwardTo '%s'\n", m_forwardTo.c_str());
@@ -267,6 +269,7 @@ private:
     phonesync::Telemetry m_tel;
     std::string m_forwardTo;
     bool m_serveLocally = true;
+    bool m_forwardV1 = false;
     double m_lastFwd = 0;
     std::unique_ptr<phonesync::MiniServer> m_server;
     std::string m_musicDir, m_wwwDir;

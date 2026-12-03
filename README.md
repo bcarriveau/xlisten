@@ -3,11 +3,11 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-## Where we are (v0.4.2)
+## Where we are (v0.5.0)
 
 **Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
 run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.4.2** (or the plugin alone).
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.5.0** (or the plugin alone).
 
 | Area | State |
 |---|---|
@@ -17,7 +17,8 @@ of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.4.2** (or 
 | **iPhone / iPad** | standard `<audio>` player, `audioSession='playback'`, rare rate changes with automatic fallback to seek-only. **No real iPhone has been tried**; choices are documented-behaviour guesses (`docs/14-ios.md`) |
 | Visitor controls | one big button; a collapsed **Adjust timing** panel (default 0 ms, tap -50/-5/+5/+50, Reset to 0) saved separately for each engine |
 | Diagnostics | `/status.html`: per-phone card with engine, clock source, output latency, rates, stalls/recoveries, an iOS badge, and the **watchdog re-anchor counter with reasons** |
-| Self-healing (0.4.2) | a watchdog re-anchors the player (what a page reload used to fix) when it detects stuck/biased error, a clock step, a context clock jump, a latency step or a stuck element; see `docs/15-self-healing.md` |
+| Pi -> add-on timing (0.5.0) | relay protocol v2: FPP send time + two-way clock sync, so Wi-Fi delay/bursts/holds no longer move the show timeline; out-of-order/duplicate/stale packets dropped. In a **simulated** bad Wi-Fi link the server timeline error went from p95 167 ms (130 needless re-anchors/min) to p95 3.5 ms (0); see `docs/16-psyn-v2.md`. Not yet measured on Bill's network (status page shows it live) |
+| Self-healing (0.4.2, budget 0.5.0) | a watchdog re-anchors the player (what a page reload used to fix) when it detects stuck/biased error, a clock step, a context clock jump, a latency step or a stuck element, at most 3 audible times per 5 min; see `docs/15-self-healing.md` |
 
 Not done yet: auto-calibration for Bluetooth/cars (`docs/09`, `docs/11`), real-device tests, HTTPS on the guest network.
 
@@ -55,8 +56,10 @@ Add-on setup, HTTPS (Let's Encrypt/DuckDNS via DNS-01) and name-based guest acce
 plain FPP MultiSync, but with coarser timing.
 
 ## Install (on FPP)
-Until it is listed in the Plugin Manager: Content Setup → Plugin Manager → install from the URL of this repo's
-`pluginInfo.json`. Or by hand:
+Until it is listed in the Plugin Manager: Content Setup → Plugin Manager → paste
+`https://raw.githubusercontent.com/bcarriveau/xlisten/master/pluginInfo.json` into the plugin-URL box → Get Plugin
+Info → Install. Updates then come through the Plugin Manager (it needs a git checkout: a folder copied in by hand
+cannot update; delete it and install as above, your settings in `config/plugin.xlisten` are kept). Or by hand:
 ```bash
 cd /home/fpp/media/plugins && git clone https://github.com/bcarriveau/xlisten.git && cd xlisten && bash scripts/fpp_install.sh
 ```
@@ -65,7 +68,8 @@ On FPP 9.x, restart fppd afterwards (the plugin ships `callbacks.sh`, which fppd
 2. Put matching audio in the music folder: the playlist's media file, or `<sequence-name>.mp3` for sequence-only entries.
 3. Open *Status → Phone Sync* for the visitor link, connected-phone count and QR sign.
 Settings (*Content Setup → Phone Sync*): `Port`, `GlobalOffsetMs`, `Enabled`, `ForwardTo` (`<HA-IP>:32399` for the
-add-on), `ServeLocally` (turn off when the add-on serves the phones).
+add-on), `ServeLocally` (turn off when the add-on serves the phones), `ForwardProtocol` (leave empty; `1` forces the old
+v1 relay format, for comparison).
 
 ## Repo layout
 | Path | What |

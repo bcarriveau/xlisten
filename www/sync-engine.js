@@ -50,13 +50,22 @@
     disconnectGraceMs: 15000,// disconnected: keep free-running on the last anchor this long
     pingFastMs: 250,         // first pings, to converge quickly
     pingSlowMs: 2000,
-    pingWindow: 12,          // keep this many samples; use the min-RTT one
+    pingWindow: 32,          // keep this many samples (weighted regression over the low-RTT ones)
     errWindow: 5,            // median filter over audio position error
     reconnectMinMs: 500,
     reconnectMaxMs: 5000,
     // ---- self-healing (0.4.2): what a page reload used to reset ---------------------------------
     watchdog: true,
     reanchorCooldownMs: 10000, // the same reason does not re-anchor more often than this
+    // 0.5.0: global budget across all reasons. A re-anchor's forced seek is audible; more than
+    // reanchorBudget of them per reanchorBudgetWindowMs means the watchdog is fighting something it
+    // cannot fix, so further ones are "soft" (learned state reset, no forced seek) and the next audible
+    // one waits a backoff that doubles each time (reset once a whole window passes quietly).
+    // Reloads (load-stuck, seek-stuck) are not budgeted: without them there is no audio at all.
+    reanchorBudget: 3,
+    reanchorBudgetWindowMs: 300000,
+    reanchorBackoffMs: 30000,
+    reanchorBackoffMaxMs: 600000,
     stuckErrSec: 0.02,       // |error| above this for stuckMs without a seek = something is wrong
     stuckMs: 12000,
     biasErrSec: 0.010,       // error of the same sign and above this for biasMs = a bias the loop cannot remove
@@ -69,7 +78,7 @@
     seekStuckMs: 6000,       // element: seeking never finishes
     loadStuckMs: 20000,      // no metadata after this long: load again
     rateUnsafeRetryMs: 600000, // seek-only mode (rate changes stalled once) is retried after this (doubles per strike, max x8)
-    clockMaxAgeMs: 30000,    // clock samples older than this are not used
+    clockMaxAgeMs: 60000,    // clock samples older than this are not used
     clockStepSlackMs: 10,    // a clock sample off by more than slack + rtt/2 + rtt_best/2 is inconsistent
     clockStepConfirm: 3,     // this many consistent inconsistent samples in a row = the offset really stepped
   };
@@ -97,12 +106,41 @@
       this.steps = 0;
       this.offset = null; // server - local (ms)
       this.rtt = null;
+      this.fit = null; this.skewPpm = 0; this.uncMs = null;
+      this.skewMinSpanMs = opts.skewMinSpanMs || 8000;
+      this.maxSkew = (opts.maxSkewPpm || 300) * 1e-6;
     }
+    // 0.5.0: weighted regression instead of "lowest RTT wins". Samples whose round trip is close to
+    // the best one (rtt <= min + max(2 ms, min/2), at least the best 4) are fitted with weights
+    // 1/(1 + rtt - min)^2: offset at "now", plus the clock skew (server vs this phone's monotonic clock,
+    // only once the samples span > skewMinSpanMs; clamped to +-maxSkewPpm). uncertainty = min/2 + rms.
     _pick() {
-      let best = this.samples[0];
-      for (const x of this.samples) if (x.rtt < best.rtt) best = x;
-      this.offset = best.off;
-      this.rtt = best.rtt;
+      const S = this.samples;
+      let minR = Infinity; for (const x of S) minR = Math.min(minR, x.rtt);
+      let use = S.filter((x) => x.rtt <= minR + Math.max(2, 0.5 * minR));
+      if (use.length < 4) use = S.slice().sort((p, q) => p.rtt - q.rtt).slice(0, 4);
+      const x0 = S[S.length - 1].t;
+      let sw = 0, sx = 0, sy = 0;
+      for (const x of use) { const w = 1 / Math.pow(1 + x.rtt - minR, 2); x.w = w; sw += w; sx += w * (x.t - x0); sy += w * x.off; }
+      const mx = sx / sw, my = sy / sw;
+      let sxx = 0, sxy = 0;
+      for (const x of use) { const dx = x.t - x0 - mx; sxx += x.w * dx * dx; sxy += x.w * dx * (x.off - my); }
+      const span = use.length ? Math.max(...use.map((x) => x.t)) - Math.min(...use.map((x) => x.t)) : 0;
+      let b = 0;
+      if (use.length >= 4 && span > this.skewMinSpanMs && sxx > 0) b = Math.max(-this.maxSkew, Math.min(this.maxSkew, sxy / sxx));
+      const a = my - b * mx;            // offset at x0 (the newest sample)
+      let r2 = 0; for (const x of use) { const e = x.off - (a + b * (x.t - x0)); r2 += x.w * e * e; }
+      this.fit = { a, b, x0, n: use.length };
+      this.offset = a;
+      this.rtt = minR;
+      this.skewPpm = b * 1e6;
+      this.uncMs = minR / 2 + Math.sqrt(r2 / sw);
+    }
+    // server - local at local time t (ms). Without a fit (no samples, or a test that set .offset) = .offset.
+    offsetAt(t) {
+      if (!this.fit || this.offset === null) return this.offset;
+      if (this.offset !== this.fit.a) return this.offset; // overridden from outside
+      return this.fit.a + this.fit.b * (t - this.fit.x0);
     }
     // Returns null (normal), "suspect" (this sample disagrees with the current estimate beyond what
     // its round trip can explain) or "step" (several in a row agree with each other: the offset moved,
@@ -114,8 +152,8 @@
       if (this.offset !== null) {
         // an asymmetric path can fake at most rtt/2 of offset error, so more than that is a real change
         const tol = this.stepSlackMs + rtt / 2 + this.rtt / 2;
-        if (Math.abs(off - this.offset) > tol) {
-          this.suspects.push({ rtt, off, t: c1 });
+        if (Math.abs(off - this.offsetAt((c0 + c1) / 2)) > tol) {
+          this.suspects.push({ rtt, off, t: (c0 + c1) / 2 });
           if (this.suspects.length > 8) this.suspects.shift();
           const n = this.stepConfirm;
           if (this.suspects.length >= n) {
@@ -130,14 +168,14 @@
         }
       }
       this.suspects = [];
-      this.samples.push({ rtt, off, t: c1 });
+      this.samples.push({ rtt, off, t: (c0 + c1) / 2 });
       if (this.samples.length > this.windowSize) this.samples.shift();
       // old samples go stale (a sleeping phone, a long Wi-Fi outage): the newest always stays
       this.samples = this.samples.filter((x) => c1 - x.t <= this.maxAgeMs);
       this._pick();
       return null;
     }
-    reset() { this.samples = []; this.suspects = []; this.offset = null; this.rtt = null; }
+    reset() { this.samples = []; this.suspects = []; this.offset = null; this.rtt = null; this.fit = null; this.skewPpm = 0; this.uncMs = null; }
   }
 
   class PhoneSyncClient {
@@ -176,7 +214,8 @@
       this.reconnectMs = this.o.reconnectMinMs;
       this.running = false;
       this.lastErr = null;
-      this.stats = { seeks: 0, reconnects: 0, rate: 1, reanchors: 0, clockSteps: 0, driftResets: 0, rateRetries: 0 };
+      this.stats = { seeks: 0, reconnects: 0, rate: 1, reanchors: 0, clockSteps: 0, driftResets: 0, rateRetries: 0, wdSuppressed: 0 };
+      this.budget = { log: [], until: 0, backoff: this.o.reanchorBackoffMs };
       this.seekLog = [];        // [now, target, reason, median err before] (debug/measurement)
       this.rateHist = [];       // last rate decisions (diagnostics)
       if (this.audio && this.audio.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; }
@@ -207,19 +246,32 @@
       const now = this.now(), w = this.wd;
       if (w.last[reason] != null && now - w.last[reason] < this.o.reanchorCooldownMs) return false;
       w.last[reason] = now;
+      const reload = !!(opts && opts.reload), B = this.budget, o = this.o;
+      B.log = B.log.filter((t) => now - t < o.reanchorBudgetWindowMs);
+      if (!B.log.length && now >= B.until) B.backoff = o.reanchorBackoffMs;   // quiet for a whole window: forgive
+      const soft = !reload && (B.log.length >= o.reanchorBudget || now < B.until);
+      if (soft) {
+        this.stats.wdSuppressed++;
+        if (now >= B.until) { B.until = now + B.backoff; B.backoff = Math.min(B.backoff * 2, o.reanchorBackoffMaxMs); }
+      } else if (!reload) B.log.push(now);
       this.stats.reanchors++;
-      this.reanchorLog.push({ reason, t: now });
+      this.reanchorLog.push({ reason: soft ? reason + "(soft)" : reason, t: now });
       if (this.reanchorLog.length > 8) this.reanchorLog.shift();
-      this.log("watchdog re-anchor: " + reason);
+      this.log("watchdog re-anchor: " + reason + (soft ? " (soft: over budget, no forced seek)" : ""));
       this.driftComp = 0; this.errs = []; this.nudging = false; this.rateWatch = null; this.lastRaw = null;
       this.seekResiduals = []; this.pendingSeekCheck = null; this.resyncPending = false;
       this._wdClear();
       this.lastSeekAt = -1e9;
       if (!(this.audio && this.audio.exactSeek)) { this.seekLeadSec = 0.08; this.startLeadSec = 0.12; }
       try { if (this.audio && this.audio.reanchor) this.audio.reanchor(reason); } catch (e) {}
-      if (opts && opts.reload) { this.loadedFile = null; }
-      else this.reanchorPending = true;
+      if (reload) { this.loadedFile = null; }
+      else if (!soft) this.reanchorPending = true;
       return true;
+    }
+    budgetLeft() {
+      const now = this.now(), B = this.budget;
+      if (now < B.until) return 0;
+      return Math.max(0, this.o.reanchorBudget - B.log.filter((t) => now - t < this.o.reanchorBudgetWindowMs).length);
     }
     _wdClear() { const w = this.wd; w.stuckSince = 0; w.pinSince = 0; w.sign = 0; w.signSince = 0; w.seekingSince = 0; }
     // Always-on, cheap: every song start is a fresh anchor.
@@ -344,6 +396,8 @@
         rateHiccups: this.stats.rateHiccups || 0,
         reanchors: this.stats.reanchors, clockSteps: this.stats.clockSteps, driftResets: this.stats.driftResets,
         rateRetries: this.stats.rateRetries, upS: Math.round((this.now() - this.t0) / 1000),
+        wdSuppressed: this.stats.wdSuppressed, wdBudgetLeft: this.budgetLeft(), wdBackoffS: Math.max(0, Math.round((this.budget.until - this.now()) / 1000)),
+        clkUncMs: this.clock.uncMs == null ? null : r3(this.clock.uncMs), clkSkewPpm: Math.round(this.clock.skewPpm || 0),
         wdWhy: this.reanchorLog.slice(-3).reverse().map((x) => x.reason + "@" + Math.round((x.t - this.t0) / 1000) + "s").join(", "),
         plat: this.o.platform || "",
         vis: root.document && root.document.visibilityState || "",
@@ -369,7 +423,7 @@
     }
 
     // ---- control loop -----------------------------------------------------
-    serverNow() { return this.clock.offset === null ? null : this.now() + this.clock.offset; }
+    serverNow() { const t = this.now(), o = this.clock.offsetAt(t); return o === null ? null : t + o; }
 
     // Where the show is right now (s), or null if nothing should be playing.
     showPosition() {
@@ -587,7 +641,7 @@
       this.onStatus({
         mode, err, detail,
         file: this.state && this.state.file,
-        offsetMs: this.clock.offset, rttMs: this.clock.rtt,
+        offsetMs: this.clock.offset, rttMs: this.clock.rtt, uncMs: this.clock.uncMs, skewPpm: this.clock.skewPpm,
         rate: this.audio.playbackRate, path: this.audio.engineName || "element", clock: this.audio.clockPath || "currentTime",
         audLatMs: this.audio.audibleLatency == null ? null : this.audio.audibleLatency * 1000, seekLeadMs: this.seekLeadSec * 1000, startLeadMs: this.startLeadSec * 1000, driftPpm: this.driftComp * 1e6,
         seeks: this.stats.seeks, reconnects: this.stats.reconnects,

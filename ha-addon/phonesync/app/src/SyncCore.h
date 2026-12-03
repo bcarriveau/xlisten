@@ -59,6 +59,10 @@ public:
     void seqStart(const std::string& file);
     void seqStop(const std::string& file);
     void seqSync(const std::string& file, int frame, double seconds);
+    // Same, for a position that is already a smoothed estimate for "now" (relay with FPP clock
+    // sync, see RelayIn.h): anchor exactly instead of the alpha smoothing meant for raw callbacks.
+    void mediaSyncEstimated(const std::string& file, double seconds);
+    void seqSyncEstimated(const std::string& file, int frame, double seconds);
     void blank();
 
     // Current state as JSON (sent to a client right after it connects).
@@ -105,6 +109,7 @@ private:
     std::string m_seqName;  // last sequence seen
     std::string m_seqAudio; // resolved audio for it
     uint64_t m_callbacks = 0;
+    bool m_exact = false, m_exactSeq = false;   // next sync is an estimate: no smoothing (set/cleared under m_lock)
 };
 
 std::string jsonEscape(const std::string& s);

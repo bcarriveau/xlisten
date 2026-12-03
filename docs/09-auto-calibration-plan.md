@@ -173,7 +173,8 @@ near.
    in time: FPP plays a 10 s "calibration" sequence/playlist. The user drags
    the slider until click and flash coincide.
 2. **Route presets.** Default to:
-   - −220 ms for BT/CarPlay-wireless, guessed from `enumerateDevices`
+   - **+220 ms** for BT/CarPlay-wireless (positive = audio is played earlier, the
+     player's "cars are usually late: tap +" convention), guessed from `enumerateDevices`
      labels or the `AudioContext.outputLatency` hint where implemented;
    - 0 for built-in speakers.
 3. **Method A** behind a "Calibrate with mic" button. Built-in

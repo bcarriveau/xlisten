@@ -106,7 +106,7 @@ void SyncCore::syncLocked(const std::string& audioFile, double seconds, const ch
         if (std::fabs(err) > m_cfg.jumpThresholdSec) {
             hard = true;
         } else {
-            m_anchorPos = predicted + m_cfg.smoothingAlpha * err;
+            m_anchorPos = predicted + (m_exact ? 1.0 : m_cfg.smoothingAlpha) * err;
             m_anchorAt = now;
         }
     }
@@ -197,6 +197,20 @@ void SyncCore::mediaSync(const std::string& file, double seconds) {
     emit(out);
 }
 
+void SyncCore::mediaSyncEstimated(const std::string& file, double seconds) {
+    bool e = false;
+    std::string out;
+    {
+        std::lock_guard<std::mutex> l(m_lock);
+        m_lastMediaCb = m_clock();
+        m_exact = true;
+        syncLocked(file, seconds, "media", e);
+        m_exact = false;
+        if (e) { out = stateJsonLocked(m_clock()); m_lastSent = m_clock(); }
+    }
+    emit(out);
+}
+
 void SyncCore::mediaStop(const std::string& file) {
     bool e = false;
     std::string out;
@@ -234,10 +248,18 @@ void SyncCore::seqSync(const std::string& file, int frame, double seconds) {
         }
         if (m_seqAudio.empty())
             return;
+        m_exact = m_exactSeq;
         syncLocked(m_seqAudio, seconds, "seq", e);
+        m_exact = false;
         if (e) { out = stateJsonLocked(m_clock()); m_lastSent = m_clock(); }
     }
     emit(out);
+}
+
+void SyncCore::seqSyncEstimated(const std::string& file, int frame, double seconds) {
+    { std::lock_guard<std::mutex> l(m_lock); m_exactSeq = true; }
+    seqSync(file, frame, seconds);
+    { std::lock_guard<std::mutex> l(m_lock); m_exactSeq = false; }
 }
 
 void SyncCore::seqStop(const std::string& file) {

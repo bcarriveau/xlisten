@@ -23,7 +23,7 @@ public:
         p.name = findString(msg, "name");
         // per-device diagnostics (optional; older players do not send them)
         for (const char* k : {"ua", "path", "clock", "rh", "route", "ctxState", "vis", "plat", "audioSession", "wdWhy"}) p.str[k] = findString(msg, k).substr(0, 200);
-        for (const char* k : {"outLatMs", "baseLatMs", "audLatMs", "driftPpm", "seeks", "streamExtraMs", "stalls", "resumes", "resyncs", "rateChanges", "rateHiccups", "rateUnsafe", "reanchors", "clockSteps", "driftResets", "rateRetries", "ctxJumps", "latSteps", "upS"}) {
+        for (const char* k : {"outLatMs", "baseLatMs", "audLatMs", "driftPpm", "seeks", "streamExtraMs", "stalls", "resumes", "resyncs", "rateChanges", "rateHiccups", "rateUnsafe", "reanchors", "clockSteps", "driftResets", "rateRetries", "ctxJumps", "latSteps", "upS", "wdSuppressed", "wdBudgetLeft", "wdBackoffS", "clkUncMs", "clkSkewPpm"}) {
             double v = nan(""); findNumber(msg, k, v); p.num[k] = v;
         }
         p.pp = msg.find("\"pp\":true") != std::string::npos ? 1 : msg.find("\"pp\":false") != std::string::npos ? 0 : -1;

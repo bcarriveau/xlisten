@@ -4,7 +4,7 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/.." && pwd); app="$here/phonesync/app"
 rm -rf "$app"; mkdir -p "$app/src" "$app/server" "$app/www"
-cp "$root"/src/SyncCore.cpp "$root"/src/SyncCore.h "$root"/src/MiniServer.cpp "$root"/src/MiniServer.h "$root"/src/Forward.h "$root"/src/Telemetry.h "$app/src/"
+cp "$root"/src/SyncCore.cpp "$root"/src/SyncCore.h "$root"/src/MiniServer.cpp "$root"/src/MiniServer.h "$root"/src/Forward.h "$root"/src/Telemetry.h "$root"/src/RelayIn.h "$app/src/"
 cp "$root"/server/phonesync-server.cpp "$root"/server/Makefile "$app/server/"
 cp "$root"/www/* "$app/www/"
 echo "vendored into $app"

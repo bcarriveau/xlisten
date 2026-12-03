@@ -147,7 +147,8 @@ The web-player "Sync it" button is off until the display owner turns on
 the phone's own speaker can ignore it.
 
 **NOT FOUND: a public list of per-car or per-Bluetooth-codec preset
-values** (for example "CarPlay wireless = −220 ms"). Saved PerfectSync
+values** (for example "CarPlay wireless = 220 ms late", which in this
+project's convention is a slider value of +220 ms: positive plays audio earlier). Saved PerfectSync
 results are per device, but the values themselves are not published.
 
 ## (4) Stated latency numbers for Bluetooth or CarPlay

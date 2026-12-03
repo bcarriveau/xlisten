@@ -58,3 +58,11 @@ error from the fake context's ground truth. Results are printed with and without
 baseline must not fire anything, and neither may a Wi-Fi spike (slow asymmetric round trips). Also covered: seek-only
 retry, stuck seeking/loading, prefetch on the second pass, drift dropped at a song start, epoch resync.
 Fake-clock results only: nothing here has run on a real phone.
+
+## 0.5.0: global budget
+Each reason still has its own 10 s cooldown, and on top of that there is now a budget across **all** reasons:
+at most 3 audible re-anchors (forced seeks) per rolling 5 minutes. Beyond that a re-anchor is "soft": the
+learned state is reset but the player does not force a seek, and the next audible one waits a backoff that
+doubles (30 s, 60 s, ..., 10 min); a quiet 5 minutes resets it. Reloads (`load-stuck`, `seek-stuck`) are not
+limited (without them there is no audio). Diagnostics: `wdSuppressed`, `wdBudgetLeft`, `wdBackoffS`; soft ones
+appear in `wdWhy` as `reason(soft)`. Test: case 9 in `test/watchdog-test.js`.

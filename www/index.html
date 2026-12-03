@@ -203,10 +203,10 @@
       }
       $("stat").textContent =
         `mode ${s.mode}  err ${errMs == null ? "–" : errMs.toFixed(0) + " ms"}  rate ${s.rate.toFixed(3)}\n` +
-        `clock offset ${s.offsetMs == null ? "–" : s.offsetMs.toFixed(1)} ms  rtt ${s.rttMs == null ? "–" : s.rttMs.toFixed(1)} ms\n` +
+        `clock offset ${s.offsetMs == null ? "–" : s.offsetMs.toFixed(1)} ms  rtt ${s.rttMs == null ? "–" : s.rttMs.toFixed(1)} ms${s.uncMs == null ? "" : "  ±" + s.uncMs.toFixed(1) + " ms"}${s.skewPpm ? "  skew " + s.skewPpm.toFixed(0) + " ppm" : ""}\n` +
         `seeks ${s.seeks}  seek lead ${s.seekLeadMs.toFixed(0)} ms  reconnects ${s.reconnects}\n` +
         `player ${s.path}` + (wap ? " (" + wap.route + ", ctx " + actx.state + ")" : "") + `  clock ${s.clock}` + (s.audLatMs == null ? "" : `  out latency ${s.audLatMs.toFixed(0)} ms`) +
-        `  drift ${s.driftPpm.toFixed(0)} ppm` + (client && client.stats.reanchors ? `\nself-repairs ${client.stats.reanchors} (${client.diagnostics().wdWhy})` : "");
+        `  drift ${s.driftPpm.toFixed(0)} ppm` + (client && client.stats.reanchors ? `\nself-repairs ${client.stats.reanchors}${client.stats.wdSuppressed ? ", " + client.stats.wdSuppressed + " soft (budget)" : ""} (${client.diagnostics().wdWhy})` : "");
     },
   });
 

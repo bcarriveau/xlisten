@@ -2,8 +2,8 @@
 	"documentation": "https://github.com/FalconChristmas/fpp-plugin-Template/blob/master/PLUGININFO_FORMAT.md",
 	"repoName": "xlisten",
 	"name": "Phone Sync - show audio on visitors' phones (local, no cloud)",
-	"author": "Bill (TODO: name/handle)",
-	"description": "Plays your show's audio on visitors' phones in sync with the lights, over your own Wi-Fi. A MultiSync plugin follows the media FPP is playing (as player or remote) and serves a small web player plus your existing music files from this FPP; phones lock to the show with clock-offset estimation and gentle playback-rate correction. No cloud, no app, no audio upload.",
+	"author": "Bill (bcarriveau)",
+	"description": "Plays your show's audio on visitors' phones in sync with the lights, over your own Wi-Fi. A MultiSync plugin follows the media FPP is playing (as player or remote) and serves a small web player plus your existing music files from this FPP (or relays the timing to the Home Assistant add-on); phones lock to the show with clock-offset estimation and gentle playback-rate correction. No cloud, no app, no audio upload.",
 	"homeURL": "https://github.com/bcarriveau/xlisten",
 	"srcURL": "https://github.com/bcarriveau/xlisten.git",
 	"bugURL": "https://github.com/bcarriveau/xlisten/issues",
@@ -12,7 +12,9 @@
 	"releaseNotesStyle": "gitHistory",
 	"privacy": {
 		"summary": "Runs on this device only. Serves the show's music files and the name/position of the playing song to anyone who can reach this FPP on the plugin's port (default 8099) on your local network.",
-		"sends": [],
+		"sends": [
+			"Only if you set ForwardTo: the playing file name and position (about 50 small UDP packets per second, port 32399) to the host you enter, normally your own Home Assistant add-on on the local network. Nothing is sent anywhere else."
+		],
 		"collects": [],
 		"sensors": [],
 		"remoteAccess": "none",

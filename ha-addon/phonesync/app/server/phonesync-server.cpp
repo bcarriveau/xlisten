@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstring>
 #include <netinet/in.h>
+#include <poll.h>
 #include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -35,11 +36,12 @@
 #include <unistd.h>
 
 #include "Forward.h"
+#include "RelayIn.h"
 #include "Telemetry.h"
 #include "MiniServer.h"
 #include "SyncCore.h"
 
-#define PHONESYNC_VERSION "0.4.2"
+#define PHONESYNC_VERSION "0.5.0"
 
 using namespace phonesync;
 
@@ -75,27 +77,34 @@ static int udpSocket(int port, bool joinMulticast) {
     return s;
 }
 
-static void relayLoop(int port, SyncCore* core, Inputs* in) {
+static void relayLoop(int port, RelayIn* relay, Inputs* in) {
     int s = udpSocket(port, false);
     if (s < 0) return;
-    fprintf(stderr, "[phonesync] relay (PSYN) on udp :%d\n", port);
+    fprintf(stderr, "[phonesync] relay (PSYN v1/v2) on udp :%d\n", port);
     unsigned char buf[1600];
+    sockaddr_in peer{}; bool havePeer = false;
+    double nextPing = 0;
     while (g_run) {
-        ssize_t n = recv(s, buf, sizeof(buf), 0);
+        double now = steadyMs();
+        if (havePeer && now >= nextPing) {   // two-way clock sync with the plugin (it answers only if it speaks v2)
+            std::string b = encodeFwd2(relay->makePing(steadyMs()));
+            (void)!sendto(s, b.data(), b.size(), MSG_DONTWAIT, (sockaddr*)&peer, sizeof(peer));
+            nextPing = now + relay->nextPingDelayMs();
+        }
+        pollfd pf{ s, POLLIN, 0 };
+        int wait = havePeer ? (int)std::max(1.0, std::min(200.0, nextPing - steadyMs())) : 200;
+        if (poll(&pf, 1, wait) <= 0) continue;
+        sockaddr_in from{}; socklen_t fl = sizeof(from);
+        ssize_t n = recvfrom(s, buf, sizeof(buf), MSG_DONTWAIT, (sockaddr*)&from, &fl);
+        double arrival = steadyMs();
         FwdPacket p;
         if (n <= 0 || !decodeFwd(buf, (size_t)n, p)) continue;
-        in->relayPkts++;
-        in->lastRelay = steadyMs();
-        switch (p.kind) {
-        case FwdKind::MediaOpen: core->mediaOpen(p.file); break;
-        case FwdKind::MediaStart: core->mediaStart(p.file); break;
-        case FwdKind::MediaStop: core->mediaStop(p.file); break;
-        case FwdKind::MediaSync: core->mediaSync(p.file, p.seconds); break;
-        case FwdKind::SeqOpen: core->seqOpen(p.file); break;
-        case FwdKind::SeqStart: core->seqStart(p.file); break;
-        case FwdKind::SeqStop: core->seqStop(p.file); break;
-        case FwdKind::SeqSync: core->seqSync(p.file, p.frame, p.seconds); break;
+        if (p.kind != FwdKind::ClockPong) {
+            in->relayPkts++;
+            in->lastRelay = arrival;
+            if (!havePeer || from.sin_addr.s_addr != peer.sin_addr.s_addr || from.sin_port != peer.sin_port) { peer = from; havePeer = true; nextPing = 0; }
         }
+        relay->onPacket(p, arrival);
     }
     close(s);
 }
@@ -158,6 +167,7 @@ int main(int argc, char** argv) {
     signal(SIGINT, onSig); signal(SIGTERM, onSig); signal(SIGPIPE, SIG_IGN);
 
     SyncCore core(steadyMs);
+    RelayIn relay(&core);
     std::string music = cfg.musicDir;
     core.setSequenceAudioResolver([music](const std::string& seq) {
         std::string base = seq;
@@ -206,6 +216,7 @@ int main(int argc, char** argv) {
                    ",\"input\":{\"active\":\"" + src + "\",\"relayPackets\":" + std::to_string(in.relayPkts.load()) +
                    ",\"multisyncPackets\":" + std::to_string(in.multisyncPkts.load()) +
                    ",\"multisyncIgnoredWhileRelay\":" + std::to_string(in.multisyncIgnored.load()) + "}" +
+                   ",\"relay\":" + relay.json(steadyMs()) +
                    ",\"phones\":" + tel.json() +
                    ",\"multiSyncSending\":true,\"state\":" + core.snapshotJson() + "}";
         return true;
@@ -214,7 +225,7 @@ int main(int argc, char** argv) {
     if (!srv.start(&err)) { fprintf(stderr, "[phonesync] cannot start HTTP on %s:%d: %s\n", cfg.bindAddr.c_str(), cfg.port, err.c_str()); return 1; }
     fprintf(stderr, "[phonesync] %s: http on %s:%d, www=%s, music=%s\n", PHONESYNC_VERSION, cfg.bindAddr.c_str(), cfg.port,
             cfg.wwwDir.c_str(), cfg.musicDir.c_str());
-    std::thread tr(relayLoop, relayPort, &core, &in);
+    std::thread tr(relayLoop, relayPort, &relay, &in);
     std::thread tm;
     if (multisync) tm = std::thread(multisyncLoop, msPort, &core, &in);
     fprintf(stderr, "PHONESYNC_READY\n");

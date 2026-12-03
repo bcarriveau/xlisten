@@ -149,6 +149,46 @@ const p95 = (errs, t0) => { const a = errs.filter(([t]) => t >= t0).map(([, e]) 
     console.log("8 song start drops implausible drift; epoch change resyncs: ok");
   }
 
+  // 9. (0.5.0) global re-anchor budget: at most 3 audible (forced-seek) re-anchors per 5 min, across
+  //    all reasons; then soft ones with doubling backoff; reloads always allowed; forgiven after a quiet window
+  {
+    const a = stubAudio(); const c = mkClient(a);
+    T = 0; const audible = [];
+    for (const r of ["stuck-error", "rates-pinned", "one-sided", "clock-step", "ctx-jump"]) { T += 11000; c.reanchorPending = false; c._reanchor(r); audible.push(c.reanchorPending); }
+    check(audible.join() === "true,true,true,false,false", "budget: audible pattern " + audible.join());
+    check(c.stats.wdSuppressed === 2 && c.stats.reanchors === 5, "budget: suppressed count " + c.stats.wdSuppressed);
+    const d = c.diagnostics();
+    check(d.wdBudgetLeft === 0 && d.wdBackoffS > 0 && /\(soft\)/.test(d.wdWhy), "budget not in diagnostics " + JSON.stringify({ l: d.wdBudgetLeft, b: d.wdBackoffS, w: d.wdWhy }));
+    const src0 = a.srcSets; T += 11000; c._reanchor("load-stuck", { reload: true });
+    check(c.loadedFile === null && c.stats.wdSuppressed === 2, "budget: reload was suppressed");
+    T += 301000; c.reanchorPending = false; c._reanchor("stuck-error");
+    check(c.reanchorPending === true, "budget: not restored after a quiet window");
+    console.log(`9 re-anchor budget: audible ${audible.join(",")}, soft ${c.stats.wdSuppressed}, reload bypasses, restored after window: ok`);
+  }
+  // 10. (0.5.0) phone clock: weighted regression (offset + skew) vs the old lowest-RTT-wins, on a
+  //     simulated Wi-Fi link (rtt 8-60 ms, asymmetric) with the server clock running +150 ppm fast
+  {
+    const { ClockSync } = require("../www/sync-engine.js");
+    const r = (() => { let x = 99; return () => ((x = (x * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
+    const srv = (t) => 5000 + t * (1 + 150e-6);
+    const cs = new ClockSync(32, { maxAgeMs: 60000 });
+    let best = null; const oldWin = []; const eNew = [], eOld = [];
+    for (let t = 0; t < 180000; t += 2000) {
+      const up = 4 + r() * (r() < 0.3 ? 50 : 6), dn = 4 + r() * (r() < 0.3 ? 50 : 6), hold = 0.2;
+      const c0 = t, s = srv(t + up), rr = s + hold, c1 = t + up + hold + dn;
+      cs.add(c0, s, rr, c1);
+      const rtt = (c1 - c0) - (rr - s), off = ((s - c0) + (rr - c1)) / 2;
+      oldWin.push({ rtt, off, t: c1 }); while (oldWin.length > 12 || c1 - oldWin[0].t > 30000) oldWin.shift();
+      best = oldWin.reduce((m, x) => (x.rtt < m.rtt ? x : m));
+      if (t > 30000) for (const q of [500, 1000, 1999]) { const tt = c1 + q, truth = srv(tt) - tt; eNew.push(Math.abs(cs.offsetAt(tt) - truth)); eOld.push(Math.abs(best.off - truth)); }
+    }
+    const pct = (a, p) => a.slice().sort((x, y) => x - y)[Math.floor(p * a.length)];
+    console.log(`10 phone clock, simulated: |offset error| p50/p95 regression ${pct(eNew, .5).toFixed(2)}/${pct(eNew, .95).toFixed(2)} ms vs lowest-RTT ${pct(eOld, .5).toFixed(2)}/${pct(eOld, .95).toFixed(2)} ms, skew ${cs.skewPpm.toFixed(0)} ppm (true 150), ±${cs.uncMs.toFixed(2)} ms`);
+    check(Math.abs(cs.skewPpm - 150) < 40, "skew not estimated");
+    check(pct(eNew, .95) < pct(eOld, .95), "regression not better than lowest-RTT at p95");
+    check(cs.uncMs > 0 && cs.uncMs < 10, "uncertainty implausible");
+  }
+
   console.log(ok ? "\nRESULT: PASS" : "\nRESULT: FAIL");
   process.exit(ok ? 0 : 1);
 })();

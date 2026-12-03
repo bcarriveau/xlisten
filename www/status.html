@@ -50,6 +50,17 @@ function paint(cv, arr) {
   ctx.strokeStyle = Math.abs(last) < 30 ? "#47e07a" : Math.abs(last) < 80 ? "#e0c147" : "#ff5a5a";
   ctx.lineWidth = 2; ctx.stroke();
 }
+function relayText(r) {
+  if (!r || !r.packets) return "";
+  const c = r.clock || {}, t = r.timeline || {}, ra = t.residArrivalMs || {}, rf = t.residFppMs || {};
+  const pct = (n) => r.packets ? (100 * n / r.packets).toFixed(1) + "%" : "–";
+  return "\n\nFPP relay         PSYN v" + r.proto + (r.proto >= 2 ? "" : "  (plugin older than 0.5.0, or clock sync not answered yet)") +
+    "\n  timing from     " + (t.mode === "fpp-clock" ? "FPP clock (Wi-Fi delay removed)" : "packet arrival time (Wi-Fi delay included)") +
+    (c.pongs ? "\n  FPP clock sync  " + (c.synced ? "synced" : "not yet") + "   rtt " + c.rttMs + " ms   offset " + c.offsetMs + " ms   ±" + c.uncMs + " ms   skew " + c.skewPpm + " ppm" + (c.steps ? "   steps " + c.steps : "") : "") +
+    "\n  packets         " + r.packets + "   lost " + r.lost + " (" + pct(r.lost) + ")   reordered " + r.reordered + "   dup " + r.duplicates + "   stale " + r.stale + (r.fppRestarts ? "   FPP restarts " + r.fppRestarts : "") +
+    "\n  timeline jitter by arrival time rms " + (ra.rms ?? "–") + " / p95 " + (ra.p95 ?? "–") + " ms" +
+    (rf.n ? "   ->   by FPP clock rms " + rf.rms + " / p95 " + rf.p95 + " ms" : "");
+}
 async function poll() {
   const j = await (await fetch("/status.json", { cache: "no-store" })).json();
   const st = j.state || {};
@@ -65,13 +76,13 @@ async function poll() {
     "\nphones connected  " + (j.clients || 0) +
     "\nmedia sync rate   " + rate(m) +
     "\nsequence sync     " + rate(q) +
-    (j.multiSyncSending != null ? "\nMultiSync sending  " + (j.multiSyncSending ? "ON" : "OFF") : "");
+    (j.multiSyncSending != null ? "\nMultiSync sending  " + (j.multiSyncSending ? "ON" : "OFF") : "") + relayText(j.relay);
   const box = document.getElementById("phones");
   const iph = (j.phones || []).filter((p) => p.plat === "ios" || /iPhone|iPad|iPod/.test(p.ua || ""));
   const worst = iph.reduce((m, p) => (p.errMs == null ? m : Math.max(m, Math.abs(p.errMs))), 0);
   document.getElementById("ios").textContent = iph.length ? "iPhones/iPads connected: " + iph.length + "   worst sync error " + worst.toFixed(0) + " ms" + (worst > 30 ? "   ⚠ check them" : "") : "";
   const wdp = (j.phones || []).filter((p) => p.reanchors > 0);
-  document.getElementById("wd").textContent = wdp.length ? "Self-repairs (watchdog re-anchors): " + wdp.map((p) => (p.name || ("phone-" + p.id)) + " ×" + p.reanchors + " [" + (p.wdWhy || "") + "]").join("   ") : "";
+  document.getElementById("wd").textContent = wdp.length ? "Self-repairs (watchdog re-anchors): " + wdp.map((p) => (p.name || ("phone-" + p.id)) + " ×" + p.reanchors + (p.wdSuppressed ? " (" + p.wdSuppressed + " soft, over budget)" : "") + " [" + (p.wdWhy || "") + "]").join("   ") : "";
   const list = j.phones || [];
   const seen = new Set();
   list.forEach((p) => {
@@ -121,7 +132,8 @@ async function poll() {
       (p.route ? `output ${p.route}${p.streamExtraMs ? " (+" + p.streamExtraMs + " ms est.)" : ""}  context ${f(p.ctxState)}  page ${f(p.vis)}\n` +
                  `interruptions ${f(p.stalls)}  recovered ${f(p.resumes)}  resyncs ${f(p.resyncs)}\n` : "") +
       (p.reanchors != null ? `watchdog re-anchors ${p.reanchors}${p.wdWhy ? " (" + p.wdWhy + ")" : ""}  of session ${f(p.upS, " s")}\n` +
-                 `clock steps ${f(p.clockSteps)}  latency steps ${f(p.latSteps)}  context jumps ${f(p.ctxJumps)}  drift resets ${f(p.driftResets)}\n` : "") +
+                 `re-anchor budget left ${f(p.wdBudgetLeft)}  soft (suppressed) ${f(p.wdSuppressed)}  backoff ${f(p.wdBackoffS, " s")}\n` +
+                 `clock steps ${f(p.clockSteps)}  ±${f(p.clkUncMs, " ms")}  skew ${f(p.clkSkewPpm, " ppm")}  latency steps ${f(p.latSteps)}  context jumps ${f(p.ctxJumps)}  drift resets ${f(p.driftResets)}\n` : "") +
       (p.rateChanges != null ? `rate changes ${p.rateChanges}  stalled-by-rate-change ${p.rateHiccups || 0}${p.rateUnsafe ? " (seek-only)" : ""}\n` : "") +
       `drift ${f(p.driftPpm, " ppm")}  seeks ${f(p.seeks)}\nrates ${p.rh || "–"}\n${dev} ${br}` :
       "(old player: no diagnostics - reload the phone page)";
