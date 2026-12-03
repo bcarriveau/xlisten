@@ -82,6 +82,17 @@ the route check and the offset are still applied after closing. `demo/mic-track-
 (fake capture device): the previous code fails its clean-run check, the fix passes it, and an early-ended mic, a changed mic id and a
 70 ms output shift are still rejected.
 
+## 0.6.4: show-relative, first real-phone run and what was wrong in the simulation
+Real run (Android, Bluetooth speaker ~306 ms output delay, FM radio beside it): captures x, x, x, one clean reading of -41.5 ms, nothing
+applied. Findings: (1) the Details labels were the beep labels (engine null, tries x, mic delay assumed, Bluetooth guess no): fixed; the
+mode does not use the microphone delay at all. (2) The simulation could not have caught real problems: its music repeated every
+second (ambiguous), its simulated phone was not connected to the room after the first second, and the "phone" detector accepted
+residue 4 ms from the radio's peak (a false "two sources" answer when the phone was inaudible). All three fixed; with non-periodic
+music (`tools/make-nonperiodic-media.py`, `--only listen` / `--only auto`) the simulated 210 ms phone-vs-radio gap measures 196-211 ms.
+(3) One tap now does up to 4 captures until two agree within 20 ms. Real-phone behaviour with the radio and the Bluetooth speaker
+side by side is still unproven: only the arrival *difference* matters, so close speakers are fine, but the phone's sound must be loud
+enough to stand out from the radio when it is not muted (the first half of each capture).
+
 ## Cars, Bluetooth, CarPlay
 - It measures what comes out of the chosen output, so Bluetooth/car delay is included. Connect the phone to the car/headset
   first, then tap Auto-sync with the phone near the cabin speakers.
