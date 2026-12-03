@@ -125,6 +125,7 @@ const runCal = async (page, mode, waitMs) => {
       check(r.measure && r.measure.nBursts >= 7, label + " " + extra + ": at least 7 of 8 beeps found");
       info(r.ok || r.noCorrection, label + " " + extra + ": a result was accepted (" + (r.reasons || []).join("; ") + ")");
       // the page's engine keeps its sync while the beeps run (the show was muted, not stopped)
+      await page.waitForTimeout(9000);   // the applied offset is a deliberate shift: give the engine time to settle on it
       const err = await page.evaluate(() => window.phonesync.client.lastErr);
       info(err == null || Math.abs(err * 1000) < 60, label + " " + extra + ": the player still in sync afterwards (err " + (err && (err * 1000).toFixed(0)) + " ms)");
       await ctx.close();
