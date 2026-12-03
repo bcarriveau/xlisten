@@ -524,12 +524,12 @@
         const showPosAtCtx = (tc) => cl.showPositionAtPerf((tc - C.b) / C.a);
         const slice = (arr, t0, t1) => arr.subarray(Math.max(0, Math.round(t0 * fs)), Math.min(arr.length, Math.round(t1 * fs)));
         const win = (rs, re, refOff, refLen) => {   // recording [rs, re) seconds; reference = file [pos(rs)+refOff, +refLen)
-          const p = showPosAtCtx(a.t0 + rs); if (p === null || !isFinite(p)) return null;
-          const r0 = Math.round((p + refOff) * refAudio.fs); if (r0 < 0 || r0 + refLen * refAudio.fs > refAudio.samples.length) return null;
+          const p = showPosAtCtx(a.t0 + rs); if (p === null || !isFinite(p)) { A.winWhy = "no show position"; return null; }
+          const r0 = Math.round((p + refOff) * refAudio.fs); if (r0 < 0 || r0 + refLen * refAudio.fs > refAudio.samples.length) { A.winWhy = "show position " + p.toFixed(1) + " s of " + (refAudio.samples.length / refAudio.fs).toFixed(1) + " s"; return null; }
           return { rec: slice(a.samples, rs, re), ref: refAudio.samples.subarray(r0, r0 + Math.round(refLen * refAudio.fs)) };
         };
         const wA = win(0.2, 5.2, 0.5, 3.0), wB = win(6.5, 11.5, 0.5, 3.0);
-        if (!wA || !wB) { A.level = "low"; A.reasons = ["the show song is too short or just ended: try again while a longer song is playing"]; return A; }
+        if (!wA || !wB) { A.level = "low"; A.reasons = ["the show song is too short or just ended (" + (A.winWhy || "?") + "): try again while a longer song is playing"]; return A; }
         if (root.__xlDump) root.__xlDump = { fs, refFs: refAudio.fs, recA: Array.from(wA.rec), recB: Array.from(wB.rec), refA: Array.from(wA.ref), refB: Array.from(wB.ref) };   // test/debug hook
         const m = XL.locateDualAB(wA.rec, wB.rec, wA.ref, wB.ref, fs, { searchLo: 0.15 * fs, searchHi: 1.6 * fs });
         A.measure = { refZ: m.refZ, phoneZ: m.phoneZ, ratio: m.ratio, gamma: m.gamma, two: m.two };

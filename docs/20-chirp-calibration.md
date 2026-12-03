@@ -72,8 +72,8 @@ mic alone; Bluetooth start-up latency also differs between runs. What changed:
   steps, with the output claim used; if voice processing is reported on, the page re-applies the constraints once and, if it stays
   on, never says "high".
 - **Show-relative is now the main Auto-sync** (beeps are the fallback): see `_runListen` / `decideDual`. Both sounds are in one capture so
-  the arrival difference is the offset with no mic or output-latency assumption. Two captures must agree. Still **Beta**: simulated
-  only; the earlier real-audio-loop test failed, so it refuses when it cannot hear two separate sources.
+  the arrival difference is the offset with no mic or output-latency assumption. Two captures must agree. Still **Beta, not validated**: in the simulated room with the
+  harness music it did not measure the injected delay correctly (it refused: halves disagreed / second source not heard; same with the 0.6.1 code, so not a regression), and the earlier real-audio-loop test failed. It refuses rather than applies when it cannot hear two separate sources.
 
 **Bug found by an outside reviewer and confirmed:** in the 0.6.2 pre-release the microphone's state was checked after it had been stopped
 (`track.stop()` sets `readyState` to "ended" immediately), so every clean run on a real phone failed with "the microphone stopped or
