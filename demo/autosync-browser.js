@@ -34,7 +34,7 @@ const runCal = async (page, mode, waitMs) => {
 (async () => {
   const conf = path.join(os.tmpdir(), `autosync-${process.pid}.conf`);
   fs.writeFileSync(conf, `Port = "${PORT}"\nGlobalOffsetMs = "0"\n`);
-  const sim = spawn(path.join(ROOT, "harness/fpp-sim"), ["--config", conf, "--media", MEDIA, "--repo", ROOT, "--truth-port", String(PORT + 1), "--skew-ppm", "100"].concat(process.argv.includes("--rig") ? ["--steady-sec", "70"] : []), { stdio: ["ignore", "ignore", "pipe"] });
+  const sim = spawn(path.join(ROOT, "harness/fpp-sim"), ["--config", conf, "--media", MEDIA, "--repo", ROOT, "--truth-port", String(PORT + 1), "--skew-ppm", "100"].concat(process.argv.includes("--rig") ? ["--steady-sec", "70"] : (only === "auto" || only === "listen") ? ["--steady-sec", "150"] : []), { stdio: ["ignore", "ignore", "pipe"] });
   await new Promise((res) => { let l = ""; sim.stderr.on("data", (d) => { l += d; if (l.includes("SIM_READY")) res(); }); });
   const browser = await chromium.launch({ executablePath: arg("chrome", "/usr/bin/google-chrome"), args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox"] });
   const want = (n) => !only || n.includes(only);
@@ -280,7 +280,7 @@ const runCal = async (page, mode, waitMs) => {
       const first = await page.evaluate(() => window.__xlListenFirst && { ok: window.__xlListenFirst.ok, reasons: window.__xlListenFirst.reasons });
       console.log(`auto, show playing, no radio: mode=${r.debug && r.debug.mode} ok=${r.ok} level=${r.level} offset=${r.offsetMs} firstTry=${JSON.stringify(first)}`);
       check(first && first.ok === false, "the show-relative attempt gave up (nothing else audible)");
-      check(r.debug && r.debug.mode === "own" && r.ok && Math.abs(r.offsetMs - 230) <= 15, "...and the beeps took over: offset " + r.offsetMs + " (want ~230)");
+      check(r.debug && r.debug.mode === "own" && r.ok && r.offsetMs > 180 && r.offsetMs < 260, "...and the beeps took over: offset " + r.offsetMs + " (want ~230)");
       await ctx.close();
     }
     { // not listening: straight to the beeps

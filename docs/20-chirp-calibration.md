@@ -57,6 +57,31 @@ An outside review of 0.6.0 made these claims. Verdict, with how it was checked:
 | Desktop loop test proves the change, not the absolute latency | **Confirmed** (the rig measures the *difference* for +7 loopback stages). |
 | Real phones, iPhone, cars untested | **Confirmed**: still untested. |
 
+## 0.6.3: real-phone data and the mic-state bug
+**Real phone (Android 10 Chrome, Bluetooth speaker, output claim about 191 ms, saved "mic delay" 360 ms from 0.6.1):** Auto-sync gave
+-180 ms then -115 ms, both labelled "+-15, high confidence". Bluetooth is never early, so both are wrong, and a 65 ms spread between two
+runs of the same setup shows the beeps are not repeatable there. Causes that fit (not separable from one phone): the 360 ms baseline
+is mic path + the built-in speaker's own output-latency error (+ voice processing if the phone ignores the constraints), not the
+mic alone; Bluetooth start-up latency also differs between runs. What changed:
+- On an output the phone says is delayed 130 ms or more, the beeps are **never applied** (`needShowRelative`); an answer below -30 ms is
+  rejected as **tune by ear** (`tuneByEar`). Unit tests: `test/autosync-gating-test.js`.
+- **Confidence = actual agreement.** Readings must agree within 25 ms (15 in show-relative mode), "high" needs <= 10 ms; +- is never below
+  the spread; the spread and readings are reported. (Before, one run's own score was labelled "high" and the +-15 was a constant.)
+- Saved 0.6.1 mic delays are deleted on load (storage key `phonesync.micLat.v2`). The baseline is only used for non-Bluetooth outputs.
+- `track.getSettings()` (echo cancellation, noise suppression, auto gain, latency, sample rate, channels, device id) is shown for both
+  steps, with the output claim used; if voice processing is reported on, the page re-applies the constraints once and, if it stays
+  on, never says "high".
+- **Show-relative is now the main Auto-sync** (beeps are the fallback): see `_runListen` / `decideDual`. Both sounds are in one capture so
+  the arrival difference is the offset with no mic or output-latency assumption. Two captures must agree. Still **Beta**: simulated
+  only; the earlier real-audio-loop test failed, so it refuses when it cannot hear two separate sources.
+
+**Bug found by an outside reviewer and confirmed:** in the 0.6.2 pre-release the microphone's state was checked after it had been stopped
+(`track.stop()` sets `readyState` to "ended" immediately), so every clean run on a real phone failed with "the microphone stopped or
+switched" (the simulated room has no real track, so the suite could not see it). The state and device id are now read before stopping;
+the route check and the offset are still applied after closing. `demo/mic-track-state-test.js` uses Chrome's real `getUserMedia`
+(fake capture device): the previous code fails its clean-run check, the fix passes it, and an early-ended mic, a changed mic id and a
+70 ms output shift are still rejected.
+
 ## Cars, Bluetooth, CarPlay
 - It measures what comes out of the chosen output, so Bluetooth/car delay is included. Connect the phone to the car/headset
   first, then tap Auto-sync with the phone near the cabin speakers.
@@ -66,13 +91,13 @@ An outside review of 0.6.0 made these claims. Verdict, with how it was checked:
   remains a manual starting point.
 - Plain FM radio: the lights and the FM radio are effectively on time (`docs/09`), so the phone is the one to move.
 
-## Experimental: "listen to the radio / speakers"
+## Show-relative "listen to the radio / speakers" (Beta; first choice since 0.6.3)
 The phone and a radio/speaker play the same show; the phone mutes itself for the second half so the two can be told apart,
 and it measures phone-vs-radio directly (no microphone-delay term). `tools/make-marker.js` makes a 24 s marker file for FPP
 to play (chirps spaced so that no shift up to 1.2 s lines up two bursts). **It works in the simulation but failed the real
 audio-loop test** (the window with both sounds did not correlate, so the halves disagreed). It therefore refuses rather than
 guess (it never applied a wrong number in any real-loop run, except one early run on periodic synthetic music that reported
-"0 ms"; an exclusion zone around the radio's own peak was added afterwards). Treat it as unfinished; use the chirp button.
+"0 ms"; an exclusion zone around the radio's own peak was added afterwards). Treat it as Beta: the big Auto-sync button tries it first and falls back to the beeps; it never applies from one capture.
 
 ## What was tested (and how real it is)
 | Test | What it is | Result |
