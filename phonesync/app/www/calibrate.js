@@ -344,6 +344,68 @@
     const noise = Math.max(1e-9, blocks[Math.floor(blocks.length / 2)]);
     return 20 * Math.log10(sig / noise);
   }
+  // ---- 0.6.11: the capture-timestamp measurement ------------------------------------------------------------------------------------------------
+  // Real data (Android 10, Chrome 158, Bluetooth speaker; the mic test of 0.6.10): the loop "scheduled start -> heard", timed with the capture
+  // timestamps of MediaStreamTrackProcessor, was 38 ms on the phone's own speaker and 332 ms on Bluetooth, the same for all three test signals.
+  // Chrome's own output claim cannot be used while the microphone is open (8 ms during the Bluetooth run: call mode), and the Web Audio graph clock
+  // carries the microphone's input buffering and the 800-5500 Hz sweep is biased on a call-mode link.  So:
+  //   differential D = Bluetooth loop - speaker loop           (the delay Bluetooth adds, microphone path cancelled; 332 - 38 = 294)
+  //   total T        = D + the speaker's own output claim      (Chrome's claim on the phone speaker, read BEFORE the mic opened, is trustworthy there)
+  //   claim check    = T - the Bluetooth claim read from normal playback BEFORE the mic opened
+  // < confirmMs apart: Chrome's estimate is already right (nothing changed); otherwise T becomes the verified total (calibrated mode).
+  // readings: [{signal, loopMs, nBursts, graphLoopMs}], base: {loopMs, claimMs, graphLoopMs}, preClaim: {ms, stable, src} | null.
+  const CAP_LIMITS = { agreeMs: 10, closeMs: 5, confirmMs: 25, crossMs: 50, minBursts: 6, maxLoopMs: 1500, maxTotalMs: 700, minTotalMs: -50, baseMaxLoopMs: 400 };
+  const capGood = (readings, o) => (readings || []).filter((r) => r && isFinite(r.loopMs) && r.loopMs > 0 && r.loopMs < o.maxLoopMs && (r.nBursts == null || r.nBursts >= o.minBursts));
+  // the closest pair of readings (from two different signals when asked)
+  function capPair(good, needTwoSignals) {
+    let pair = null;
+    for (let i = 0; i < good.length; i++) for (let j = i + 1; j < good.length; j++) {
+      if (needTwoSignals && good[i].signal === good[j].signal) continue;
+      const d = Math.abs(good[i].loopMs - good[j].loopMs); if (!pair || d < pair.d) pair = { a: good[i], b: good[j], d };
+    }
+    return pair;
+  }
+  function pickCapturePair(readings, needTwoSignals, o) { o = Object.assign({}, CAP_LIMITS, o || {}); const g = capGood(readings, o); return { good: g, pair: g.length >= 2 ? capPair(g, !!needTwoSignals) : null }; }
+  function decideCapture(inp, o) {
+    o = Object.assign({}, CAP_LIMITS, o || {});
+    const R = { ok: false, level: "low", action: "none", reasons: [], needBaseline: false, loopMs: null, spreadMs: null, differentialMs: null, totalMs: null, claimDiffMs: null, preClaimMs: null, crossCheck: null };
+    const good = capGood(inp.readings, o);
+    R.nGood = good.length;
+    if (good.length < 2) { R.reasons.push(good.length ? "only one clean capture-timestamp reading (" + Math.round(good[0].loopMs) + " ms): two are needed" : "no clean capture-timestamp reading"); return R; }
+    const pair = capPair(good, !!inp.needTwoSignals);
+    if (!pair) { R.reasons.push("two readings from two DIFFERENT test signals are needed and only one signal was heard cleanly"); return R; }
+    R.spreadMs = pair.d; R.readings = good.map((r) => ({ signal: r.signal, loopMs: Math.round(r.loopMs * 10) / 10 }));
+    if (pair.d > o.agreeMs) { R.reasons.push("the readings disagree (" + good.map((r) => (r.signal ? r.signal + " " : "") + Math.round(r.loopMs) + " ms").join(", ") + "): noise, movement or an unsteady link. Nothing was changed"); return R; }
+    R.loopMs = (pair.a.loopMs + pair.b.loopMs) / 2; R.signals = [pair.a.signal, pair.b.signal];
+    const base = inp.base;
+    if (!base || !isFinite(base.loopMs)) { R.needBaseline = true; R.reasons.push("this phone's speaker baseline is missing (do the one-time speaker step first)"); return R; }
+    if (base.loopMs > o.baseMaxLoopMs) { R.needBaseline = true; R.reasons.push("the saved speaker baseline (" + Math.round(base.loopMs) + " ms) is too long to be the phone's own speaker: measure it again with Bluetooth off"); return R; }
+    R.baseLoopMs = base.loopMs;
+    R.differentialMs = R.loopMs - base.loopMs;
+    R.baseClaimKnown = isFinite(base.claimMs);
+    R.totalMs = R.differentialMs + (R.baseClaimKnown ? base.claimMs : 0);
+    if (!R.baseClaimKnown) R.reasons.push("the speaker's own output delay was not recorded with the baseline, so the total is the differential alone");
+    if (R.totalMs < o.minTotalMs || R.totalMs > o.maxTotalMs) { R.reasons.push("the measured delay (" + Math.round(R.totalMs) + " ms) is outside what is plausible"); return R; }
+    // cross-check with the older Web Audio graph-clock detector (same signals): its Bluetooth - speaker differential should be about the same
+    if (pair.a.graphLoopMs != null && pair.b.graphLoopMs != null && base.graphLoopMs != null) {
+      const gd = (pair.a.graphLoopMs + pair.b.graphLoopMs) / 2 - base.graphLoopMs;
+      R.crossCheck = { graphDifferentialMs: gd, diffMs: gd - R.differentialMs, consistent: Math.abs(gd - R.differentialMs) <= o.crossMs };
+      if (!R.crossCheck.consistent) R.reasons.push("the Web Audio graph detector reads " + Math.round(gd) + " ms for the same differential (" + Math.round(Math.abs(gd - R.differentialMs)) + " ms apart): its clock includes the microphone's buffering; the capture-timestamp value is used");
+    } else R.crossCheck = { graphDifferentialMs: null, diffMs: null, consistent: null };
+    const pc = inp.preClaim;
+    if (pc && isFinite(pc.ms)) { R.preClaimMs = pc.ms; R.preClaimStable = pc.stable !== false; R.preClaimSrc = pc.src || null; R.claimDiffMs = R.totalMs - pc.ms; }
+    const tidy = Math.round(R.totalMs);
+    R.ok = true;
+    R.action = R.claimDiffMs != null && Math.abs(R.claimDiffMs) < o.confirmMs ? "confirmed" : "apply";
+    if (R.action === "apply") R.applyTotalMs = tidy;
+    const strong = pair.d <= o.closeMs && (pair.a.nBursts == null || (pair.a.nBursts >= 7 && pair.b.nBursts >= 7)) && !(R.crossCheck && R.crossCheck.consistent === false) && !!pc && R.preClaimStable;
+    R.level = strong ? "high" : "ok";
+    if (!pc) R.reasons.push("no claim from normal playback was available before the microphone opened (start listening first for a better comparison)");
+    else if (!R.preClaimStable) R.reasons.push("the claim before the microphone opened was not steady (range " + (pc.rangeMs != null ? pc.rangeMs + " ms" : "?") + ")");
+    if (inp.callShiftMs != null && Math.abs(inp.callShiftMs) > 40) R.callMode = true;
+    return R;
+  }
+
   // ---- 0.6.10: what did the microphone actually deliver?  (stage 1 of the mic test) ---------------------------------------------------------
   // Block RMS in dBFS over 50 ms blocks: the loudest block, the median ("typical") and the 10th percentile ("noise floor"), the peak,
   // the share of all-zero blocks (a muted / dead input) and of clipped samples.
@@ -550,6 +612,6 @@
   }
 
   const api = { fft, nextPow2, DEFAULTS, makeChirp, makeTrain, makeMarker, xcorr, robustSigma, peakIn, locateTrain, locateDualAB, decimate,
-                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs, SIGNALS, makeSignal, makeCodedNoise, recStats, spectrogram };
+                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs, SIGNALS, makeSignal, makeCodedNoise, recStats, spectrogram, decideCapture, pickCapturePair, CAP_LIMITS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLCal = api;
 })(typeof self !== "undefined" ? self : this);

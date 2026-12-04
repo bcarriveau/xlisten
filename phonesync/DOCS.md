@@ -138,6 +138,13 @@ Open `/mic-test.html` on the same address as the player (use the **https** one, 
 5. Optional: **listen for external chirps** on this phone while a second phone presses **Play test signal**; and the same page in Firefox on the same phone (Firefox has no capture-timestamp reader, the rest works).
 Test signals: the short sweep Auto-sync uses today, a longer low sweep and a coded-noise burst; "compare all three" runs them in one go (about 30 s). Auto-sync itself can be told to use another one by adding `&signal=sweep400` or `&signal=noise500` (and `&mic=strict`) to the player address.
 
+## 7. Measuring a Bluetooth speaker or car (0.6.11, Chrome on Android)
+1. **One time per phone:** turn Bluetooth OFF so the sound comes from the phone speaker, open the Auto-sync box and tap **Step 1: turn Bluetooth OFF for 5 s, then tap here to measure this phone** (quiet room, about 20 s). It is remembered for this phone (and this microphone setup).
+2. **Every time after that:** connect the Bluetooth speaker or car, start the show, tap **Step 2: connect Bluetooth / car, then tap here to Auto-sync** in the Auto-sync box (about 20 s). One tap.
+3. **Check by ear against the lights.** If Chrome's own estimate is within 25 ms of the measurement, it says *Chrome's estimate is already right, nothing changed*. Otherwise it applies the measured total (calibrated mode) and shows what it measured and what Chrome said; **Undo** puts it back. If it sounds right, tap **Sounds right, remember this**.
+4. **Car (Bluetooth or Android Auto):** same one tap. The delay can change from drive to drive, so measure again each drive.
+Details (under the Auto-sync box) lists the loops, the speaker baseline, the claim before the mic, the difference and the decision. The Timing log records every measurement, and every Chrome claim read that was ignored (flicker, a read right after the page came back).
+
 ## Options
 | Option | Default | Meaning |
 |---|---|---|

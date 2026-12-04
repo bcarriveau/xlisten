@@ -361,7 +361,7 @@ const runCal = async (page, mode, waitMs) => {
     const dbg = await page.evaluate(() => document.getElementById("caldbg").textContent);
     console.log(`MediaStreamTrackProcessor: ${has}; raw=${r.rawMs && r.rawMs.toFixed(1)} capTs=${JSON.stringify(r.debug && r.debug.capTs)} callShift=${JSON.stringify(r.debug && r.debug.callShift)}`);
     console.log("  " + (dbg.split("\n").filter((l) => /capture times|call-mode/.test(l)).join("\n  ")));
-    check(r.rawMs != null && r.error == null, "the beep measurement still works with the capture tap running");
+    check((r.rawMs != null || (r.debug && r.debug.capFlow)) && r.error == null, "the beep measurement still works with the capture tap running");
     check(/capture times/.test(dbg), "Details shows the capture-time line");
     // 0.6.7: raw mic recording export (local download, nothing uploaded)
     await page.click("#caldetails > summary").catch(() => {});
@@ -385,6 +385,56 @@ const runCal = async (page, mode, waitMs) => {
     if (has === "function") check(r.debug.capTs && r.debug.capTs.available && r.debug.capTs.loops.some((x) => typeof x === "number" && x > 100 && x < 600), "capture-timestamp loop still reported although the primary failed: " + JSON.stringify(r.debug.capTs));
     else check(r.debug.capTs && /not supported/.test(r.debug.capTs.why), "no MediaStreamTrackProcessor: reported as unsupported");
     await ctx.close();
+  }
+  // ---- 0.6.11: capture-timestamp Auto-sync: one-time phone-speaker baseline, then one tap on "Bluetooth" ------------------------------------------
+  // Bill's real numbers: speaker capture loop 38 ms, Bluetooth 332 ms -> differential 294 ms; while the mic was open Chrome's claim fell (call mode).
+  if (only === "capflow") {
+    const room = { extraDelayMs: 38, micDelayMs: 0, noise: 0.01, gain: 0.5, capTs: true, routeJumpMs: -280 };
+    const { ctx, page } = await open(browser, ANDROID, room, `http://127.0.0.1:${PORT}/?debug=1`);
+    const has = await page.evaluate(() => typeof MediaStreamTrackProcessor);
+    if (has !== "function") { console.log("  MediaStreamTrackProcessor missing in this Chrome: skipped"); await ctx.close(); }
+    else {
+      await page.click("#go"); await page.waitForTimeout(7000);
+      const runCap = async (which) => {
+        if (!(await page.evaluate(() => document.getElementById("calbeta").open))) await page.click("#calbeta > summary");
+        if (which === "own") { if (!(await page.evaluate(() => document.getElementById("calmore").open))) await page.click("#calmore summary"); await page.click("#calbeeps"); } else await page.click("#calmicbtn");
+        await page.waitForFunction(() => window.__xlLastCal, null, { timeout: 150000 });
+        return page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; const w = window.phonesync.wap, d = r.debug || {};
+          return { ok: r.ok, level: r.level, capFlow: r.capFlow, dec: r.capDecision || null, base: r.capBase || null, confirmed: !!r.confirmed, applied: !!r.applied, appliedTotal: r.appliedTotalMs, routeChanged: !!r.routeChanged, needBaseline: !!r.needBaseline, reasons: r.reasons, signals: Array.isArray(r.attempts) ? r.attempts.map((a) => a.signal) : [],
+            mode: w.mode, verified: w.verifiedMs, applWap: w.audibleLatency, msg: document.getElementById("calmsg").textContent, dbg: document.getElementById("caldbg").textContent, undoShown: !document.getElementById("calundo").hidden, cf: d.capFlow, saved: localStorage.getItem("phonesync.capBase.v1"), callShift: r.route && r.route.callShiftMs }; });
+      };
+      console.log("no speaker baseline yet");
+      let r = await runCap("own");
+      check(r.capFlow && r.needBaseline && r.mode === "automatic" && /Step 1/.test(r.msg), "Bluetooth tap without a baseline: asks for the one-time speaker step, changes nothing (" + r.msg.slice(0, 90) + ")");
+      console.log("one-time speaker baseline (38 ms)");
+      r = await runCap("mic");
+      console.log("  " + JSON.stringify({ ok: r.ok, base: r.base, signals: r.signals, reasons: r.reasons }));
+      check(r.ok && r.base && r.base.loopMs > 90 && r.base.loopMs < 130 && r.base.signals.length === 2 && r.base.signals[0] !== r.base.signals[1], "baseline saved from two different signals: loop " + (r.base && r.base.loopMs) + " ms (38 ms of room delay + ~72 ms of the simulated player/capture path)");
+      check(r.saved && JSON.parse(r.saved).label !== undefined && /two signals|capture/.test(r.dbg) , "stored with its strict capture setup; Details shows the capture method");
+      const claimSpeaker = r.base && r.base.claimMs;
+      console.log("Bluetooth tap, loop 332 ms, the claim falls while the mic is open");
+      await page.evaluate(() => { window.__xlSimRoom.extraDelayMs = 332; window.__xlSimRoom.routeJumpMs = -280; window.__realPre = window.phonesync.wap.preMicClaim.bind(window.phonesync.wap); window.phonesync.wap.preMicClaim = () => ({ ms: 135, n: 60, rangeMs: 4, stable: true, src: "playback" }); });   // Chrome claimed 135 before the mic: wrong (true ~324)
+      r = await runCap("own");
+      console.log("  " + JSON.stringify({ ok: r.ok, level: r.level, diff: r.dec && r.dec.differentialMs, total: r.dec && r.dec.totalMs, claimDiff: r.dec && r.dec.claimDiffMs, action: r.dec && r.dec.action, mode: r.mode, verified: r.verified, signals: r.signals, route: r.routeChanged, callShift: r.callShift }));
+      check(r.ok && !r.routeChanged, "the call-mode drop of Chrome's claim (" + r.callShift + " ms) does not refuse the measurement");
+      check(r.dec && Math.abs(r.dec.differentialMs - 294) < 12, "differential Bluetooth - speaker = " + (r.dec && r.dec.differentialMs.toFixed(1)) + " ms (294)");
+      check(r.dec && Math.abs(r.dec.totalMs - (r.dec.differentialMs + (claimSpeaker || 0))) < 0.5, "total = differential + the speaker's own claim " + claimSpeaker + " = " + (r.dec && r.dec.totalMs.toFixed(1)));
+      check(r.dec && r.dec.action === "apply" && r.applied && r.mode === "calibrated" && Math.abs(r.verified - r.appliedTotal) < 0.6 && Math.abs(r.applWap * 1000 - r.verified) < 1, "Chrome said 135 ms before the mic: the measured total " + r.appliedTotal + " ms is the verified total (calibrated mode, player holds " + (r.verified && r.verified.toFixed(0)) + ")");
+      check(r.dec.signals && r.dec.signals[0] !== r.dec.signals[1] && r.undoShown, "two different signals agreed (" + (r.dec.signals || []).join(" + ") + "), Undo is offered");
+      check(/capture timestamps/.test(r.dbg) && /decision         APPLIED/.test(r.dbg) && /claim before mic/.test(r.dbg), "Details shows the capture method, the claim before the mic and the decision");
+      check(/Measured \d+ ms of delay; Chrome said 135 ms/.test(r.msg) && /Car: re-measure/.test(r.msg), "the message says measured / Chrome said / difference and the car note: " + r.msg.slice(0, 120));
+      await page.click("#calundo"); const afterUndo = await page.evaluate(() => ({ mode: window.phonesync.wap.mode, msg: document.getElementById("calmsg").textContent }));
+      check(afterUndo.mode === "automatic" && /Back to what you had/.test(afterUndo.msg), "Undo returns to automatic mode");
+      console.log("Bluetooth tap again, Chrome's pre-mic claim 305 ms (the real one): confirmed, nothing changes");
+      await page.evaluate(() => { window.phonesync.wap.preMicClaim = () => ({ ms: 305, n: 60, rangeMs: 4, stable: true, src: "playback" }); });
+      const claimBase = claimSpeaker || 0;
+      await page.evaluate((c) => { window.__xlSimRoom.extraDelayMs = Math.max(0, 305 - c + 38 + 8); }, claimBase);   // total = loop - 38 + speaker claim = 305 + 8 -> 8 ms from Chrome's claim
+      r = await runCap("own");
+      console.log("  " + JSON.stringify({ ok: r.ok, total: r.dec && r.dec.totalMs, claimDiff: r.dec && r.dec.claimDiffMs, action: r.dec && r.dec.action, mode: r.mode }));
+      check(r.ok && r.dec.action === "confirmed" && r.confirmed && !r.applied && r.mode === "automatic" && !r.undoShown, "within 25 ms of Chrome's claim: confirmed, automatic mode kept, nothing applied");
+      check(/Chrome\u2019s estimate is already right, nothing changed/.test(r.msg) || /already right, nothing changed/.test(r.msg), "message: " + r.msg.slice(0, 100));
+      await ctx.close();
+    }
   }
   // ---- 0.6.7: Reset audio clock (new AudioContext, no page refresh) ----------------------------------------------------------------------
   if (only === "clock") {

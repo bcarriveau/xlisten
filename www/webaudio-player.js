@@ -73,6 +73,7 @@
       this._lastRead = { ts: -1e9, fb: -1e9 }; this._lastTs = null;
       this.lockClaim = opts.lockClaim === true;   // 0.6.8: OFF by default (?lock=1 turns it on); 0.6.7 had it on, which could keep a wrong first reading
       this._verified = null; this._claimLat = null; this.audibleLatency = null;
+      this._ring = []; this._micHold = null;      // 0.6.11: recent claims (for the "claim before the mic opened") and the mic-open hold
       this._lock = null; this.lockedMs = null; this.rawMs = null; this.lockIgnored = 0; this.latEvents = [];
       this._devSince = 0; this._devLogged = false; this._lowSince = 0;
       this.getStored = opts.getStored || null;    // () => seconds | null | undefined(not known yet): the delay stored for this speaker (0.6.7)
@@ -101,12 +102,15 @@
       } catch (e) {}
       return { state: c.state, outMs: r(this.outputLatency == null ? null : this.outputLatency * 1000), baseMs: r(this.baseLatency == null ? null : this.baseLatency * 1000),
         tsMs: r(ots), rawMs: r(this.rawMs), claimMs: r(this.audibleLatency == null ? null : this.audibleLatency * 1000), browserClaimMs: r(this._claimLat == null ? null : this._claimLat * 1000), mode: this.mode, verMs: r(this.verifiedMs), lockMs: r(this.lockedMs), storedMs: r(this.storedMs), lockSrc: this.lockSrc, path: this.clockPath,
-        ignored: this.lockIgnored, latSteps: this.latSteps, ctxJumps: this.ctxJumps, stalls: this.stalls, resumes: this.resumes };
+        ignored: this.lockIgnored, claimIgnored: this.claimIgnored, latSteps: this.latSteps, ctxJumps: this.ctxJumps, stalls: this.stalls, resumes: this.resumes };
     }
     drainLatEvents() { const e = this.latEvents; this.latEvents = []; return e; }
     _latEvent(text) { this.latEvents.push(text); if (this.latEvents.length > 100) this.latEvents.shift(); }
     // Forget the settled latency (a real output change: device event, context interrupted, new session) and measure again.
-    releaseLock(why) { if (this._lock && why) this._latEvent("claim lock released (" + why + "), measuring again"); if (why) this._storedTried = true;   // after a real change the stored value is not reused
+    releaseLock(why) {
+      if (why && /clock jump|interrupted and resumed/.test(why)) this.noteDisturbance(why);                       // 0.6.11: not a route change: samples are distrusted for 3 s, the smoothed claim is kept
+      else if (why && /device changed|Reset Bluetooth|speaker looks disconnected/.test(why)) { this._rc = null; this.noteDisturbance(why); }   // a real route change: measure the claim afresh
+      if (this._lock && why) this._latEvent("claim lock released (" + why + "), measuring again"); if (why) this._storedTried = true;   // after a real change the stored value is not reused
       this._lock = null; this.lockedMs = null; this.lockSrc = null; this._devSince = 0; this._devLogged = false; this._lowSince = 0; this._resetLat(); }
     _resetLat() { this._hist = { ts: [], fb: [] }; this._latStepN = 0; }
     diag() {
@@ -214,7 +218,7 @@
     recover() {
       const t = this.perfNow();
       if (t - this._lastRecover < 1500) return;
-      this._lastRecover = t;
+      this._lastRecover = t; this.noteDisturbance("resume / page back in view");
       try { if (this.ctx.state !== "running") { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
       try { if (this._elWanted && this.el && this.el.paused) { const p = this.el.play(); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
     }
@@ -246,9 +250,86 @@
       this._verified = null; this.audibleLatency = this._claimLat; this._resetLat();
     }
     get claimLatency() { return this._claimLat; }                // what Chrome says now (median); NOT necessarily what is applied
+    // 0.6.11: Chrome's claim while a microphone is open is call-mode nonsense on Bluetooth (8 ms on a 300 ms link, measured on Android 10 / Chrome 158).
+    // Auto-sync therefore (1) asks for the last STABLE claim seen during normal playback (preMicClaim: median of the recent reads, only if they agree),
+    // (2) holds the applied latency at that value while the microphone is open (holdForMic) and does not feed the call-mode readings into the history,
+    // and (3) starts the claim history afresh when the microphone is closed (releaseMic).  In calibrated mode the verified total is held anyway.
+    preMicClaim(windowMs) {
+      const now = this.perfNow(), w = windowMs || 20000, xs = this._ring.filter((r) => now - r.t <= w).map((r) => r.ms);
+      if (xs.length < 8) return null;
+      const s = xs.slice().sort((a, b) => a - b), range = s[s.length - 1] - s[0], ms = s[s.length >> 1];
+      return { ms: Math.round(ms * 10) / 10, n: xs.length, rangeMs: Math.round(range * 10) / 10, ageMs: Math.round(now - this._ring[this._ring.length - 1].t), stable: range < 40, src: "playback" };
+    }
+    holdForMic(on) {
+      if (on) {
+        if (this._micHold) return this._micHold;
+        const pre = this.preMicClaim(); this._micHold = { pre, claim: pre ? pre.ms / 1000 : this._claimLat, at: this.perfNow() };
+        this._latEvent("microphone opening: applied latency held at " + (this._micHold.claim == null ? "?" : Math.round(this._micHold.claim * 1000)) + " ms (the claim before the mic" + (pre ? ", " + pre.n + " reads, range " + pre.rangeMs + " ms" : ", no stable reading") + "); Chrome's call-mode readings are ignored");
+        return this._micHold;
+      }
+      if (!this._micHold) return null;
+      this._latEvent("microphone closed: claim history restarted, applied latency follows the browser again" + (this._verified != null ? " (verified total " + Math.round(this._verified * 1000) + " ms was held throughout)" : ""));
+      this._micHold = null; this._ring.length = 0; this._resetLat(); this.noteDisturbance("microphone closed (the link may still be switching back from call mode)"); return null;
+    }
+
+    // 0.6.11: a ROBUST claim for automatic mode.  Bill's Bluetooth log (Android 10 / Chrome 158): outputLatency flickers 281 <-> 310 ms every ~2 s (median ~309),
+    // reads 21 ms for one sample right after the page came back, and 'browser claim changed 305->339' once.  The old 15-read median (about 2-3 s) followed every
+    // flicker and moved the music.  Now:
+    //  - the claim is the median of the last 25 s of reads (one read per ~100 ms); it survives song gaps (the held value starts the next song);
+    //  - on a Bluetooth-sized claim (>= 100 ms) a read below 100 ms is IGNORED (logged), unless every read stays low for 10 s (the route really changed);
+    //  - for 3 s after a resume / visibility change / audio clock jump / device change every read is IGNORED (logged);
+    //  - a step is FOLLOWED (re-anchor and seek) only if the last 6 s median differs from the held claim by > 30 ms for 10 s in a row.
+    noteDisturbance(why) {
+      const R = this._rcState(), now = this.perfNow();
+      R.quarantineUntil = now + 3000; R.qWhy = why || "a disturbance";
+      this._latEvent("claim reads distrusted for 3 s (" + R.qWhy + "); held claim " + (R.held == null ? "none yet" : Math.round(R.held * 1000) + " ms"));
+    }
+    _rcState() { return this._rc || (this._rc = { s: [], held: null, srcKey: null, quarantineUntil: 0, qWhy: "", qIgnored: 0, lowSince: 0, stepSince: 0, lastAdd: -1e9, lowLog: -1e9 }); }
+    get claimIgnored() { return this._claimIgnored || 0; }
+    _robustClaim(lat, src, now) {
+      const R = this._rcState(), ms = lat * 1000, med = (a) => { const q = a.slice().sort((x, y) => x - y); return q[q.length >> 1]; };
+      if (R.srcKey !== src) { R.s = []; R.srcKey = src; R.stepSince = 0; R.held = null; R.lowSince = 0; }               // the two sources never share one window
+      if (now < R.quarantineUntil) { R.qIgnored++; this._claimIgnored = (this._claimIgnored || 0) + 1; return R.held != null ? R.held : lat; }
+      if (R.qIgnored) { this._latEvent("ignored " + R.qIgnored + " claim reads in the 3 s after " + R.qWhy + " (last one " + Math.round(ms) + " ms)"); R.qIgnored = 0; }
+      R.s = R.s.filter((x) => now - x.t <= 25000);
+      const cur = R.s.length >= 5 ? med(R.s.map((x) => x.v)) : (R.held != null ? R.held * 1000 : null);
+      if (cur != null && cur >= 100 && ms < 100) {
+        this._claimIgnored = (this._claimIgnored || 0) + 1;
+        if (!R.lowSince) R.lowSince = now;
+        if (now - R.lowSince < 10000) {
+          if (now - R.lowLog > 4000) { R.lowLog = now; this._latEvent("ignored a claim read of " + Math.round(ms) + " ms: this is a Bluetooth route (claim ~" + Math.round(cur) + " ms) and Bluetooth is never under 100 ms"); }
+          return R.held != null ? R.held : lat;
+        }
+        this._latEvent("claim reads stayed below 100 ms for 10 s: the route is no longer Bluetooth, measuring the claim afresh");
+        R.s = []; R.held = null; R.lowSince = 0;
+      } else R.lowSince = 0;
+      if (now - R.lastAdd >= 90) { R.s.push({ t: now, v: ms }); R.lastAdd = now; }
+      const n = R.s.length, vals = R.s.map((x) => x.v);
+      const win = (n >= 8 && now - R.s[0].t >= 1500) ? med(vals) : (R.held != null ? R.held * 1000 : med(vals));
+      // the reported claim follows the 25 s median only while that stays within 30 ms of it (slow drift); a bigger move waits for the step rule below
+      const young = now - R.s[0].t < 12000;                       // warm-up: the first 12 s of a window follow the median freely (the browser's first reads are often not its final claim)
+      let m = young || R.held == null || Math.abs(win - R.held * 1000) <= 30 ? win : R.held * 1000;
+      const fast = R.s.filter((x) => now - x.t <= 6000);
+      if (!young && n >= 20 && fast.length >= 15 && Math.abs(med(fast.map((x) => x.v)) - m) > 30) {
+        if (!R.stepSince) R.stepSince = now;
+        else if (now - R.stepSince >= 10000) {
+          const to = med(fast.map((x) => x.v)); this.latSteps++;
+          if (this._verified != null) this._latEvent("browser claim changed " + Math.round(m) + " -> " + Math.round(to) + " ms and stayed there for 10 s: HELD by verified total " + Math.round(this._verified * 1000) + " ms (nothing moved)");
+          else { this._latStep = true; this._latEvent("browser claim changed " + Math.round(m) + " -> " + Math.round(to) + " ms and stayed there for 10 s: FOLLOWED (automatic mode; re-anchor and seek)"); }
+          R.s = fast.slice(); m = to; R.stepSince = 0;
+        }
+      } else R.stepSince = 0;
+      R.held = m / 1000;
+      return R.held;
+    }
     audibleCtxTime() {
       const ct = this.ctx.currentTime;
+      if (this._micHold) {   // microphone open: never use the browser's claim
+        const lat = this._verified != null ? this._verified : (this._micHold.claim != null ? this._micHold.claim : (this._claimLat || 0));
+        this.claimAt = this.perfNow(); this.audibleLatency = lat; this.clockPath += "+micheld"; return ct - lat;
+      }
       this._followCtxTime();                                       // updates _claimLat (and the lock / stored paths as before)
+      if (this._claimLat != null) { const t = this.perfNow(), l = this._ring[this._ring.length - 1]; if (!l || t - l.t >= 150) { this._ring.push({ t, ms: this._claimLat * 1000 }); if (this._ring.length > 400) this._ring.shift(); } }
       this.audibleLatency = this._verified != null ? this._verified : this._claimLat;
       if (this._verified != null) this.clockPath += "+verified";
       return ct - this.audibleLatency;
@@ -315,6 +396,7 @@
         const hh = this._hist[src]; hh.push(lat); if (hh.length > 15) hh.shift(); this._lastRead[src] = nowP;
         return ct - this._claimLat;
       }
+      if (!this.lockClaim) { this._claimLat = this._robustClaim(lat, src, nowP) + extra; if (extra) this.clockPath += "+stream"; return ct - this._claimLat; }   // 0.6.11: automatic mode uses the robust long-window claim
       // The output latency is constant while a stream runs; a median over the last reads removes Chrome's timestamp bounce and the 128-frame steps.
       if (nowP - this._lastRead[src] > 3000) { this._hist[src] = []; this._latStepN = 0; }   // idle for a while (between songs, paused): measure afresh
       this._lastRead[src] = nowP;

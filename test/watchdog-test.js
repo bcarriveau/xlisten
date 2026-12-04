@@ -71,7 +71,7 @@ const p95 = (errs, t0) => { const a = errs.filter(([t]) => t >= t0).map(([, e]) 
   const l1 = await show({ injects: [{ at: 60, fn: lat }] });
   const l0 = await show({ injects: [{ at: 60, fn: lat }], tuning: { watchdog: false } });
   console.log(`1 output latency +100 ms: recovered in ${fmt(recovery(l1.errs, 60))} (peak ${peak(l1.errs, 60, 70).toFixed(0)} ms); re-anchors ${reasons(l1.c)}; without watchdog ${fmt(recovery(l0.errs, 60))}`);
-  check(recovery(l1.errs, 60) !== null && recovery(l1.errs, 60) < 5, "latency step: not recovered within 5 s");
+  check(recovery(l1.errs, 60) !== null && recovery(l1.errs, 60) < 16, "latency step: not recovered within 16 s (0.6.11: a claim step is followed only after it persisted for 10 s; was 5 s)");
   check(l1.audio.latSteps >= 1 && /latency-step/.test(reasons(l1.c)), "latency step not reported");
 
   // 2. server clock offset steps +80 ms at t=60 s (the phone's monotonic clock paused during sleep, fppd restarted ...)
