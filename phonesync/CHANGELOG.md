@@ -1,3 +1,15 @@
+## 0.6.8
+**Stop storing guesses: one compensation value, verified by ear.** Only the add-on changes; the FPP plugin stays 0.5.0.
+- **Note on 0.6.7:** the pushed 0.6.7 add-on was built from an out-of-date copy of the web files (`phonesync/app/www` was not re-synced), so the 0.6.7 "stabilize pass" (no automatic route changes, change log with reasons, Reset audio clock, WAV export, baseline key) never reached phones. 0.6.8 ships all of it.
+- **The Bluetooth latency lock is OFF by default and nothing unverified is stored.** A second review reproduced, with the real player code, that 0.6.7 could lock (and on reload restore) a WRONG first reading: Chrome first says 135 ms for a 300 ms speaker, later says 300, the lock keeps 135 = 165 ms off, which matches the report. Now the player follows the browser again; `?lock=1` turns the in-session lock on as an experiment, and every time the browser disagrees with the locked value by more than 30 ms it is logged. Values stored by 0.6.7 are deleted on load.
+- **"Sounds right, remember this"** (Timing panel) saves the by-ear verified total for the current output: the compensation the player applied then plus your offset. On the next load or a real device change the offset is set so the total is the same again (offset = verified total - what the browser says now), with a message and Undo. Only for an output with a device name: an unnamed output ("unnamed#bt") is never saved or restored, so different speakers and cars cannot share a value.
+- **One compensation value:** Auto-sync measures against the latency the player is applying right now (not a fresh browser reading); Details shows both.
+- **Negative results are allowed:** the "Bluetooth is never early" rule is gone. Auto-sync measures what is LEFT after compensation, which is negative when the phone over-compensates. Only detector quality rejects a reading.
+- **A delay that changes during the beeps is refused** (e.g. a 165 ms step halfway: 0.6.7 returned one mixed value around 433 ms). Details and the message now say whether the beeps were **not detected** or **heard but the measurement was rejected**.
+- **Separate resets** in the timing log: Reset sync (position/drift), Reset audio clock (new AudioContext + timestamp history), Reset Bluetooth compensation (lock, latency history, remembered value for this output), Reset all. None of them change your offset.
+- **Timing log rows** now show every compensation component: browser reading (raw), locked value, APPLIED, your offset, the show-wide global offset, and the latency source.
+- Tests: fault injection for a wrong first reading, a wrong stored value and a mid-recording 165 ms step (`test/fault-injection-test.js`, `test/webaudio-player-test.js`); browser test `--only verified`. All simulated, not on a real phone.
+
 ## 0.6.7
 **Bluetooth delay no longer drifts mid-session (Android), plus an on-page timing log.** Only the add-on changes; the FPP plugin stays 0.5.0. At a stable delay nothing changes (same numbers as 0.6.6 in simulation).
 - **Report (Android 10, Chrome, Bluetooth speaker):** right at 0 at first, a while later about +165 ms is needed, and a page reload goes back to 0.

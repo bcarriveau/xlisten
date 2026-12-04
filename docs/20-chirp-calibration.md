@@ -155,3 +155,10 @@ The PulseAudio loop has no room acoustics, so the DSP's robustness to reflection
 `tools/make-marker.js`, `demo/pulse-rig.sh` + `demo/rig-truth.sh` (the private PulseAudio room).
 Run the rig: `XL_RIG_DIR=/tmp/xl-rig demo/pulse-rig.sh start; eval "$(XL_RIG_DIR=/tmp/xl-rig demo/pulse-rig.sh env)"`, then
 `NODE_PATH=demo/node_modules node demo/autosync-browser.js --rig`; stop it with `demo/pulse-rig.sh stop`.
+
+## 0.6.8: verified total instead of stored guesses
+- Second review (ChatGPT, on cac7363) reproduced with the real `WebAudioPlayer` that the 0.6.7 persistent lock can keep or restore a wrong first reading (135 vs a true 300 ms = 165 ms). Accepted: lock off by default (`?lock=1` = in-session only, divergence > 30 ms logged), unverified latencies never stored, only "Sounds right, remember this" stores {applied claim, user offset} for a named output.
+- Auto-sync residual uses the player's applied latency (`AutoSync._outLatencySec`), the raw browser reading is only for the route watch (`_rawOutLatencySec`).
+- `decideOwn`: no "Bluetooth is never early" rejection; `minMs` -600.
+- `locateTrain`: refuses recordings whose beeps show two delays (some beeps displaced by one common amount, peak stronger than at the fit). Same DSP test output as before on all simulated rooms; `test/fault-injection-test.js` covers 80-250 ms steps.
+- The pushed 0.6.7 add-on shipped stale `phonesync/app/www` (sync script not run): fixed in 0.6.8; check with `sh test/addon-sources-in-sync.sh` before every push.

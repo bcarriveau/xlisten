@@ -160,7 +160,7 @@ async function drive(env, seconds, events = [], sample) {
   }
   // a REAL change (Bluetooth speaker switched off: delay really falls to 60 ms) must still be followed: lock released after 4 s below 90 ms
   {
-    const env = mk({ ctxOpts: { latencySec: 0.3 } }); await env.p.unlock();
+    const env = mk({ ctxOpts: { latencySec: 0.3 } }); env.p.lockClaim = true; await env.p.unlock();
     const errs = []; const evs = [];
     await drive(env, 150, [{ at: 60000, fn: () => { env.ctx.latencySec = 0.06; } }], (ms) => {
       const a = env.ctx.audible(); if (a != null && ms > 100000) errs.push((a - ms / 1000) * 1000);
@@ -172,7 +172,7 @@ async function drive(env, seconds, events = [], sample) {
   }
   // a device event releases the lock, the page calls it; and a new unlock() starts a session afresh
   {
-    const env = mk({ ctxOpts: { latencySec: 0.3 } }); await env.p.unlock();
+    const env = mk({ ctxOpts: { latencySec: 0.3 } }); env.p.lockClaim = true; await env.p.unlock();
     await drive(env, 20, []); check(env.p.lockedMs > 250, "claim locked after the first seconds (" + env.p.lockedMs + ")");
     env.p.releaseLock("audio device changed"); check(env.p.lockedMs == null && /released/.test(env.p.drainLatEvents().join("|")), "releaseLock clears the lock and logs it");
   }
@@ -193,7 +193,7 @@ async function drive(env, seconds, events = [], sample) {
   }
   // ---- 8. 0.6.7: a speaker's locked delay is remembered across loads (Chrome's fresh claim can differ from load to load) --------------
   for (const mode of ["stored", "none", "late-answer"]) {
-    const env = mk({ ctxOpts: { latencySec: 0.3 } });       // the real Bluetooth delay is 300 ms
+    const env = mk({ ctxOpts: { latencySec: 0.3 } }); env.p.lockClaim = true;       // the real Bluetooth delay is 300 ms
     let mis = 0.165, calls = 0, saved = null;                // ... but this load, Chrome reports 165 ms less
     const ots = env.ctx.getOutputTimestamp.bind(env.ctx);
     env.ctx.getOutputTimestamp = () => { const r = ots(); r.contextTime += mis; return r; };
@@ -219,6 +219,28 @@ async function drive(env, seconds, events = [], sample) {
     console.log(`  2 s timestamp outage with a 120 ms-off fallback: sound error after ${m.toFixed(0)} ms, seeks during ${env.c.stats.seeks - seeks0}; events: ${evs.join(" | ") || "none"}`);
     check(Math.abs(m) < 25 && env.c.stats.seeks - seeks0 === 0, "a short source switch does not move or seek the music (" + m.toFixed(0) + ")");
   }
+  // ---- 10. 0.6.8 fault injection: a WRONG initial reading and a WRONG stored value (true Bluetooth delay 300 ms) ----------------------
+  for (const lock of [false, true]) {
+    const env = mk({ ctxOpts: { latencySec: 0.3 } }); env.p.lockClaim = lock;
+    let mis = 0.165; const ots = env.ctx.getOutputTimestamp.bind(env.ctx);
+    env.ctx.getOutputTimestamp = () => { const r = ots(); r.contextTime += mis; return r; };   // Chrome first says 135 ms ...
+    await env.p.unlock();
+    const errs = [], evs = [];
+    await drive(env, 90, [{ at: 30000, fn: () => { mis = 0; } }], (ms) => { const a = env.ctx.audible(); if (a != null && ms > 60000) errs.push((a - ms / 1000) * 1000); if (ms % 1000 === 0) for (const e of env.p.drainLatEvents()) evs.push(e); });   // ... then the correct 300
+    const m = pct(errs, 0.5), div = evs.filter((e) => /ignored a reported latency change/.test(e));
+    console.log(`  wrong first reading 135 -> later 300 (lock ${lock ? "ON" : "off, default"}): sound error ${m.toFixed(0)} ms; divergence events ${div.length}: ${div[0] || "-"}`);
+    if (!lock) check(Math.abs(m) < 25, "default (no lock): a wrong first reading is corrected once the browser reports the right value (" + m.toFixed(0) + ")");
+    else check(div.length >= 1 && /browser now says (29\d|30\d) ms/.test(div[0]), "lock ON: keeps the wrong value (" + m.toFixed(0) + " ms, the known risk of ?lock=1) but logs the browser diverging by >30 ms");
+  }
+  {
+    const env = mk({ ctxOpts: { latencySec: 0.3 } });   // default options, as the page creates it in 0.6.8 (no getStored)
+    env.p.getStored = () => 0.135;                        // a WRONG stored value from 0.6.7
+    await env.p.unlock(); const errs = [];
+    await drive(env, 40, [], (ms) => { const a = env.ctx.audible(); if (a != null && ms > 20000) errs.push((a - ms / 1000) * 1000); });
+    const m = pct(errs, 0.5);
+    console.log(`  wrong stored value 135 (true 300), default options: sound error ${m.toFixed(0)} ms, lock source "${env.p.lockSrc || "-"}"`);
+    check(Math.abs(m) < 25 && env.p.lockSrc !== "stored", "a stored (unverified) latency is never applied by default (" + m.toFixed(0) + ")");
+  }
   // timing log: rows, events, trimming, text
   {
     const { TimingLog } = require("../www/timing-log.js"); let now = 0;
@@ -227,7 +249,7 @@ async function drive(env, seconds, events = [], sample) {
     const t = L.text("hdr");
     check(L.rows.length <= 301 && L.rows[0].t >= 197, "log keeps about the last 10 minutes (" + L.rows.length + " rows)");
     check(/applied claim moved 300 -> 135/.test(t) && /song: b\.mp3/.test(t) && /page hidden/.test(t) && /output-latency step followed/.test(t), "log shows claim move, song change, visibility and step events");
-    check(t.split("\n")[0] === "hdr" && /CLAIM 135/.test(t), "log text has header and claim column");
+    check(t.split("\n")[0] === "hdr" && /APPLIED 135/.test(t), "log text has header and claim column");
   }
   console.log(ok ? "RESULT: PASS" : "RESULT: FAIL");
   process.exit(ok ? 0 : 1);

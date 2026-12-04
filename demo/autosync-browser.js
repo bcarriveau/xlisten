@@ -219,7 +219,7 @@ const runCal = async (page, mode, waitMs) => {
     check(r.attempts >= 2, "at least two independent readings were taken (" + r.attempts + ")");
     const iClose = trace.indexOf("mic-closed"), iApply = trace.indexOf("offset-applied");
     check(iApply > -1 && iClose > -1 && iClose < iApply, "the microphone is closed before the offset is applied (" + trace.join(">") + ")");
-    check(!!saved && /webaudio@/.test(saved), "the timing was also saved for this output route");
+    check(!saved, "0.6.8: Auto-sync stores nothing per output (only Sounds right, remember this does)");
     check(r.confidence && r.confidence.route === "stable" && r.confidence.signal, "confidence is reported separately (beeps / route / mic delay)");
     check(r.debug && r.debug.route && r.debug.route.state === "stable", "route reported stable");
     await o.ctx.close();
@@ -324,9 +324,9 @@ const runCal = async (page, mode, waitMs) => {
     await lat(40); await page.click("#offreset");
     check((await off()) === 0, "Reset puts it at 0");
     await page.evaluate(() => { window.__xlSimOutLat = 200; return window.__xlRouteChanged(true); }); await page.waitForTimeout(300);
-    check((await off()) === 365 && /Using the timing you set/.test(await msg()), "only a real device change restores the timing saved for that output, with a message (" + (await off()) + ": \"" + (await msg()) + "\")");
+    check((await off()) === 0 && /timing stays/.test(await msg()), "0.6.8: a real device change with nothing verified keeps your timing, with a message (" + (await off()) + ": \"" + (await msg()) + "\")");
     const log = await page.evaluate(() => window.__xlTlog.events.map((e) => e.text).join("\n"));
-    check(/\(manual\)/.test(log) && /\(reset\)/.test(log) && /route: device change/.test(log) && /NOT changed/.test(log), "every offset change is in the timing log with a reason:\n" + log.split("\n").filter((x) => /offset|NOT/.test(x)).slice(0, 6).join("\n"));
+    check(/\(manual\)/.test(log) && /\(reset\)/.test(log) && /NOT changed/.test(log), "every offset change is in the timing log with a reason:\n" + log.split("\n").filter((x) => /offset|NOT/.test(x)).slice(0, 6).join("\n"));
     const state = await page.evaluate(() => ({ lbl: [...document.querySelectorAll(".scale span")].map((x) => x.textContent).join("|"), help: document.getElementById("offhelp").textContent }));
     check(/plays later/.test(state.lbl) && /plays earlier/.test(state.lbl) && /tap \+|Tap \+/.test(state.help), "labels are unambiguous: " + state.lbl);
     await ctx.close();
@@ -387,37 +387,54 @@ const runCal = async (page, mode, waitMs) => {
     await page.click("#tlogcopy"); await page.waitForTimeout(2500);
     const r = await page.evaluate(async () => ({ txt: document.getElementById("tlogtxt").textContent, msg: document.getElementById("tlogmsg").textContent, rows: window.__xlTlog.rows.length, clip: await navigator.clipboard.readText().catch((e) => "ERR " + e) }));
     console.log(r.txt.split("\n").slice(0, 8).join("\n"));
-    check(r.rows >= 3 && /CLAIM/.test(r.txt) && /listening started/.test(r.txt), "log has rows and the start event (" + r.rows + " rows)");
-    check(/Copied/.test(r.msg) && /CLAIM/.test(r.clip), "Copy log puts the log on the clipboard: " + r.msg);
+    check(r.rows >= 3 && /APPLIED/.test(r.txt) && /listening started/.test(r.txt), "log has rows and the start event (" + r.rows + " rows)");
+    check(/Copied/.test(r.msg) && /APPLIED/.test(r.clip), "Copy log puts the log on the clipboard: " + r.msg);
     await ctx.close();
   }
   // ---- 0.6.7: the locked Bluetooth delay is stored per speaker and reused on the next load ----------------------------------------------
-  if (only === "btstore") {
+  if (only === "btstore" || only === "verified") {
     const { ctx, page } = await open(browser, ANDROID, null, `http://127.0.0.1:${PORT}/`);
-    // make this Chrome report a Bluetooth-sized delay: +extra seconds of latency read from getOutputTimestamp (extra comes from localStorage)
-    await page.addInitScript(() => { const o = AudioContext.prototype.getOutputTimestamp; AudioContext.prototype.getOutputTimestamp = function () { const r = o.call(this); const x = parseFloat(localStorage.getItem("__extra") || "0"); r.contextTime -= x; return r; }; });
-    const lsget = () => page.evaluate(() => JSON.parse(localStorage.getItem("phonesync.btDelay.v1") || "null"));
-    const text = () => page.evaluate(() => window.__xlTlog.text("") );
-    await page.evaluate(() => { localStorage.setItem("__extra", "0.25"); localStorage.removeItem("phonesync.btDelay.v1"); });
-    await page.reload(); await page.click("#go"); await page.waitForTimeout(10000);
-    let st = await lsget(); const k = st && Object.keys(st)[0];
-    console.log("  load 1 (Chrome says ~315 ms): stored " + JSON.stringify(st));
-    check(st && k && /#bt$/.test(k) && st[k].ms > 250 && st[k].ms < 380, "first load: the locked Bluetooth delay is stored (" + (st && k && st[k].ms) + " ms)");
-    const stored1 = st[k].ms;
-    await page.evaluate(() => localStorage.setItem("__extra", "0.1"));   // load 2: Chrome now says ~165 ms
-    await page.reload(); await page.click("#go"); await page.waitForTimeout(10000);
-    const t2 = await text(); const claim2 = await page.evaluate(() => window.phonesync.audio.audibleLatency * 1000);
-    console.log("  load 2 (Chrome says ~165 ms): claim applied " + claim2.toFixed(0) + " ms; log: " + t2.split("\n").filter((l) => /load:|session start/.test(l)).join(" || "));
-    check(Math.abs(claim2 - stored1) < 40, "second load: the stored delay is used, not the fresh smaller claim (claim " + claim2.toFixed(0) + " vs stored " + stored1 + ")");
-    check(/session start: fresh claim 1\d\d ms.*stored for this speaker \d+ ms/.test(t2) && /load: stored Bluetooth delay for this speaker \d+ ms/.test(t2), "the log shows the fresh claim and the stored value at load");
-    await page.click("#tlogd > summary"); await page.click("#tlogremeasure"); await page.waitForTimeout(9000);
-    const claim3 = await page.evaluate(() => window.phonesync.audio.audibleLatency * 1000), st3 = await lsget();
-    console.log("  after Re-measure delay: claim " + claim3.toFixed(0) + " ms, stored " + JSON.stringify(st3));
-    check(Math.abs(claim3 - 165) < 40 && st3 && st3[k] && st3[k].ms < 220, "Re-measure delay: stored value cleared, measured afresh from Chrome's reading (" + claim3.toFixed(0) + ")");
-    // ?lock=0: nothing stored, nothing locked
-    await page.evaluate(() => localStorage.removeItem("phonesync.btDelay.v1"));
-    await page.goto(`http://127.0.0.1:${PORT}/?lock=0`); await page.click("#go"); await page.waitForTimeout(8000);
-    check((await lsget()) == null && (await page.evaluate(() => window.phonesync.audio.lockClaim)) === false, "?lock=0: no lock, nothing stored");
+    // Chrome reports a Bluetooth-sized delay (+extra s, from localStorage) and, if __labels is set, a NAMED output
+    await page.addInitScript(() => {
+      const o = AudioContext.prototype.getOutputTimestamp; AudioContext.prototype.getOutputTimestamp = function () { const r = o.call(this); const x = parseFloat(localStorage.getItem("__extra") || "0"); r.contextTime -= x; return r; };
+      const en = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+      navigator.mediaDevices.enumerateDevices = async () => { const L = localStorage.getItem("__labels"); const d = await en(); return L ? d.concat([{ kind: "audiooutput", label: L, deviceId: "x", groupId: "g" }]) : d.filter((x) => x.kind !== "audiooutput" || !x.label); };
+    });
+    const ls = () => page.evaluate(() => ({ old: localStorage.getItem("phonesync.btDelay.v1"), ver: JSON.parse(localStorage.getItem("phonesync.verified.v1") || "{}") }));
+    const off = () => page.evaluate(() => document.getElementById("offv").dataset.ms | 0), msg = () => page.evaluate(() => document.getElementById("routemsg").textContent);
+    const claim = () => page.evaluate(() => window.phonesync.audio.audibleLatency * 1000);
+    await page.evaluate(() => { localStorage.clear(); localStorage.setItem("__extra", "0.25"); localStorage.setItem("phonesync.btDelay.v1", JSON.stringify({ "unnamed#bt": { ms: 135 } })); });
+    await page.reload(); await page.click("#go"); await page.waitForTimeout(9000);
+    let st = await ls();
+    check(st.old == null && !Object.keys(st.ver).length && (await page.evaluate(() => window.phonesync.audio.lockClaim)) === false, "0.6.8 default: no lock, the 0.6.7 stored value is removed, nothing is saved automatically");
+    // unnamed output: "Sounds right" refuses
+    await page.evaluate(() => document.getElementById("offverify").click()); await page.waitForTimeout(500);
+    check(!Object.keys((await ls()).ver).length && /Can.t tell which speaker/.test(await msg()), "unnamed output: nothing saved (" + (await msg()).slice(0, 60) + ")");
+    // named output: verify +100 on top of ~315
+    await page.evaluate(() => localStorage.setItem("__labels", "JBL Flip 5"));
+    await page.reload(); await page.click("#go"); await page.waitForTimeout(8000);
+    await page.evaluate(() => { document.getElementById("offreset").click(); document.querySelector("[data-d='50']").click(); document.querySelector("[data-d='50']").click(); });
+    const c1 = await claim();
+    await page.evaluate(() => document.getElementById("offverify").click()); await page.waitForTimeout(500);
+    st = await ls(); const k = Object.keys(st.ver)[0], v = k && st.ver[k];
+    console.log("  verified: " + k + " " + JSON.stringify(v) + " | " + (await msg()));
+    check(v && v.offsetMs === 100 && Math.abs(v.claimMs - c1) < 5 && v.totalMs === v.claimMs + 100 && /JBL/.test(k), "Sounds right saves {claim, offset} for the named output");
+    // next load Chrome says ~165: offset = verified total - claim now
+    await page.evaluate(() => localStorage.setItem("__extra", "0.1"));
+    await page.reload(); await page.click("#go"); await page.waitForTimeout(9000);
+    const c2 = await claim(), o2 = await off();
+    console.log("  load 2: claim now " + c2.toFixed(0) + " ms, offset " + o2 + " ms (expected about " + Math.round(v.totalMs - c2) + "): " + (await msg()));
+    check(Math.abs(o2 + c2 - v.totalMs) < 20 && o2 > 200 && /verified/.test(await msg()), "verified total restored on the next load: offset " + o2 + " + claim " + c2.toFixed(0) + " = " + Math.round(o2 + c2) + " (verified " + v.totalMs + ")");
+    const tl = await page.evaluate(() => window.__xlTlog.text(""));
+    check(/raw \d+.* APPLIED \d+.* user \d+.* global -?\d+.* src output/.test(tl), "timing log rows carry raw / locked / applied / user / global / source");
+    // Reset Bluetooth compensation removes it, offset unchanged
+    await page.click("#tlogd > summary"); await page.click("#tlogresetbt"); await page.waitForTimeout(500);
+    check(!Object.keys((await ls()).ver).length && (await off()) === o2, "Reset Bluetooth compensation: verified value removed, offset unchanged");
+    await page.click("#tlogresetsync"); await page.click("#tlogresetall"); await page.waitForTimeout(8000);
+    const ev = await page.evaluate(() => window.__xlTlog.events.map((e) => e.text).join("|"));
+    check(/Reset sync/.test(ev) && /Reset all/.test(ev) && /audio clock reset/.test(ev) && (await page.evaluate(() => document.getElementById("go").classList.contains("on"))), "Reset sync / Reset all logged, still listening");
+    await page.goto(`http://127.0.0.1:${PORT}/?lock=1`); await page.click("#go"); await page.waitForTimeout(3000);
+    check((await page.evaluate(() => window.phonesync.audio.lockClaim)) === true, "?lock=1 turns the in-session lock on");
     await ctx.close();
   }
   // ---- listen to a radio: the phone mutes itself for the second half ---------------------------------------------------------------------------

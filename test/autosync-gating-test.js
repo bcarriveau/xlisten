@@ -46,15 +46,15 @@ m = loc([[48000, 0.5], [48000 + 480, 0.4]]); ok(m.ok && Math.abs(m.lagSamples - 
 
 // ---- 0.6.2 real-phone data (Android 10 + Bluetooth speaker, claim ~190 ms): "tune by ear", no beeps on Bluetooth, spread-based confidence
 d = dec(180, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 191 });
-ok(d.level === "low" && d.tuneByEar && d.offsetMs == null, "claim 191 ms and an applied offset of -180: rejected with 'tune by ear'");
+ok(d.level === "low" && !d.tuneByEar && d.needBaseline && d.offsetMs == null, "0.6.8: claim 191 ms, -180 without a phone baseline: held back for the BASELINE, not for being early");
 d = dec(245, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 191 });
-ok(d.level === "low" && d.tuneByEar, "claim 191 ms, -115: rejected as tune by ear");
+ok(d.level === "low" && !d.tuneByEar && d.needBaseline, "0.6.8: claim 191 ms, -115: same (early is not a reason to reject)");
 d = dec(400, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 191 });
 ok(d.level === "low" && d.needBaseline && !d.tuneByEar && d.offsetMs == null, "claim 191 ms, no saved phone baseline: not applied on a Bluetooth output (needs the BT-off baseline)");
 d = dec(625, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 308, baselineOk: true });
 ok(d.level === "ok" && d.btDifferential && d.estimated && d.offsetMs === 265, "BT with a saved phone baseline: differential +265 applied (Beta, level capped at ok)");
 d = dec(250, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 308, baselineOk: true });
-ok(d.level === "low" && d.tuneByEar && d.offsetMs == null, "BT with baseline but an EARLY answer (-110): still refused");
+ok(d.level === "ok" && d.btDifferential && d.offsetMs === -110 && !d.tuneByEar, "0.6.8: BT with baseline and an EARLY answer (-110 = over-compensated): a legitimate negative correction (" + d.offsetMs + ")");
 d = dec(140, { lInMs: 25, lInSource: "measured", btLikely: false, claimMs: 80 });
 ok(d.level !== "low" && !d.tuneByEar && !d.needBaseline, "claim 80 ms (phone speaker/wired): beeps still used");
 d = dec(150, { lInMs: 25, lInSource: "assumed", btLikely: true, claimMs: 135 });

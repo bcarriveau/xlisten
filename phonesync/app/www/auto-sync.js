@@ -200,8 +200,15 @@
     }
     // The microphone's own delay is what the chirp cannot see.  Order of trust: measured on this phone (mode "mic", stored),
     // then what the track reports, then a typical value.  Returns { ms, source, uncMs }.
-    _micLatency(settings, ctx, label) {
-      const st = AutoSync.loadMicCal(label, ctx && ctx.sampleRate);
+    // 0.6.7: a stored baseline is only reused for the SAME capture path: engine, recorder, sample rate, processing flags, channel count, device.
+    static micSig(settings, rate, engine, recKind) {
+      const st = settings || {};
+      return ["eng:" + (engine || "?"), "rec:" + (recKind || "?"), "sr:" + (rate || 0), "ec:" + st.echoCancellation, "ns:" + st.noiseSuppression, "agc:" + st.autoGainControl, "ch:" + (st.channelCount == null ? "?" : st.channelCount), "id:" + (st.deviceId ? String(st.deviceId).slice(0, 8) : "?")].join(" ");
+    }
+    _micLatency(settings, ctx, label, sig) {
+      const stAny = AutoSync.loadMicCal(label, ctx && ctx.sampleRate);
+      const st = stAny && sig && stAny.sig === sig ? stAny : null;
+      this._baselineNote = stAny && !st ? "the saved microphone baseline was measured with a different capture setup (" + (stAny.sig || "an older version, no setup recorded") + "), so it is not used: measure it again (Step 1)" : null;
       if (st) return { ms: st.ms, source: "measured", uncMs: 15, measuredAt: st.t, baseClaimMs: st.claimMs };
       if (this.d.simRoom) return { ms: this.d.simRoom.micAssumedMs != null ? this.d.simRoom.micAssumedMs : 25, source: this.d.simRoom.micUnknown ? "assumed" : "sim", uncMs: 15 };
       if (settings && typeof settings.latency === "number" && settings.latency > 0 && settings.latency < 0.2)
@@ -239,7 +246,16 @@
       const d = this.d;
       try { if (d.wap) d.wap.setMuted(on); else if (d.el) d.el.muted = on; } catch (e) {}
     }
-    _outLatencySec() {   // what the player itself believes (same source as WebAudioPlayer.audibleCtxTime)
+    // 0.6.8: ONE compensation value.  The residual is measured against the latency the player is APPLYING right now (locked,
+    // held or followed), not a fresh browser reading: otherwise a locked 300 ms vs Chrome's current 135 ms would suggest +165 too much.
+    // Falls back to the browser's reading only when the player is not running (no recent claim).
+    _outLatencySec() {
+      const w = this.d.wap;
+      if (w && w.audibleLatency != null && w.claimAt != null && perfNow() - w.claimAt < 2000) { this.claimSrc = "player (applied" + (w._lock ? ", locked" : "") + ")"; return w.audibleLatency; }
+      this.claimSrc = "browser reading (player not running)";
+      return this._rawOutLatencySec();
+    }
+    _rawOutLatencySec() {   // what the browser reports right now (route watch: did opening the mic change the output?)
       const c = this.ctx; let lat = null;
       if (typeof c.getOutputTimestamp === "function") {
         const ts = c.getOutputTimestamp();
@@ -258,7 +274,7 @@
     // during every attempt and after it closed.  A step bigger than ROUTE_STEP_MS, a lost mic track or a device-change event
     // during the beeps => the result is refused.
     _probeMs() {
-      let v = this._outLatencySec() * 1000; const room = this.d.simRoom;
+      let v = this._rawOutLatencySec() * 1000; const room = this.d.simRoom;
       if (room && room.routeJumpMs && this._simMicOpen) v += room.routeJumpMs;   // test hook: the output changes while the mic is open
       return v;
     }
@@ -350,6 +366,8 @@
         rt.after = await this._sampleRoute(500);
         this._evalRoute(rt, results, mic);
         R.attempts = results.length;
+        // 0.6.8: "the beeps were not detected" vs "they were heard but the measurement was rejected" are different problems for the user
+        R.detection = results.some((r) => r.detect === "heard" || r.detect === "heard, rejected") ? "heard" : results.some((r) => r.detect === "not detected") ? "not detected" : "n/a";
         if (mode === "mic") { this._finishMic(R, results, mic); R.debug = this._debug(R, results, mic); return R; }
         let best;
         best = this._combine(results, agreeMs);
@@ -390,7 +408,7 @@
               this._trace("offset-applied");
               this.d.setOffsetMs(R.offsetMs);
               R.routeSig = AutoSync.routeSig(mic && mic.outLabels, rt.before.med);
-              if (mode !== "listen") AutoSync.saveRouteOffset(engine0 || "", R.routeSig, R.offsetMs);
+              // 0.6.8: nothing is stored per output by Auto-sync (only "Sounds right, remember this" stores a verified value)
               R.debug.appliedMs = R.offsetMs;
             }
           }
@@ -461,7 +479,7 @@
       if (mic.processing) R.reasons.push("this phone kept voice processing on (" + AutoSync.settingsLine(mic.settings) + "), so this reading is less reliable");
       if (R.micMs > 250) R.reasons.push("a microphone delay over 250 ms is unusual: it probably also contains the phone speaker's own output delay, so treat it as a baseline only");
       R.previousMicMs = (AutoSync.loadMicCal(mic.label, this.ctx && this.ctx.sampleRate) || {}).ms;
-      AutoSync.saveMicCal(R.micMs, mic.label, this.ctx && this.ctx.sampleRate, { claimMs: claim, settings: AutoSync.settingsLine(mic.settings), processing: !!mic.processing });
+      AutoSync.saveMicCal(R.micMs, mic.label, this.ctx && this.ctx.sampleRate, { claimMs: claim, settings: AutoSync.settingsLine(mic.settings), processing: !!mic.processing, sig: AutoSync.micSig(mic.settings, this.ctx && this.ctx.sampleRate, good[0].engine, good[0].recKind) });
       return R;
     }
     // Everything the readout shows, in milliseconds.  residual = mic arrival - (start + the engine's own latency claim);
@@ -472,7 +490,7 @@
       const b = ok[0] || results[0] || {}, rt = R.route || {}, L = R.mode === "listen";
       const micMs = R.mic && R.micMs != null ? R.micMs : b.lInMs;
       const listen = !L ? null : { captures: results.map((r) => (r.deltaMs != null && r.offsetMs != null ? rnd(r.deltaMs) + " ms (" + r.level + ")" : "x: " + ((r.reasons && r.reasons[0]) || r.error || "no result"))), refZ: rnd(b.measure && b.measure.refZ), phoneZ: rnd(b.measure && b.measure.phoneZ), ratio: rnd(b.measure && b.measure.ratio), reference: b.reference || null, rawDeltas: results.map((r) => rnd(r.deltaMs)) };
-      return { mode: R.mode, listen, engine: b.engine || R.engineName || null, rawLoopMs: rnd(avg("loopMs")), engineClaimMs: rnd(avg("engineClaimMs")), residualMs: rnd(avg("rawMs")),
+      return { mode: R.mode, listen, engine: b.engine || R.engineName || null, rawLoopMs: rnd(avg("loopMs")), detection: R.detection || null, detects: results.map((r) => r.detect || "-"), engineClaimMs: rnd(avg("engineClaimMs")), browserLatMs: rnd(avg("browserLatMs")), claimSrc: b.claimSrc || null, residualMs: rnd(avg("rawMs")),
         inMs: L ? null : rnd(micMs), inSource: L ? "not used" : R.mic && R.micMs != null ? "measured just now" : (b.lInSource || null), measuredMs: rnd(R.measuredMs), appliedMs: R.applied && R.offsetMs != null && !R.mic ? R.offsetMs : null,
         tries: results.map((r) => (L ? (r.deltaMs == null ? "x" : rnd(r.deltaMs)) : (r.rawMs == null ? "x" : rnd(r.rawMs)))), btLikely: L ? !!((rt.before && rt.before.med >= 90) || (mic && mic.btOut)) : !!b.btLikely, held: R.tuneByEar ? "early answer on Bluetooth" : R.needBaseline ? "Bluetooth/car: measure this phone with Bluetooth off first" : R.needMicCal ? "mic delay unknown" : R.implausible ? "implausible" : R.routeChanged ? "audio route changed" : R.noAutoApply ? "recorder not precise" : null,
         ctxRate: c.sampleRate || null, baseLatMs: rnd((c.baseLatency || 0) * 1000), ctxOutLatMs: rnd((c.outputLatency || 0) * 1000),
@@ -512,12 +530,13 @@
           src.buffer = buf; const g = ctx.createGain(); g.gain.value = 1; src.connect(g);
           g.connect(d.wap.outputNode()); if (simTap) simTap.attach(g);
           startedCtx = ctx.currentTime + 0.35; src.start(startedCtx); A.engine = "webaudio";
-          latT = setInterval(() => lats.push(this._outLatencySec()), 100);
+          const rawLats = []; latT = setInterval(() => { lats.push(this._outLatencySec()); rawLats.push(this._rawOutLatencySec()); }, 100);
           await sleep(Math.round((train.durationSec + 0.35 + 2.6) * 1000));
           clearInterval(latT); latT = null;
           lats.sort((a, b) => a - b); A.outLatMs = lats.length ? lats[lats.length >> 1] * 1000 : 0;
           claimArrival = startedCtx + (lats.length ? lats[lats.length >> 1] : 0);
-          claimNote = "web audio output latency " + A.outLatMs.toFixed(0) + " ms";
+          rawLats.sort((a, b) => a - b); A.browserLatMs = rawLats.length ? rawLats[rawLats.length >> 1] * 1000 : null; A.claimSrc = this.claimSrc;
+          claimNote = "compensation the player applies " + A.outLatMs.toFixed(0) + " ms [" + this.claimSrc + "], browser reading " + (A.browserLatMs == null ? "-" : A.browserLatMs.toFixed(0)) + " ms";
         } else {
           ce = this._ce || new Audio(); this._ce = ce;
           const url = wavUrl(train.samples, fs); ce.src = url; ce.loop = false;
@@ -538,13 +557,14 @@
         probes.sort((x, y) => x - y); if (probes.length) { A.latMedMs = probes[probes.length >> 1]; A.latMinMs = probes[0]; A.latMaxMs = probes[probes.length - 1]; }
         this._say("Working out the delay...", 0.8);
         await sleep(30);
-        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind;
+        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind; AutoSync.lastRecording = { samples: a.samples, fs, t: Date.now(), info: "Auto-sync " + (A.engine || "?") + ", recorder " + rec.kind + ", mic " + AutoSync.settingsLine(mic && mic.settings) };
         if (a.gapMs > 80 || a.maxGapMs > 40) { A.level = "low"; A.reasons = ["the recording was damaged (gaps of " + a.maxGapMs.toFixed(0) + " ms, " + a.gapMs.toFixed(0) + " ms in all): the phone dropped microphone audio. Close other apps and try again"]; return A; }
         const claimIdx = (claimArrival - a.t0) * fs;
         A.recPeak = XL.peakLevel ? XL.peakLevel(a.samples) : null; A.claimMsInRec = claimIdx / fs * 1000;
         if (root.__xlDumpRec) root.__xlDumpRec = { fs, samples: Array.from(a.samples.slice(0, Math.min(a.samples.length, fs * 14))), claimIdx };
         const m = XL.locateTrain(a.samples, fs, train, { searchLo: Math.max(0, claimIdx - 0.3 * fs), searchHi: claimIdx + 2.0 * fs });
-        A.measure = { alts: m.alts, rivalRatio: m.rivalRatio, nBursts: m.nBursts, trainZ: m.trainZ, spreadMs: m.spreadMs, snrDb: m.snrDb, skewPpm: m.skewPpm, peak: m.peak };
+        A.detect = m.ok ? "heard" : (m.ambiguous || m.delayStep ? "heard, rejected" : "not detected");
+        A.measure = { delayStep: m.delayStep ? m.delayStepMs : null, alts: m.alts, rivalRatio: m.rivalRatio, nBursts: m.nBursts, trainZ: m.trainZ, spreadMs: m.spreadMs, snrDb: m.snrDb, skewPpm: m.skewPpm, peak: m.peak };
         if (!m.ok) { A.level = "low"; A.reasons = m.reasons.length ? m.reasons : ["could not find the beeps"]; return A; }
         const raw = (a.t0 + m.lagSamples / fs - claimArrival) * 1000;   // mic arrival minus when the engine believed it audible
         A.engineClaimMs = A.outLatMs || 0; A.loopMs = raw + A.engineClaimMs;   // loop = scheduled start -> heard by the microphone
@@ -558,9 +578,10 @@
             : { available: false, why: ca.why };
         } catch (e) { A.capTs = { available: false, why: "error: " + e }; }
         A.btLikely = (A.outLatMs || 0) >= 90 || !!(mic && mic.btOut) || !!(d.simRoom && d.simRoom.btOut);
-        const lat = this._micLatency(mic.settings, ctx, mic.label); const lIn = lat.ms;
+        const lat = this._micLatency(mic.settings, ctx, mic.label, AutoSync.micSig(mic.settings, ctx && ctx.sampleRate, A.engine, A.recKind)); const lIn = lat.ms;
         const dec = XL.decideOwn(Object.assign({ rawMs: raw }, m), micMode ? { lInMs: 0, lInSource: "measured", btLikely: true, minMs: -50, maxMs: 700 }
           : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely, claimMs: Math.max(A.outLatMs || 0, A.latMedMs || 0), allowBt: !!(d.simRoom && d.simRoom.allowBt), baselineOk: lat.source === "measured" && lat.baseClaimMs != null && lat.baseClaimMs < 90, deadMs: (lat.source === "measured" || lat.source === "sim") ? 15 : 30 });
+        if (this._baselineNote && !micMode) dec.reasons.push(this._baselineNote);
         if (a.gaps > 0 && a.maxGapMs > 20) { dec.reasons.push("the recording had a gap (" + a.maxGapMs.toFixed(0) + " ms)"); if (dec.level === "high") dec.level = "ok"; }
         if (mic.settings && mic.settings.echoCancellation === true) { dec.reasons.push("this phone keeps echo cancellation on, which can hide its own beeps"); }
         Object.assign(A, dec, { rawMs: raw, claim: claimNote, lInMs: micMode ? 0 : lIn, lInSource: micMode ? "-" : lat.source });
@@ -616,7 +637,7 @@
         await sleep(offMute - onMute); this._mute(false);
         await sleep(300); clearInterval(sampler);
         this._say("Working out the delay...", 0.85);
-        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind;
+        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind; AutoSync.lastRecording = { samples: a.samples, fs, t: Date.now(), info: "Auto-sync " + (A.engine || "?") + ", recorder " + rec.kind + ", mic " + AutoSync.settingsLine(mic && mic.settings) };
         if (a.gapMs > 80 || a.maxGapMs > 40) { A.level = "low"; A.reasons = ["the recording was damaged (gaps of " + a.maxGapMs.toFixed(0) + " ms): the phone dropped microphone audio. Try again"]; return A; }
         const C = fitRobust(maps.perf, maps.ctx); if (!C) throw new Error("no audio clock");
         const showPosAtCtx = (tc) => cl.showPositionAtPerf((tc - C.b) / C.a);
@@ -651,7 +672,7 @@
     // add it so the simulated speaker is consistent), micDelayMs (the microphone path's own delay, added to the acoustic delay), micUnknown (the player does not know it: assumed value), noise (0..1 amplitude), gain, radio: {delayMs, gain} }
     _simMicStream(ctx, room, o) {
       const out = ctx.createGain(), mix = ctx.createGain(); mix.gain.value = room.gain == null ? 0.5 : room.gain;
-      const delay = ctx.createDelay(3); delay.delayTime.value = Math.max(0, ((room.claimMs != null ? room.claimMs : (this._outLatencySec() * 1000)) + (room.extraDelayMs || 0) + (room.micDelayMs || 0)) / 1000);
+      const delay = ctx.createDelay(3); delay.delayTime.value = Math.max(0, ((room.claimMs != null ? room.claimMs : (this._rawOutLatencySec() * 1000)) + (room.extraDelayMs || 0) + (room.micDelayMs || 0)) / 1000);
       mix.connect(delay); delay.connect(out);
       let noiseSrc = null;
       if (room.noise) {

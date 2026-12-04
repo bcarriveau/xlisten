@@ -262,6 +262,30 @@
     out.bursts = pts.map((q, i) => ({ k: q.k, residMs: resid[i] / fs * 1000, z: q.z }));
     out.spreadMs = adev[adev.length >> 1] / fs * 1000;
     out.trainZ = pts.map((q) => q.z).sort((a, b) => a - b)[pts.length >> 1];
+    // 0.6.8: a delay that CHANGED during the recording (e.g. a 165 ms Bluetooth step) has no single answer.  Per beep: the strongest
+    // peak within +-300 ms but away from the fitted delay; if, for some beeps but not all, it is clearly stronger than the peak at the fitted
+    // delay and those beeps agree on one displacement, the recording holds two delays: refuse instead of returning a mixture.
+    {
+      const W = Math.round(0.3 * fs), ex = Math.round(0.015 * fs), tol = Math.round(0.004 * fs), disp = [];
+      const zMinStep = Math.max(o.zMin, 0.5 * out.trainZ);
+      starts.forEach((s, k) => {
+        const pred = Math.round(t0 + (1 + eps) * s); let on = 0, offV = 0, offI = -1;
+        for (let i = Math.max(0, pred - W); i <= Math.min(c.length - 1, pred + W); i++) {
+          const v = Math.abs(c[i]) / sigma, d = i - pred;
+          if (Math.abs(d) <= tol) { if (v > on) on = v; } else if (Math.abs(d) >= ex && v > offV) { offV = v; offI = d; }
+        }
+        if (offV >= zMinStep && offV >= 1.5 * Math.max(on, 1e-9)) disp.push({ k, dMs: offI / fs * 1000, z: offV, on });
+      });
+      let cl = null;
+      for (const a of disp) { const g = disp.filter((b) => Math.abs(b.dMs - a.dMs) <= 6); if (!cl || g.length > cl.length) cl = g; }
+      out.displaced = disp.map((q) => ({ k: q.k, dMs: Math.round(q.dMs), z: Math.round(q.z), onZ: Math.round(q.on) }));
+      if (cl && cl.length >= 2 && cl.length <= starts.length - 2) {
+        const dm = cl.reduce((a, q) => a + q.dMs, 0) / cl.length;
+        out.delayStep = true; out.delayStepMs = Math.round(dm); out.nBursts = pts.length;
+        out.reasons.push("the delay changed by about " + Math.round(dm) + " ms during the beeps (beeps " + cl.map((q) => q.k + 1).join(", ") + " moved), so there is no single answer: nothing was measured");
+        return out;
+      }
+    }
     out.lagSamples = t0 * f;
     out.snrDb = estimateSnr(recIn, fsIn, out.lagSamples, trainIn);
     out.ok = true;
@@ -362,7 +386,7 @@
   function decideOwn(m, o) {
     // lInSource: "measured" (this phone's microphone delay was measured, see AutoSync mode "mic"), "sim", "reported", "assumed".
     // btLikely: the player's own output latency claim or the device names say Bluetooth / car.
-    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: 1200, minMs: -250, zMin: 8, lInSource: "measured", btLikely: true, bigMs: 150, implausibleMs: 250, claimMs: 0, btClaimMs: 130, allowBt: false, baselineOk: false }, o || {});
+    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: 1200, minMs: -600, zMin: 8, lInSource: "measured", btLikely: true, bigMs: 150, implausibleMs: 250, claimMs: 0, btClaimMs: 130, allowBt: false, baselineOk: false }, o || {});
     const R = { level: "low", applied: false, offsetMs: null, uncMs: null, reasons: [], rawMs: m.rawMs, lInMs: o.lInMs, lInSource: o.lInSource };
     if (!m.ok) { R.reasons.push(m.reasons && m.reasons[0] || "no measurement"); return R; }
     const d = m.rawMs - o.lInMs;
@@ -383,8 +407,10 @@
     // 0.6.5: on Bluetooth the beeps are only used DIFFERENTIALLY: (this reading) minus (the same phone's own speaker, measured once
     // with Bluetooth OFF and saved).  The microphone's delay cancels out.  Without that saved phone baseline nothing is applied.
     if (score > 0 && o.claimMs >= o.btClaimMs && o.lInSource !== "sim" && !o.allowBt) {
-      if (d < -30) { score = 0; R.tuneByEar = true; R.reasons.unshift("the beeps say the sound is " + Math.round(-d) + " ms EARLIER than this phone's own speaker, on an output the phone says is delayed by " + Math.round(o.claimMs) + " ms. Bluetooth is never early, so this reading is wrong. Nothing was changed: tune it by ear with the + and \u2212 buttons"); }
-      else if (!o.baselineOk) { score = 0; R.needBaseline = true; R.reasons.unshift("on a Bluetooth or car output the beeps need this phone's own speaker measured first (turn Bluetooth off for 5 seconds and tap \u201cMeasure this phone\u201d, then reconnect). Nothing was changed. Or tune it by ear with the + and \u2212 buttons"); }
+      // 0.6.8: no "Bluetooth is never early" rule.  This is the error LEFT after the player's compensation, so it is negative whenever the
+      // player over-compensates (it applies 300 ms for a speaker that is really 135 ms).  Only detector quality can reject a reading.
+      if (d < -30) R.reasons.push("the sound is " + Math.round(-d) + " ms EARLY: the phone compensates more than this output needs");
+      if (!o.baselineOk) { score = 0; R.needBaseline = true; R.reasons.unshift("on a Bluetooth or car output the beeps need this phone's own speaker measured first (turn Bluetooth off for 5 seconds and tap \u201cMeasure this phone\u201d, then reconnect). Nothing was changed. Or tune it by ear with the + and \u2212 buttons"); }
       else { R.btDifferential = true; R.estimated = true; R.reasons.push("Beta: Bluetooth reading relative to this phone's own speaker, check it by ear"); if (score > 4) score = 4; }
     }
     // The microphone's own delay is the one thing the chirp cannot see.  On Android it can be 100-300 ms by itself, so a big
