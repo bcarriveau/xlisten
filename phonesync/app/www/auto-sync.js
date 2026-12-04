@@ -562,7 +562,11 @@
         const claimIdx = (claimArrival - a.t0) * fs;
         A.recPeak = XL.peakLevel ? XL.peakLevel(a.samples) : null; A.claimMsInRec = claimIdx / fs * 1000;
         if (root.__xlDumpRec) root.__xlDumpRec = { fs, samples: Array.from(a.samples.slice(0, Math.min(a.samples.length, fs * 14))), claimIdx };
-        const m = XL.locateTrain(a.samples, fs, train, { searchLo: Math.max(0, claimIdx - 0.3 * fs), searchHi: claimIdx + 2.0 * fs });
+        // 0.6.9: the search window comes from the same limits the decision accepts (XL.LIMITS) plus this capture's microphone delay (computed first)
+        const lat = this._micLatency(mic.settings, ctx, mic.label, AutoSync.micSig(mic.settings, ctx && ctx.sampleRate, A.engine, A.recKind)); const lIn = lat.ms;
+        const win = micMode ? XL.searchWindowMs(0, -50, 700) : XL.searchWindowMs(lIn);
+        A.searchMs = [Math.round(win.loMs), Math.round(win.hiMs)];
+        const m = XL.locateTrain(a.samples, fs, train, { searchLo: Math.max(0, claimIdx + win.loMs / 1000 * fs), searchHi: claimIdx + win.hiMs / 1000 * fs });
         A.detect = m.ok ? "heard" : (m.ambiguous || m.delayStep ? "heard, rejected" : "not detected");
         A.measure = { delayStep: m.delayStep ? m.delayStepMs : null, alts: m.alts, rivalRatio: m.rivalRatio, nBursts: m.nBursts, trainZ: m.trainZ, spreadMs: m.spreadMs, snrDb: m.snrDb, skewPpm: m.skewPpm, peak: m.peak };
         if (!m.ok) { A.level = "low"; A.reasons = m.reasons.length ? m.reasons : ["could not find the beeps"]; return A; }
@@ -578,7 +582,6 @@
             : { available: false, why: ca.why };
         } catch (e) { A.capTs = { available: false, why: "error: " + e }; }
         A.btLikely = (A.outLatMs || 0) >= 90 || !!(mic && mic.btOut) || !!(d.simRoom && d.simRoom.btOut);
-        const lat = this._micLatency(mic.settings, ctx, mic.label, AutoSync.micSig(mic.settings, ctx && ctx.sampleRate, A.engine, A.recKind)); const lIn = lat.ms;
         const dec = XL.decideOwn(Object.assign({ rawMs: raw }, m), micMode ? { lInMs: 0, lInSource: "measured", btLikely: true, minMs: -50, maxMs: 700 }
           : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely, claimMs: Math.max(A.outLatMs || 0, A.latMedMs || 0), allowBt: !!(d.simRoom && d.simRoom.allowBt), baselineOk: lat.source === "measured" && lat.baseClaimMs != null && lat.baseClaimMs < 90, deadMs: (lat.source === "measured" || lat.source === "sim") ? 15 : 30 });
         if (this._baselineNote && !micMode) dec.reasons.push(this._baselineNote);

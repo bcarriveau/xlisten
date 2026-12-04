@@ -17,7 +17,7 @@
       p = p || {}; e = e || {}; x = x || {};
       const row = { t: this.sec(), st: p.state || "-", out: p.outMs, base: p.baseMs, ts: p.tsMs, claim: p.claimMs, raw: p.rawMs, lock: p.lockMs, stored: p.storedMs, lsrc: p.lockSrc || "", path: p.path || "", ign: p.ignored,
         err: e.err == null ? null : Math.round(e.err * 1000), rate: e.rate, drift: e.driftPpm == null ? null : Math.round(e.driftPpm), file: e.file || "", vis: x.vis || "", dev: x.ctxDevMs,
-        steps: p.latSteps, jumps: p.ctxJumps, stalls: p.stalls, resumes: p.resumes, seeks: x.seeks, reanch: x.reanchors, lead: x.startLeadMs, off: x.userOffsetMs, glob: x.globalMs };
+        steps: p.latSteps, jumps: p.ctxJumps, stalls: p.stalls, resumes: p.resumes, seeks: x.seeks, reanch: x.reanchors, lead: x.startLeadMs, off: x.userOffsetMs, glob: x.globalMs, mode: p.mode || "", ver: p.verMs, bclaim: p.browserClaimMs, resid: x.residMs };
       // counters that moved since the last row become events (these are the "glitch" hints)
       const L = this.last;
       for (const [k, name] of [["steps", "output-latency step followed (re-anchor + seek)"], ["ign", "ignored latency change (claim locked)"], ["jumps", "audio clock jump"], ["stalls", "audio stall"], ["resumes", "context resumed"], ["seeks", "seek"], ["reanch", "self-repair"]])
@@ -34,11 +34,11 @@
       const f = (v, d) => (v == null ? "-" : (typeof v === "number" ? (d ? v.toFixed(d) : String(Math.round(v))) : String(v)));
       const lines = [];
       if (header) lines.push(header);
-      lines.push("xlisten timing log, last " + Math.round(this.keepMs / 60000) + " min. Columns (ms): t(s) ctx | raw = browser reading now, locked(source), APPLIED = output latency the player compensates, user = your timing offset, global = show-wide global_offset_ms, src = latency source | outputLatency baseLatency timestamp-latency | err rate drift ppm | counters steps/ignored/jumps/stalls/resumes/seeks/selfRepairs | page | song");
+      lines.push("xlisten timing log, last " + Math.round(this.keepMs / 60000) + " min. Columns (ms): t(s) ctx | raw = browser reading now, locked(source), APPLIED = output latency the player compensates (= browser claim in automatic mode, = the verified total in calibrated mode), mode = automatic | calibrated, verified = the held total, browser-claim = what Chrome says now, residual = derived: (verified total + change) - browser claim (in automatic mode = your offset), user = your change on top (engine offset), global = show-wide global_offset_ms, src = latency source | outputLatency baseLatency timestamp-latency | err rate drift ppm | counters steps/ignored/jumps/stalls/resumes/seeks/selfRepairs | page | song");
       const evs = this.events.slice(), rows = this.rows.slice(); let i = 0;
       for (const r of rows) {
         while (i < evs.length && evs[i].t <= r.t) { lines.push("   >> " + f(evs[i].t, 1) + "s  " + evs[i].text); i++; }
-        lines.push(f(r.t, 1).padStart(6) + " " + r.st.padEnd(9) + "| raw " + f(r.raw) + " locked " + f(r.lock) + (r.lsrc ? "(" + r.lsrc + ")" : "") + " APPLIED " + f(r.claim) + " user " + f(r.off) + " global " + f(r.glob) + " src " + (r.path || "-") + " | out " + f(r.out) + " base " + f(r.base) + " ts " + f(r.ts) + " | err " + f(r.err) + " rate " + f(r.rate, 4) + " drift " + f(r.drift) + " | "
+        lines.push(f(r.t, 1).padStart(6) + " " + r.st.padEnd(9) + "| raw " + f(r.raw) + " locked " + f(r.lock) + (r.lsrc ? "(" + r.lsrc + ")" : "") + " APPLIED " + f(r.claim) + " mode " + (r.mode || "-") + " verified " + f(r.ver) + " browser-claim " + f(r.bclaim) + " residual " + f(r.resid) + " user " + f(r.off) + " global " + f(r.glob) + " src " + (r.path || "-") + " | out " + f(r.out) + " base " + f(r.base) + " ts " + f(r.ts) + " | err " + f(r.err) + " rate " + f(r.rate, 4) + " drift " + f(r.drift) + " | "
           + [f(r.steps), f(r.ign), f(r.jumps), f(r.stalls), f(r.resumes), f(r.seeks), f(r.reanch)].join("/") + (r.dev != null && Math.abs(r.dev) > 15 ? " clockDev " + f(r.dev) : "") + " | " + (r.vis || "-") + " | " + (r.file || "-").slice(-28));
       }
       while (i < evs.length) { lines.push("   >> " + f(evs[i].t, 1) + "s  " + evs[i].text); i++; }

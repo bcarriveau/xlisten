@@ -382,11 +382,21 @@
 
   // ---- decisions -------------------------------------------------------------------------------------------
   // Own chirps.  rawMs = (arrival of the chirp in the recording) - (when the player claims it is audible).
+  // 0.6.9: ONE set of limits for "what correction may Auto-sync accept" and "where do we look for the beeps", so the detector can never be
+  // blind to a result the decision logic would accept (0.6.8 accepted residuals down to -600 ms but only searched 300 ms before the claim).
+  // The decision works on d = raw - lInMs, where raw = (beeps heard) - (when the player believed them audible), so the earliest raw
+  // that can still be accepted is minMs + lInMs; the latest is maxMs + lInMs.  marginMs covers detector uncertainty.
+  const LIMITS = { minMs: -600, maxMs: 1200, marginMs: 50, floorLoMs: 300, hiMs: 2000 };
+  // Search window, in ms relative to the claim, for a recording whose microphone delay is lInMs and whose accepted range is [minMs, maxMs].
+  function searchWindowMs(lInMs, minMs, maxMs) {
+    const L = LIMITS, lo = (minMs == null ? L.minMs : minMs) + (lInMs || 0) - L.marginMs, hi = (maxMs == null ? L.maxMs : maxMs) + (lInMs || 0) + L.marginMs;
+    return { loMs: Math.min(lo, -L.floorLoMs), hiMs: Math.max(hi, L.hiMs) };   // never narrower than the 0.6.8 window (300 ms before, 2 s after)
+  }
   // lInMs: our estimate of the microphone's own latency (unknown on a real phone, see docs).
   function decideOwn(m, o) {
     // lInSource: "measured" (this phone's microphone delay was measured, see AutoSync mode "mic"), "sim", "reported", "assumed".
     // btLikely: the player's own output latency claim or the device names say Bluetooth / car.
-    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: 1200, minMs: -600, zMin: 8, lInSource: "measured", btLikely: true, bigMs: 150, implausibleMs: 250, claimMs: 0, btClaimMs: 130, allowBt: false, baselineOk: false }, o || {});
+    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: LIMITS.maxMs, minMs: LIMITS.minMs, zMin: 8, lInSource: "measured", btLikely: true, bigMs: 150, implausibleMs: 250, claimMs: 0, btClaimMs: 130, allowBt: false, baselineOk: false }, o || {});
     const R = { level: "low", applied: false, offsetMs: null, uncMs: null, reasons: [], rawMs: m.rawMs, lInMs: o.lInMs, lInSource: o.lInSource };
     if (!m.ok) { R.reasons.push(m.reasons && m.reasons[0] || "no measurement"); return R; }
     const d = m.rawMs - o.lInMs;
@@ -481,6 +491,6 @@
   }
 
   const api = { fft, nextPow2, DEFAULTS, makeChirp, makeTrain, makeMarker, xcorr, robustSigma, peakIn, locateTrain, locateDualAB, decimate,
-                decideOwn, decideDual, pickMic, peakLevel, estimateSnr };
+                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLCal = api;
 })(typeof self !== "undefined" ? self : this);

@@ -115,9 +115,12 @@ Minus (−) means the phone plays later (the sound is early).
 - **Per phone (visitors, by ear):** *Timing* on the player page. **Start at 0** on every output, then use +5 / +50 (sound late) or −5 / −50
   (sound early) until a drum hit sounds like **one** hit (a double hit = still off). The phone only *estimates* the delay of a Bluetooth
   speaker or car (Chrome's number can be off or move), so expect those to need tuning; nothing here claims they are corrected for you. When it sounds right, tap
-  **Sounds right, remember this**: the phone saves that verified total for the speaker (only if the browser gives the output a name) and
-  restores it on the next visit or when that speaker reconnects (with a message and Undo). Nothing else is stored; the output "class"
-  never changes your timing. The timing log (under the sync meter) has Copy, Reset sync, Reset audio clock, Reset Bluetooth compensation
+  **Sounds right, remember this**: from then on the phone **holds exactly that total** (browser-reported delay + your change) even if Chrome later
+  reports a different delay (*calibrated mode*; until you tap it the phone follows Chrome's number, *automatic mode*). The total is saved across
+  refreshes only if the browser gives the output a name (otherwise it is held for this visit and a refresh starts at 0), and is restored
+  from the first sound on the next visit or when that speaker reconnects (message + Undo). **A change you did not confirm is forgotten when you
+  refresh** (0.6.9; the standard `<audio>` player, e.g. iPhone, still remembers its offset because it has no browser delay estimate to go wrong).
+  Only a real route change (a device event, or a different output name) leaves calibrated mode; a change of Chrome's own number never does. The timing log (under the sync meter) has Copy, Reset sync, Reset audio clock, Reset Bluetooth compensation
   and Reset all; `?lock=1` turns on the experimental in-session latency lock.
 - **Whole show (you, the host): `global_offset_ms`** (add-on option below, also shown on `status.html`). Use it **only** if your FM radio or
   street speakers are not in time with the lights/show. To measure it: put a phone on its **own speaker** at timing 0 right next to the radio.

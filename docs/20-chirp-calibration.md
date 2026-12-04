@@ -162,3 +162,10 @@ Run the rig: `XL_RIG_DIR=/tmp/xl-rig demo/pulse-rig.sh start; eval "$(XL_RIG_DIR
 - `decideOwn`: no "Bluetooth is never early" rejection; `minMs` -600.
 - `locateTrain`: refuses recordings whose beeps show two delays (some beeps displaced by one common amount, peak stronger than at the fit). Same DSP test output as before on all simulated rooms; `test/fault-injection-test.js` covers 80-250 ms steps.
 - The pushed 0.6.7 add-on shipped stale `phonesync/app/www` (sync script not run): fixed in 0.6.8; check with `sh test/addon-sources-in-sync.sh` before every push.
+
+## 0.6.9: one compensation controller, nothing unverified persists
+- Third review (ChatGPT, on 1bfcf2b), all three findings confirmed in the source before fixing: (1) the verified total was re-derived only at start / device event (`index.html` `restoreVerified` callers); (2) `setOff()` wrote `phonesync.offsetMs.webaudio` and `loadOff()` restored it; (3) `auto-sync.js` searched `claimIdx - 0.3 fs` while `decideOwn.minMs` is -600.
+- `WebAudioPlayer` has two modes. Automatic: applied latency = the browser's estimate (`_followCtxTime`, as before). Calibrated (`setVerifiedMs(total)`): applied latency = the verified total; the browser claim is still measured (`claimLatency`) and logged, never applied. Total compensation = applied latency + the engine's user offset, so a tap on top still works and Auto-sync's residual (measured against the applied value) lands in the same user offset.
+- Leaves calibrated mode only through `releaseVerified` (real route change, Reset Bluetooth compensation, undo).
+- Persistence: Web Audio offsets are session-only; `phonesync.verified.v1` holds `{totalMs, claimMs, t}` keyed `engine@output names` for named outputs. Chrome on Android usually gives no output names, so a verified total is then held for the visit only.
+- `XLCal.LIMITS` / `searchWindowMs(lInMs, minMs, maxMs)`: lo = minMs + mic delay - 50 ms margin (at least 300 ms before the claim), hi = maxMs + mic delay + 50 ms (at least 2 s after). The chirp signal and formulas are untouched until real WAVs are analysed.

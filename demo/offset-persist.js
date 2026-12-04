@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Delay-fix slider persistence: per engine, old key migrates to "element", value restored on reload.
+// Delay-fix slider persistence: per engine, old key migrates to "element", element value restored on reload.
+// 0.6.9: Web Audio offsets are SESSION-ONLY (never written, never restored; the old key is deleted); only a verified total survives a refresh.
 "use strict";
 const { spawn } = require("child_process"); const path = require("path"), fs = require("fs"), os = require("os");
 const { chromium } = require("playwright-core");
@@ -30,9 +31,11 @@ const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KH
   await page.click("[data-d='50']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']");
   check((await state()).t === "+25 ms", "label reads +25 ms");
   await page.goto(url("?engine=webaudio")); s = await state();
-  check(s.v === "25" && s.ls["phonesync.offsetMs.webaudio"] === "25" && Math.abs(s.uo - 0.025) < 1e-9, `Web Audio offset saved separately and restored on reload (${s.v})`);
-  await page.click("#offreset"); s = await state();
-  check(s.v === "0" && s.t === "0 ms" && s.uo === 0 && s.ls["phonesync.offsetMs.webaudio"] === "0", "Reset to 0 works");
+  check(s.v === "0" && s.uo === 0 && !("phonesync.offsetMs.webaudio" in s.ls), `0.6.9: an unverified Web Audio change is not saved and not restored after a reload (${s.v})`);
+  await page.evaluate(() => localStorage.setItem("phonesync.offsetMs.webaudio", "165")); await page.goto(url("?engine=webaudio")); s = await state();
+  check(s.v === "0" && s.uo === 0 && !("phonesync.offsetMs.webaudio" in s.ls), `0.6.9: an old saved Web Audio offset (165) is deleted on load and not applied (${s.v})`);
+  await page.click("[data-d='50']"); await page.click("#offreset"); s = await state();
+  check(s.v === "0" && s.t === "0 ms" && s.uo === 0 && !("phonesync.offsetMs.webaudio" in s.ls), "Reset to 0 works");
   await page.goto(url("?engine=element")); s = await state();
   check(s.v === "120" && s.path === "element", `element offset untouched (${s.v})`);
   await b.close(); sim.kill("SIGTERM"); fs.unlinkSync(conf);

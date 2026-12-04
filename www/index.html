@@ -44,7 +44,7 @@
 
   <div class="card" id="timing">
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
-    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The phone only estimates a Bluetooth speaker&rsquo;s or car&rsquo;s delay, so those may need a few tens of ms either way. The phone remembers the setting for each speaker.</p>
+    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The phone only estimates a Bluetooth speaker&rsquo;s or car&rsquo;s delay, so those may need a few tens of ms either way. When it sounds right, tap <b>Sounds right, remember this</b>: the phone then keeps exactly that timing even if Chrome&rsquo;s estimate changes. A change you don&rsquo;t confirm is forgotten when you refresh.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
     <div id="offpanel">
       <div id="offbar" aria-hidden="true"><i id="offtick"></i><i id="offdot"></i></div>
@@ -153,21 +153,35 @@
     }
   } catch (e) {}
   const offEngine = () => (wap ? "webaudio" : "element");
+  // 0.6.9: Web Audio: a manual offset is SESSION-ONLY (it compensates whatever Chrome's delay claim was at that moment, so restoring it after a
+  // refresh, when Chrome's claim can be different, was a source of "+165 until I refresh").  Only a by-ear VERIFIED total (the button
+  // "Sounds right, remember this", key phonesync.verified.v1) survives a refresh.  The standard <audio> player (iPhone) has no delay claim to go
+  // wrong, so its offset is the whole compensation and is still remembered.  The old Web Audio key is removed once, with a log line.
   function loadOff() {
+    if (offEngine() === "webaudio") return 0;
     let v = 0;
     try { v = parseInt(localStorage.getItem(OFF_KEY + "." + offEngine()) || "0", 10) || 0; } catch (e) {}
     return Math.max(-300, Math.min(1000, v));
   }
+  try { const k = OFF_KEY + ".webaudio", o = localStorage.getItem(k); if (o !== null) { localStorage.removeItem(k); setTimeout(() => tlog.event("0.6.9: cleared the saved manual timing offset (" + o + " ms) from an earlier version; only \u201CSounds right, remember this\u201D timings are remembered now"), 0); } localStorage.removeItem("phonesync.btPresetCleared"); localStorage.removeItem("phonesync.offByRoute.v2"); } catch (e) {}
   const OFF_MIN = -300, OFF_MAX = 1000;
-  function showOff(v) {
-    $("offv").textContent = (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + " ms";
-    $("offdef").textContent = v === 0 ? " · default" : "";
-    $("offreset").disabled = v === 0;
-    const pos = (x) => ((x - OFF_MIN) / (OFF_MAX - OFF_MIN) * 100) + "%";
-    $("offtick").style.left = pos(0); $("offdot").style.left = pos(v);
-    $("offv").dataset.ms = v;
+  // The engine's user offset (dataset.ms, = curOff()) is a change ON TOP of the compensation the player applies.  In automatic mode that is
+  // the whole "Timing" number.  In calibrated mode the player applies the verified total, so the number shown is the derived residual
+  // (verified total + change - what the browser claims now), i.e. what you would have had to dial in if the player followed Chrome.
+  function shownResidual(v) {
+    if (wap && wap.mode === "calibrated" && wap.claimLatency != null) return Math.round(wap.verifiedMs + v - wap.claimLatency * 1000);
+    return v;
   }
-
+  function showOff(v) {
+    $("offv").dataset.ms = v;
+    const cal = !!(wap && wap.mode === "calibrated"), sv = shownResidual(v);
+    $("offv").textContent = (sv > 0 ? "+" : sv < 0 ? "\u2212" : "") + Math.abs(sv) + " ms";
+    $("offdef").textContent = cal ? " \u00B7 verified total " + Math.round(wap.verifiedMs + v) + " ms held (browser says " + (wap.claimLatency == null ? "?" : Math.round(wap.claimLatency * 1000)) + " ms)" : (v === 0 ? " \u00B7 default" : "");
+    $("offreset").textContent = cal ? "Back to verified" : "Reset to 0";
+    $("offreset").disabled = v === 0;
+    const pos = (x) => (Math.max(0, Math.min(100, (x - OFF_MIN) / (OFF_MAX - OFF_MIN) * 100))) + "%";
+    $("offtick").style.left = pos(0); $("offdot").style.left = pos(sv);
+  }
   const errHist = [];
   const spark = $("spark");
   function paintSpark() {
@@ -253,7 +267,7 @@
     $("eng2").textContent = wap ? "switch to standard" : "try Web Audio";
     $("eng2").href = "?engine=" + other;
     $("eng3").href = "?engine=auto";
-    $("rt").style.display = wap ? "" : "none";
+    $("rt").style.display = wap ? "" : "none"; $("offverify").style.display = wap ? "" : "none";
     if (wap) { $("rt").textContent = wap.route === "stream" ? "output via media stream (switch to keep-alive)" : "output direct + keep-alive (switch to media stream)";
                $("rt").href = "?route=" + (wap.route === "stream" ? "keepalive" : "stream"); }
   }
@@ -269,37 +283,65 @@
   try { for (const k of ["phonesync.btDelay.v1", "phonesync.offByRoute.v3"]) if (localStorage.getItem(k) != null) { localStorage.removeItem(k); setTimeout(() => tlog.event("removed unverified stored values from 0.6.7 (" + k + ")"), 0); } } catch (e) {}
   const verMap = () => { try { return JSON.parse(localStorage.getItem(VER_KEY) || "{}") || {}; } catch (e) { return {}; } };
   const verPut = (m) => { try { localStorage.setItem(VER_KEY, JSON.stringify(m)); } catch (e) {} };
+  // 0.6.9: a verified value is keyed by the output's NAMES only (engine@names).  0.6.8 keyed it by names + "#local/#bt", a class derived from
+  // Chrome's own (movable) claim, so a changed claim could make the saved value unfindable.  Old keys are still found (and migrated on save).
+  const verKey = (r) => offEngine() + "@" + r.id;
+  function verFind(r) {
+    if (!r || !r.specific) return null;
+    const m = verMap(), k = verKey(r);
+    if (m[k]) return { key: k, v: m[k] };
+    for (const kk of Object.keys(m)) if (kk.indexOf(k + "#") === 0) return { key: kk, v: m[kk] };
+    return null;
+  }
+  let calRouteId = null;   // the output the held verified total belongs to
   const appliedClaimMs = () => (wap && wap.audibleLatency != null ? Math.round(wap.audibleLatency * 1000) : (wap ? null : 0));
+  // "Sounds right, remember this": the TOTAL compensation (what the player applies now + your change on top) becomes the verified total.  The
+  // player then holds exactly that total whatever Chrome's claim does (calibrated mode); your change on top folds into it (offset back to 0,
+  // the sound does not move).  Saved across refreshes only for an output with a device name.
   async function verifyNow() {
+    if (!wap) return routeMsg("The standard player has no browser delay estimate to go wrong: its timing is remembered as you set it.");
     const r = await routeNow(); curRoute = r;
-    if (!r.specific) { tlog.event("Sounds right tapped: output cannot be identified (" + r.sig + "), nothing saved"); return routeMsg("Can\u2019t tell which speaker this is (the browser gives no device name), so nothing was saved. Your timing stays at " + sgn(curOff()) + " ms."); }
-    const claim = appliedClaimMs(); if (claim == null) return routeMsg("Start listening first, then tap this when it sounds right.");
-    const m = verMap(); m[offEngine() + "@" + r.sig] = { claimMs: claim, offsetMs: curOff(), totalMs: claim + curOff(), t: Date.now() }; verPut(m);
-    tlog.event("verified by ear and saved for " + r.sig + ": applied claim " + claim + " + your offset " + curOff() + " = total " + (claim + curOff()) + " ms");
-    routeMsg("Remembered for this speaker: " + sgn(curOff()) + " ms on top of the browser\u2019s " + claim + " ms (total " + (claim + curOff()) + " ms).");
+    const applied = appliedClaimMs(); if (applied == null) return routeMsg("Start listening first, then tap this when it sounds right.");
+    const total = applied + curOff();
+    wap.setVerifiedMs(total, "Sounds right");
+    setOff(0, "Sounds right: your change folded into the verified total");
+    calRouteId = r.id;
+    tlog.event("verified by ear: applied " + applied + " + your change " + (total - applied) + " = verified total " + total + " ms; browser claim now " + (wap.claimLatency == null ? "?" : Math.round(wap.claimLatency * 1000)) + " ms; output " + (r.specific ? r.id : "unnamed"));
+    if (!r.specific) { routeMsg("Held at " + total + " ms total for this listening session. This phone gives no speaker name, so it can\u2019t be remembered after a refresh (after a refresh you start at 0 again)."); return; }
+    const m = verMap(); const f = verFind(r); if (f && f.key !== verKey(r)) delete m[f.key];
+    m[verKey(r)] = { totalMs: total, claimMs: Math.round((wap.claimLatency || 0) * 1000), t: Date.now() }; verPut(m);
+    routeMsg("Remembered for this speaker: total " + total + " ms, held even if Chrome\u2019s estimate changes.");
   }
   $("offverify").addEventListener("click", () => { verifyNow().catch(() => {}); });
-  // Restore a verified total: offset = verified total - the claim applied NOW (the browser's number may differ from that day).
-  function restoreVerified(r, why) {
-    if (!r || !r.specific) return false;
-    const v = verMap()[offEngine() + "@" + r.sig]; if (!v) return false;
-    const claim = appliedClaimMs(); if (claim == null) return false;
-    const target = Math.round(v.totalMs - claim);
-    tlog.event("verified timing for " + r.sig + ": total " + v.totalMs + " ms (saved " + new Date(v.t).toLocaleDateString() + "), applied claim now " + claim + " ms -> offset " + target + " ms");
-    if (target !== curOff()) { const was = curOff(); setOff(target, "verified restore (" + why + ")"); routeMsg("Using the timing you verified for this speaker: total " + v.totalMs + " ms (offset " + sgn(target) + " ms).", was); }
+  // A verified total for this output exists: the player holds it (applied = total), the change on top starts at 0.
+  function restoreVerified(r, why, undoTo) {
+    if (!wap) return false;
+    const f = verFind(r); if (!f) return false;
+    const prev = wap.mode === "calibrated" ? { total: wap.verifiedMs, delta: curOff(), id: calRouteId } : { total: null, delta: curOff() };
+    wap.setVerifiedMs(f.v.totalMs, "stored for " + r.id + ", " + why); calRouteId = r.id;
+    const was = curOff(); setOff(0, "verified total restored (" + why + ")");
+    tlog.event("verified timing for " + r.id + ": total " + f.v.totalMs + " ms (saved " + new Date(f.v.t).toLocaleDateString() + ") applied directly (" + why + "); browser claim now " + (wap.claimLatency == null ? "?" : Math.round(wap.claimLatency * 1000)) + " ms, change on top 0");
+    routeMsg("Using the timing you verified for this speaker: total " + f.v.totalMs + " ms.", () => undoCal(prev, was));
     return true;
+  }
+  function undoCal(prev, was) {
+    if (prev && prev.total != null) { wap.setVerifiedMs(prev.total, "undo"); calRouteId = prev.id; setOff(prev.delta, "undo"); }
+    else { wap.releaseVerified("undo"); calRouteId = null; setOff(was, "undo"); }
+    routeMsg("Back to what you had before.");
   }
   // ---- 0.6.8: three separate resets + all ----
   function resetSync(quiet) { if (!client) return; client.resync(); tlog.event("Reset sync (user): position/drift correction restarted"); if (!quiet) $("tlogmsg").textContent = "Sync reset: position and drift are measured again."; }
   function resetBt(quiet) {
-    const m = verMap(); let n = 0; if (curRoute && curRoute.sig) { const k = offEngine() + "@" + curRoute.sig; if (m[k]) { delete m[k]; verPut(m); n = 1; } }
-    if (wap) { wap.releaseLock("Reset Bluetooth compensation (user)"); wap._resetLat(); wap.lockedMs = null; wap.storedMs = null; wap.lockSrc = ""; }
-    tlog.event("Reset Bluetooth compensation (user): lock and latency history cleared" + (n ? ", verified value for this output removed" : ""));
-    if (!quiet) $("tlogmsg").textContent = "Bluetooth compensation reset: the browser\u2019s delay is read again" + (n ? "; the remembered value for this speaker was removed" : "") + ". Your timing offset is unchanged.";
+    const m = verMap(); let n = 0; if (curRoute && curRoute.specific) { const f = verFind(curRoute); if (f) { delete m[f.key]; verPut(m); n = 1; } }
+    const wasCal = !!(wap && wap.mode === "calibrated");
+    if (wap) { wap.releaseVerified("Reset Bluetooth compensation (user)"); wap.releaseLock("Reset Bluetooth compensation (user)"); wap._resetLat(); wap.lockedMs = null; wap.storedMs = null; wap.lockSrc = ""; }
+    calRouteId = null; if (wasCal) setOff(0, "Reset Bluetooth compensation (user)");
+    tlog.event("Reset Bluetooth compensation (user): automatic mode, lock and latency history cleared" + (n ? ", verified value for this output removed" : "") + (wasCal ? ", timing back to 0" : ""));
+    if (!quiet) $("tlogmsg").textContent = "Bluetooth compensation reset: automatic mode, the browser\u2019s delay is read again" + (n ? "; the remembered value for this speaker was removed" : "") + (wasCal ? "; timing back to 0" : "; your timing change is unchanged") + ".";
   }
   $("tlogresetsync").addEventListener("click", () => resetSync());
   $("tlogresetbt").addEventListener("click", () => resetBt());
-  $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: Bluetooth compensation, audio clock and sync reset. Your timing offset is unchanged."; });
+  $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
   let tlogT = null, tlogPerf = null, tlogCtx = null, tlogRun = false;
@@ -310,7 +352,8 @@
     let dev = null; const pn = performance.now();
     if (wap && actx) { const ct = actx.currentTime, runNow = actx.state === "running"; if (tlogPerf != null && tlogCtx > 0 && runNow && tlogRun && tlog.sec() > 10) dev = ((ct - tlogCtx) - (pn - tlogPerf) / 1000) * 1000; tlogPerf = pn; tlogCtx = ct; tlogRun = runNow; }
     if (wap) for (const t of wap.drainLatEvents()) tlog.event(t);
-    tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
+    tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), residMs: wap && wap.mode === "calibrated" && wap.claimLatency != null ? shownResidual(curOff()) : curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
+    showOff(curOff());   // the shown residual follows the browser's claim while the verified total is held
     if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader());
   }
   function startTimingLog() { clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
@@ -327,11 +370,11 @@
   function resetAudioClock(quiet) {
     if (!wap) { $("tlogmsg").textContent = "Only the Web Audio player has an audio clock to reset."; return; }
     if (cal && cal.busy) return;
-    const wasOn = on, oldW = wap;
+    const wasOn = on, oldW = wap, keepVer = oldW.verifiedMs;
     tlog.event("audio clock reset (user): old AudioContext " + (actx ? actx.state : "?") + " closed, new one created; timing offset stays " + curOff() + " ms");
     if (wasOn) stopListening();
     try { oldW.release(); } catch (e) {}
-    try { makeWap(); client.setAudio(wap); } catch (e) { fallbackToElement("could not recreate the audio context: " + e); }
+    try { makeWap(); client.setAudio(wap); if (keepVer != null) { wap.setVerifiedMs(keepVer, "kept across the audio clock reset"); showOff(curOff()); } } catch (e) { fallbackToElement("could not recreate the audio context: " + e); }
     if (!quiet) $("tlogmsg").textContent = "Audio clock reset (new AudioContext, timestamp history cleared)." + (wasOn ? " Listening again." : " Tap listen to start.");
     if (wasOn) startListening();
   }
@@ -388,6 +431,7 @@
       const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
       try { const b = actx.createBuffer(1, 1, 22050), n = actx.createBufferSource(); n.buffer = b; n.connect(actx.destination); n.start(); } catch (e) {}
       u.catch(() => {});
+      if (wap.mode !== "calibrated") routeNow().then((r) => { if (on && wap && wap.mode !== "calibrated") { curRoute = r; restoreVerified(r, "start"); } }).catch(() => {});   // a verified total for this output applies from the first sound, not after the 3 s route check
     } else {
       el.src = silentWavUrl();
       el.play().catch(() => {});
@@ -580,18 +624,11 @@
   $("calagain").addEventListener("click", () => startCal("auto"));
   $("calundo").addEventListener("click", () => { if (calPrev != null) { setOff(calPrev, "auto-sync undo"); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
   // ---- timing per output (0.6.5): by-ear settings are remembered for each speaker (phone speaker vs Bluetooth / car) ----------------------
-  // 0.6.6: no Bluetooth preset.  0.6.5 had a one-tap +260 (from a 0.6.4 by-ear reading); on the same phone and speaker 0 turned out right.
-  try {   // one time: an offset of exactly +260 can only have come from that button; put it back to 0
-    if (!localStorage.getItem("phonesync.btPresetCleared")) {
-      localStorage.setItem("phonesync.btPresetCleared", "1"); localStorage.removeItem("phonesync.offByRoute.v2");
-      if (localStorage.getItem(OFF_KEY + "." + offEngine()) === "260") { setOff(0, "reset: old +260 button value"); routeMsg("Timing reset to 0 (the old +260 Bluetooth button is gone; start at 0 and fine-tune by ear)."); }
-    }
-  } catch (e) {}
   const routeLatMs = () => (window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null));
   let curRoute = null, routePoll = null, routeCand = null;
-  function routeMsg(text, undoMs) {
+  function routeMsg(text, undo) {   // undo: a function (restores what was there), or a number (an offset in ms)
     const m = $("routemsg"); m.textContent = text || "";
-    if (undoMs != null) { const a = document.createElement("a"); a.href = "#"; a.textContent = " Undo"; a.style.color = "#8ab4ff"; a.addEventListener("click", (e) => { e.preventDefault(); setOff(undoMs, "route undo"); routeMsg("Back to " + sgn(undoMs) + " ms."); rememberRoute(undoMs); }); m.appendChild(a); }
+    if (undo != null) { const a = document.createElement("a"); a.href = "#"; a.textContent = " Undo"; a.style.color = "#8ab4ff"; a.addEventListener("click", (e) => { e.preventDefault(); if (typeof undo === "function") undo(); else { setOff(undo, "route undo"); routeMsg("Back to " + sgn(undo) + " ms."); } }); m.appendChild(a); }
   }
   async function routeNow() {
     let labels = [];
@@ -599,25 +636,39 @@
     const lat = routeLatMs();
     const sig = XLAutoSync.AutoSync.routeSig(labels, lat);
     // 0.6.8: only a NAMED output is identifiable; "unnamed#bt" would make every speaker, car and headset share one value
-    const specific = labels.some((l) => !/^\s*(default|communications|speaker|phone|)\s*$/i.test(l)) && lat != null;
-    return { sig, cls: lat == null ? null : lat < 90 ? "local" : "bt", lat, labels, specific };
+    const specific = labels.some((l) => !/^\s*(default|communications|speaker|phone|)\s*$/i.test(l));
+    // 0.6.9: id = the names alone (the "#local/#bt" class in sig comes from Chrome's movable claim, so it is not part of an output's identity)
+    const id = labels.slice().sort().join("|");
+    return { sig, id, cls: lat == null ? null : lat < 90 ? "local" : "bt", lat, labels, specific };
   }
   function rememberRoute() {}   // 0.6.8: taps are not stored per output any more; only "Sounds right, remember this" saves (verified)
   function userSet(v, why) { setOff(v, why || "manual"); rememberRoute(curOff()); }
   // 0.6.7: the output "class" (reported delay under/over 90 ms) and the device list are NOT a device identity, so they never change the
   // timing.  Only a real devicechange event (not caused by the microphone opening for Auto-sync) may restore the offset you saved for the
   // new output, with a visible message and Undo; otherwise the offset is left exactly as you set it.  Everything is written to the timing log.
+  // 0.6.9: a REAL route change is a device event (outside Auto-sync's microphone window) or a changed set of output names.  A change of Chrome's own
+  // delay claim is NOT a route change: in calibrated mode the player holds the verified total through it (see WebAudioPlayer.setVerifiedMs).
   async function routeChanged(real) {
     if (cal && cal.busy) return;
-    const r = await routeNow(); if (curRoute && curRoute.sig === r.sig) return;
-    const prev = curRoute; curRoute = r;
-    if (!real) {
-      tlog.event(prev ? "output delay class changed " + prev.cls + " -> " + r.cls + " (reported " + Math.round(r.lat) + " ms); no device event, timing offset NOT changed" : "output at start: " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms), timing offset " + curOff() + " ms");
-      if (!prev && restoreVerified(r, "start")) return;
-      if (!prev && r.cls === "bt") routeMsg("Bluetooth speaker or car detected. Chrome only estimates its delay: fine-tune with + / \u2212 by ear if the drum hits sound doubled.");
+    const r = await routeNow(), prev = curRoute; curRoute = r;
+    const idChanged = !!prev && prev.id !== r.id;
+    if (!real && !idChanged) {
+      if (prev && prev.sig === r.sig) return;
+      tlog.event(prev ? "browser output delay class changed " + prev.cls + " -> " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms); no device event, " + (wap && wap.mode === "calibrated" ? "verified total " + Math.round(wap.verifiedMs) + " ms HELD" : "automatic mode follows the browser") : "output at start: " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms), timing offset " + curOff() + " ms");
+      if (!prev && !(wap && wap.mode === "calibrated") && restoreVerified(r, "start")) return;
+      if (!prev && r.cls === "bt") routeMsg("Bluetooth speaker or car detected. Chrome only estimates its delay: fine-tune with + / \u2212 by ear if the drum hits sound doubled, then tap \u201CSounds right\u201D.");
       return;
     }
-    if (restoreVerified(r, "device change")) return;
+    if (real && !idChanged && r.specific && wap && wap.mode === "calibrated") { tlog.event("device event, same output (" + r.id + "): verified total kept"); return; }
+    // ---- a real route change ----
+    tlog.event("REAL route change (" + (real ? "device event" : "output names changed") + "): " + (prev && prev.id ? prev.id : "unnamed") + " -> " + (r.id || "unnamed"));
+    if (restoreVerified(r, real ? "device change" : "output changed")) return;
+    if (wap && wap.mode === "calibrated") {
+      const was = { total: wap.verifiedMs, delta: curOff(), id: calRouteId };
+      wap.releaseVerified("real route change"); calRouteId = null; setOff(0, "route change: back to automatic");
+      routeMsg("The audio output changed, so the timing you verified was dropped. The phone is back on automatic at 0; fine-tune and tap \u201CSounds right\u201D again" + (r.specific ? "" : " (this output has no name, so it can only be held for this session)") + ".", () => undoCal(was, 0));
+      return;
+    }
     routeMsg("The audio output changed. Your timing stays at " + sgn(curOff()) + " ms; fine-tune with + / \u2212 if needed" + (r.specific ? "" : " (this output has no name, so nothing can be remembered for it)") + ".");
   }
   function startRouteWatch() {
@@ -636,8 +687,8 @@
 
   function setOff(v, why) {
     v = Math.max(OFF_MIN, Math.min(OFF_MAX, v)); const was = parseInt($("offv").dataset.ms || "0", 10) || 0; showOff(v);
-    if (v !== was && typeof tlog !== "undefined") tlog.event("timing offset " + was + " -> " + v + " ms (" + (why || "manual") + ")");
-    try { localStorage.setItem(OFF_KEY + "." + offEngine(), v); } catch (e) {}
+    if (v !== was && typeof tlog !== "undefined") tlog.event("timing " + (wap && wap.mode === "calibrated" ? "change on top of the verified total " : "offset ") + was + " -> " + v + " ms (" + (why || "manual") + ")");
+    if (!wap) { try { localStorage.setItem(OFF_KEY + "." + offEngine(), v); } catch (e) {} }   // 0.6.9: Web Audio offsets are session-only (see loadOff)
     client.setUserOffsetMs(v);
   }
   // No free-drag control: changes are deliberate taps inside a panel that is closed by default.

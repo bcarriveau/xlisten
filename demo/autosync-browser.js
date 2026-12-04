@@ -313,10 +313,11 @@ const runCal = async (page, mode, waitMs) => {
     check((await off()) === 0, "starts at 0 on the phone speaker (an old +260 preset value is reset once)");
     check(await page.evaluate(() => localStorage.getItem("phonesync.offByRoute.v2") === null), "old per-speaker values (v2, held the +260 preset) are removed");
     await lat(200);
-    check((await off()) === 0 && /Bluetooth/.test(await msg()), "Bluetooth detected (no saved timing): hint shown, nothing changed: \"" + (await msg()) + "\"");
+    check((await off()) === 0 && /class changed local -> bt/.test(await page.evaluate(() => window.__xlTlog.events.map((e) => e.text).join("\n"))), "the delay class flipping to Bluetooth-sized (no device event) is logged and changes nothing (offset " + (await off()) + ")");
     check(await page.evaluate(() => !document.getElementById("offbt")), "no big Bluetooth preset any more (0.6.6: 0 is right on Bluetooth too)");
     for (const d of ["50", "50", "50", "50", "50", "50", "50", "5", "5", "5"]) await page.click(`[data-d='${d}']`);
     check((await off()) === 365, "+5/+50 fine-tune -> " + (await off()));
+    check(await page.evaluate(() => localStorage.getItem("phonesync.offsetMs.webaudio") === null), "0.6.9: an unverified Web Audio change is NOT written to localStorage");
     await lat(40);
     check((await off()) === 365 && !/Back on the phone|Using the timing/.test(await msg()), "0.6.7: the reported delay falling under 90 ms (no device event) does NOT touch the offset (" + (await off()) + ")");
     await lat(200);
@@ -326,9 +327,15 @@ const runCal = async (page, mode, waitMs) => {
     await page.evaluate(() => { window.__xlSimOutLat = 200; return window.__xlRouteChanged(true); }); await page.waitForTimeout(300);
     check((await off()) === 0 && /timing stays/.test(await msg()), "0.6.8: a real device change with nothing verified keeps your timing, with a message (" + (await off()) + ": \"" + (await msg()) + "\")");
     const log = await page.evaluate(() => window.__xlTlog.events.map((e) => e.text).join("\n"));
-    check(/\(manual\)/.test(log) && /\(reset\)/.test(log) && /NOT changed/.test(log), "every offset change is in the timing log with a reason:\n" + log.split("\n").filter((x) => /offset|NOT/.test(x)).slice(0, 6).join("\n"));
+    check(/\(manual\)/.test(log) && /\(reset\)/.test(log) && /no device event/.test(log) && /cleared the saved manual timing offset \(260 ms\)/.test(log), "every offset change is in the timing log with a reason:\n" + log.split("\n").filter((x) => /offset|no device event/.test(x)).slice(0, 6).join("\n"));
     const state = await page.evaluate(() => ({ lbl: [...document.querySelectorAll(".scale span")].map((x) => x.textContent).join("|"), help: document.getElementById("offhelp").textContent }));
     check(/plays later/.test(state.lbl) && /plays earlier/.test(state.lbl) && /tap \+|Tap \+/.test(state.help), "labels are unambiguous: " + state.lbl);
+    // a refresh with an UNVERIFIED +165 starts at 0 again (the 0.6.8 "+165 survives a refresh" bug)
+    for (let i = 0; i < 3; i++) await page.click("[data-d='50']");
+    await page.click("[data-d='5']"); await page.click("[data-d='5']"); await page.click("[data-d='5']");
+    check((await off()) === 165, "unverified +165 set -> " + (await off()));
+    await page.reload(); await page.waitForTimeout(1500);
+    check((await off()) === 0 && (await page.evaluate(() => localStorage.getItem("phonesync.offsetMs.webaudio"))) === null, "0.6.9: after a refresh the unverified +165 is gone: offset " + (await off()));
     await ctx.close();
   }
 
@@ -402,14 +409,17 @@ const runCal = async (page, mode, waitMs) => {
     });
     const ls = () => page.evaluate(() => ({ old: localStorage.getItem("phonesync.btDelay.v1"), ver: JSON.parse(localStorage.getItem("phonesync.verified.v1") || "{}") }));
     const off = () => page.evaluate(() => document.getElementById("offv").dataset.ms | 0), msg = () => page.evaluate(() => document.getElementById("routemsg").textContent);
-    const claim = () => page.evaluate(() => window.phonesync.audio.audibleLatency * 1000);
+    const claim = () => page.evaluate(() => window.phonesync.wap.claimLatency * 1000);   // what Chrome says (0.6.9: audibleLatency is what is APPLIED)
     await page.evaluate(() => { localStorage.clear(); localStorage.setItem("__extra", "0.25"); localStorage.setItem("phonesync.btDelay.v1", JSON.stringify({ "unnamed#bt": { ms: 135 } })); });
     await page.reload(); await page.click("#go"); await page.waitForTimeout(9000);
     let st = await ls();
     check(st.old == null && !Object.keys(st.ver).length && (await page.evaluate(() => window.phonesync.audio.lockClaim)) === false, "0.6.8 default: no lock, the 0.6.7 stored value is removed, nothing is saved automatically");
-    // unnamed output: "Sounds right" refuses
-    await page.evaluate(() => document.getElementById("offverify").click()); await page.waitForTimeout(500);
-    check(!Object.keys((await ls()).ver).length && /Can.t tell which speaker/.test(await msg()), "unnamed output: nothing saved (" + (await msg()).slice(0, 60) + ")");
+    const mode = () => page.evaluate(() => window.phonesync.audio.mode), applied = () => page.evaluate(() => window.phonesync.audio.audibleLatency * 1000), errNow = () => page.evaluate(() => window.phonesync.client.lastErr);
+    // unnamed output: "Sounds right" holds the total for THIS session only, saves nothing
+    await page.evaluate(() => { document.querySelector("[data-d='50']").click(); document.getElementById("offverify").click(); }); await page.waitForTimeout(500);
+    check(!Object.keys((await ls()).ver).length && (await mode()) === "calibrated" && (await off()) === 0 && /session/.test(await msg()), "unnamed output: held for the session (calibrated, change folded into the total, offset 0), nothing saved (" + (await msg()).slice(0, 70) + ")");
+    await page.reload(); await page.click("#go"); await page.waitForTimeout(6000);
+    check((await mode()) === "automatic" && (await off()) === 0, "refresh without a saved verified value: automatic, residual 0 (mode " + (await mode()) + ", offset " + (await off()) + ")");
     // named output: verify +100 on top of ~315
     await page.evaluate(() => localStorage.setItem("__labels", "JBL Flip 5"));
     await page.reload(); await page.click("#go"); await page.waitForTimeout(8000);
@@ -418,18 +428,29 @@ const runCal = async (page, mode, waitMs) => {
     await page.evaluate(() => document.getElementById("offverify").click()); await page.waitForTimeout(500);
     st = await ls(); const k = Object.keys(st.ver)[0], v = k && st.ver[k];
     console.log("  verified: " + k + " " + JSON.stringify(v) + " | " + (await msg()));
-    check(v && v.offsetMs === 100 && Math.abs(v.claimMs - c1) < 5 && v.totalMs === v.claimMs + 100 && /JBL/.test(k), "Sounds right saves {claim, offset} for the named output");
-    // next load Chrome says ~165: offset = verified total - claim now
-    await page.evaluate(() => localStorage.setItem("__extra", "0.1"));
+    check(v && Math.abs(v.totalMs - (c1 + 100)) <= 6 && /JBL/.test(k) && !/#/.test(k) && (await mode()) === "calibrated" && (await off()) === 0, "Sounds right saves the TOTAL for the named output (key without a #class), holds it, offset 0");
+    const tot = await applied(); check(Math.abs(tot - v.totalMs) < 1, "the applied latency is that total (" + tot.toFixed(1) + ")");
+    // Chrome's claim moves mid-session (+250 -> +100 extra = the claim drops ~150 ms): the verified total is held, nothing seeks
+    const s0 = await page.evaluate(() => window.phonesync.client.seekLog.length);
+    await page.evaluate(() => localStorage.setItem("__extra", "0.1")); await page.waitForTimeout(9000);
+    const c3 = await claim(), a3 = await applied(), sk = (await page.evaluate((n) => window.phonesync.client.seekLog.slice(n).filter((x) => x[2] !== "start").length, s0)), e3 = await errNow();
+    check(Math.abs(c3 - c1) > 100 && Math.abs(a3 - v.totalMs) < 1 && sk === 0 && Math.abs(e3 * 1000) < 40, "browser claim moved " + c1.toFixed(0) + " -> " + c3.toFixed(0) + " ms mid-session: applied " + a3.toFixed(0) + " held, non-start seeks " + sk + ", engine error " + (e3 * 1000).toFixed(0) + " ms");
+    check(/HELD by verified total/.test(await page.evaluate(() => window.__xlTlog.events.map((e) => e.text).join("|"))), "the claim change is in the timing log as HELD");
+    // refresh: the verified total is applied from the start whatever Chrome says now
     await page.reload(); await page.click("#go"); await page.waitForTimeout(9000);
-    const c2 = await claim(), o2 = await off();
-    console.log("  load 2: claim now " + c2.toFixed(0) + " ms, offset " + o2 + " ms (expected about " + Math.round(v.totalMs - c2) + "): " + (await msg()));
-    check(Math.abs(o2 + c2 - v.totalMs) < 20 && o2 > 200 && /verified/.test(await msg()), "verified total restored on the next load: offset " + o2 + " + claim " + c2.toFixed(0) + " = " + Math.round(o2 + c2) + " (verified " + v.totalMs + ")");
+    const c2 = await claim(), a2 = await applied();
+    console.log("  load 2: claim now " + c2.toFixed(0) + " ms, applied " + a2.toFixed(0) + " ms, offset " + (await off()) + " (verified total " + v.totalMs + "): " + (await msg()));
+    check((await mode()) === "calibrated" && Math.abs(a2 - v.totalMs) < 1 && (await off()) === 0 && /verified/.test(await msg()), "after a refresh the verified total is restored (mode " + (await mode()) + ", applied " + a2.toFixed(0) + ")");
     const tl = await page.evaluate(() => window.__xlTlog.text(""));
-    check(/raw \d+.* APPLIED \d+.* user \d+.* global -?\d+.* src output/.test(tl), "timing log rows carry raw / locked / applied / user / global / source");
-    // Reset Bluetooth compensation removes it, offset unchanged
+    check(/mode calibrated verified \d+ browser-claim \d+ residual -?\d+ user 0/.test(tl) && /raw \d+.* APPLIED \d+.* user \d+.* global -?\d+.* src output/.test(tl), "timing log rows carry mode / verified total / browser claim / derived residual");
+    // a real device change to an output with no saved value leaves calibrated mode (logged, Undo offered)
+    await page.evaluate(() => { localStorage.setItem("__labels", "Car stereo"); return window.__xlRouteChanged(true); }); await page.waitForTimeout(600);
+    check((await mode()) === "automatic" && (await off()) === 0 && /Undo/.test(await page.evaluate(() => document.getElementById("routemsg").textContent)) && /REAL route change/.test(await page.evaluate(() => window.__xlTlog.events.map((e) => e.text).join("|"))), "a real route change to an unknown output: back to automatic, logged, Undo offered");
+    await page.evaluate(() => { localStorage.setItem("__labels", "JBL Flip 5"); return window.__xlRouteChanged(true); }); await page.waitForTimeout(600);
+    check((await mode()) === "calibrated" && Math.abs((await applied()) - v.totalMs) < 1, "...and back on the JBL its verified total is used again (mode " + (await mode()) + ")");
+    // Reset Bluetooth compensation: automatic, verified value removed
     await page.click("#tlogd > summary"); await page.click("#tlogresetbt"); await page.waitForTimeout(500);
-    check(!Object.keys((await ls()).ver).length && (await off()) === o2, "Reset Bluetooth compensation: verified value removed, offset unchanged");
+    check(!Object.keys((await ls()).ver).length && (await mode()) === "automatic" && (await off()) === 0, "Reset Bluetooth compensation: verified value removed, automatic, timing 0");
     await page.click("#tlogresetsync"); await page.click("#tlogresetall"); await page.waitForTimeout(8000);
     const ev = await page.evaluate(() => window.__xlTlog.events.map((e) => e.text).join("|"));
     check(/Reset sync/.test(ev) && /Reset all/.test(ev) && /audio clock reset/.test(ev) && (await page.evaluate(() => document.getElementById("go").classList.contains("on"))), "Reset sync / Reset all logged, still listening");
