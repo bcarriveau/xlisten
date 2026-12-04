@@ -76,6 +76,7 @@
       this._devSince = 0; this._devLogged = false; this._lowSince = 0;
       this.getStored = opts.getStored || null;    // () => seconds | null | undefined(not known yet): the delay stored for this speaker (0.6.7)
       this.onLocked = opts.onLocked || null;      // (seconds) a fresh stable reading was locked: the page stores it per speaker
+      this._srcActive = null; this._switchSince = 0;
       this._storedTried = false; this._firstRead = null; this.storedMs = null; this.lockSrc = null;
       this.clockPath = "none";
       this.stalls = 0; this.resumes = 0; this.decodeFails = 0;
@@ -243,6 +244,15 @@
         this.clockPath = this.outputLatency != null ? "outputLatency" : (this.baseLatency != null ? "baseLatency" : "ctxTime");
       }
       this.rawMs = lat * 1000;
+      // Source switch (timestamp <-> outputLatency+baseLatency fallback): logged with its size; for 3 s the previous claim is kept so the
+      // switch alone cannot move the music (the two sources can disagree by 100+ ms).  They never share a history.
+      if (this._srcActive == null) this._srcActive = src;
+      let holdPrev = false;
+      if (src !== this._srcActive) {
+        if (!this._switchSince) this._switchSince = nowP;
+        if (nowP - this._switchSince < 3000) holdPrev = true;
+        else { this._latEvent("latency source switched " + this._srcActive + " -> " + src + ": new reading " + Math.round(lat * 1000) + " ms vs claim " + Math.round((this.audibleLatency || 0) * 1000) + " ms (diff " + Math.round((lat - (this.audibleLatency || 0)) * 1000) + " ms)"); this._srcActive = src; this._switchSince = 0; }
+      } else this._switchSince = 0;
       const extra = this._out && this._out === this._dest ? this.streamExtraSec : 0;   // stream route: the element's own sink is behind the context's device (estimate)
       if (this._lock) {
         const dv = lat - this._lock.lat;
@@ -272,6 +282,10 @@
             return ct - this.audibleLatency;
           }
         }
+      }
+      if (holdPrev && this.audibleLatency != null) {   // keep feeding the new source's own history, but do not use it yet
+        const hh = this._hist[src]; hh.push(lat); if (hh.length > 15) hh.shift(); this._lastRead[src] = nowP;
+        return ct - this.audibleLatency;
       }
       // The output latency is constant while a stream runs; a median over the last reads removes Chrome's timestamp bounce and the 128-frame steps.
       if (nowP - this._lastRead[src] > 3000) { this._hist[src] = []; this._latStepN = 0; }   // idle for a while (between songs, paused): measure afresh

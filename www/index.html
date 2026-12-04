@@ -44,7 +44,7 @@
 
   <div class="card" id="timing">
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
-    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>: the phone already corrects for its own speaker and for Bluetooth speakers or a car. Only if it still sounds off: sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. Listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. The phone remembers the setting for each speaker.</p>
+    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The phone only estimates a Bluetooth speaker&rsquo;s or car&rsquo;s delay, so those may need a few tens of ms either way. The phone remembers the setting for each speaker.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
     <div id="offpanel">
       <div id="offbar" aria-hidden="true"><i id="offtick"></i><i id="offdot"></i></div>
@@ -64,7 +64,7 @@
       <div id="calprog"><i></i></div>
       <p id="calmsg" class="hint"></p>
       <div class="row" id="calact" hidden><button type="button" id="calagain">Try again</button><button type="button" id="calundo">Undo</button></div>
-      <details id="caldetails"><summary>Details (screenshot this if the result looks wrong)</summary><pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre></details>
+      <details id="caldetails"><summary>Details (screenshot this if the result looks wrong)</summary><pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre><div class="row" style="margin-top:8px"><button type="button" id="calwav" disabled>Save last mic recording (WAV)</button></div><p class="hint" id="calwavmsg" style="margin:4px 0 0;font-size:.75rem">Saves the raw microphone recording of the last Auto-sync run to this phone&rsquo;s Downloads so it can be analyzed. Nothing is uploaded.</p></details>
       <details id="calmore" hidden><summary>Host/debug: choose the method yourself</summary>
         <p class="hint" style="margin:8px 0">Tune the radio to the show (or stand near the show speakers), keep this page listening, turn the phone volume up, hold the phone between the two and tap below. It listens for about 12 seconds and mutes this phone for the second half. Beta: it only changes the timing when two captures agree, otherwise it tells you.</p>
         <button type="button" id="callisten" style="width:100%;padding:10px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Show speakers only (listen to the show)</button>
@@ -77,7 +77,7 @@
   <div class="card">
     <details id="tlogd"><summary style="cursor:pointer;opacity:.8">Timing log (for drift)</summary>
       <p class="hint" style="margin:8px 0">If the sound drifts during a session, let it run, then tap <b>Copy log</b> right after it drifts and paste it to the show owner. It keeps the last 10 minutes and never leaves this phone unless you paste it.<br>CLAIM = the output delay this page applies. If CLAIM moves while the sound did not, that is the cause.</p>
-      <div class="row"><button type="button" id="tlogcopy">Copy log</button><button type="button" id="tlogclear">Clear</button><button type="button" id="tlogremeasure">Re-measure delay</button></div>
+      <div class="row"><button type="button" id="tlogcopy">Copy log</button><button type="button" id="tlogclear">Clear</button><button type="button" id="tlogremeasure">Re-measure delay</button><button type="button" id="tlogresetclock">Reset audio clock</button></div>
       <p class="hint" id="tlogmsg" style="min-height:1.1em;margin:6px 0 0"></p>
       <pre id="tlogtxt" class="hint" style="white-space:pre;overflow-x:auto;max-height:260px;overflow-y:auto;font-size:.65rem;margin:6px 0 0">No data yet: tap to listen first.</pre>
     </details>
@@ -142,8 +142,7 @@
   const wsUrl = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
   const base = "/";
 
-  // The "audio delay fix" is stored per engine: Web Audio already compensates the device's
-  // output latency, so an offset tuned on the <audio> element would be wrong there (and vice versa).
+  // The "audio delay fix" is stored per engine: Web Audio already subtracts the output latency Chrome reports (an estimate), so an offset tuned on the <audio> element would be wrong there (and vice versa).
   // The old single key (<= 0.4.0, always tuned on the element engine) migrates to "element".
   const OFF_KEY = "phonesync.offsetMs";
   try {
@@ -190,8 +189,7 @@
   }
   let lastFile = null;
 
-  if (wantWA) {
-    try {
+  function makeWap() {
       try { actx = new AC({ latencyHint: "playback" }); } catch (e) { actx = new AC(); }
       wap = new WebAudioPlayer({
         ctx: actx, el, route, lockClaim: qs.get("lock") !== "0" && qs.get("latlock") !== "0", getStored: () => btStoredSec(), onLocked: (sec) => btSave(sec), keepaliveLevel: parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10),
@@ -200,10 +198,11 @@
         onRecover: () => { if (client) client.resync(); },   // context running again after an interruption
       });
       audio = wap;
-    } catch (e) { actx = null; wap = null; engineNote += "; Web Audio unavailable: " + e; }
+  }
+  if (wantWA) {
+    try { makeWap(); } catch (e) { actx = null; wap = null; engineNote += "; Web Audio unavailable: " + e; }
   }
 
-  // Web Audio could not decode (memory, codec): continue with the plain <audio> element.
   function fallbackToElement(why) {
     if (!wap) return;
     const w = wap; wap = null;
@@ -313,6 +312,20 @@
   }); } catch (e) {}
   $("tlogd").addEventListener("toggle", () => { if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader()); });
   $("tlogremeasure").addEventListener("click", remeasureDelay);
+  // 0.6.7: new AudioContext without a page refresh (a refresh used to be the only way to get a fresh audio clock / output reading).
+  function resetAudioClock() {
+    if (!wap) { $("tlogmsg").textContent = "Only the Web Audio player has an audio clock to reset."; return; }
+    if (cal && cal.busy) return;
+    const wasOn = on, oldW = wap;
+    tlog.event("audio clock reset (user): old AudioContext " + (actx ? actx.state : "?") + " closed, new one created; timing offset stays " + curOff() + " ms");
+    if (wasOn) stopListening();
+    try { oldW.release(); } catch (e) {}
+    try { makeWap(); client.setAudio(wap); } catch (e) { fallbackToElement("could not recreate the audio context: " + e); }
+    $("tlogmsg").textContent = "Audio clock reset (new AudioContext)." + (wasOn ? " Listening again." : " Tap listen to start.");
+    if (wasOn) startListening();
+  }
+  $("tlogresetclock").addEventListener("click", resetAudioClock);
+  window.__xlResetClock = resetAudioClock;
   $("tlogclear").addEventListener("click", () => { tlog.rows.length = 0; tlog.events.length = 0; $("tlogtxt").textContent = tlog.text(tlogHeader()); $("tlogmsg").textContent = "Cleared."; });
   $("tlogcopy").addEventListener("click", () => {
     const txt = tlog.text(tlogHeader()); $("tlogtxt").textContent = txt;
@@ -500,9 +513,16 @@
       "mic settings     " + (D.micSettings || "n/a") + (D.micProcessing ? "   VOICE PROCESSING ON" : "") + "   asked for " + (D.micRequested || "n/a") + "   re-asked " + (D.micRetried || "no"),
       "spread           " + (D.spreadMs != null ? fmt(D.spreadMs) + " between independent readings" : "n/a") + "   claim used " + fmt(D.engineClaimMs),
       "result           " + (R.ok ? R.level : "none") + (R.reasons && R.reasons[0] ? "  - " + R.reasons[0] : "")];
-    $("caldbg").textContent = lines.join("\n");
+    $("caldbg").textContent = lines.join("\n"); try { $("calwav").disabled = !XLAutoSync.AutoSync.lastRecording; } catch (e) {}
     try { client.extraDiag = { calMode: D.mode, calEngine: D.engine || "", calSrc: D.inSource || "", calLevel: R.ok ? R.level : "none", calRawMs: D.rawLoopMs, calClaimMs: D.engineClaimMs, calResidualMs: D.residualMs, calInMs: D.inMs, calAppliedMs: D.appliedMs == null ? 0 : D.appliedMs, calRoute: D.route ? D.route.state : "", calRouteDeltaMs: D.route ? D.route.deltaMs : null, calRecorder: D.recorder || "", calConf: D.confidence ? D.confidence.signal + "/" + D.confidence.route + "/" + D.confidence.mic : "", calSettings: (D.micSettings || "") + (D.micProcessing ? " PROCESSING" : ""), calSpreadMs: D.spreadMs == null ? null : D.spreadMs, calGaps: D.gaps, calOverlaps: D.overlaps, calHeld: D.held || "" }; client._maybeTel && client._maybeTel(); } catch (e) {}
   }
+  $("calwav").addEventListener("click", () => {
+    const r = XLAutoSync.AutoSync.lastRecording; if (!r) return;
+    const url = XLAutoSync.wavUrl(r.samples, r.fs), a = document.createElement("a");
+    a.href = url; a.download = "xlisten-mic-" + new Date(r.t).toISOString().replace(/[:.]/g, "-") + "-" + Math.round(r.fs) + "hz.wav"; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    $("calwavmsg").textContent = "Saved " + (r.samples.length / r.fs).toFixed(1) + " s at " + Math.round(r.fs) + " Hz (" + r.info + "). Nothing was uploaded.";
+  });
   function micNow() {
     try { localStorage.removeItem("phonesync.micLat.v1");   // 0.6.1 value: unsound, ignored
       const st = JSON.parse(localStorage.getItem("phonesync.micLat.v2") || "null");
@@ -530,7 +550,7 @@
     if (!secureOk() && !window.__xlSimRoom) { $("calact").hidden = true; return showInsecure(); }
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
     cal = new XLAutoSync.AutoSync({ AC, actx, wap, el, client, platform, audioBase: base + "audio/",
-      getOffsetMs: curOff, setOffsetMs: setOff, advisory: !/[?&]autoapply=1/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
+      getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
     try { cal.prepare(); } catch (e) {}
     calBusy(true); calMsg("Starting...", 0.02);
     cal.run(mode).then((R) => {
@@ -546,20 +566,20 @@
   $("callisten").addEventListener("click", () => startCal("listen"));
   $("calmicbtn").addEventListener("click", () => startCal("mic")); micNow();
   $("calagain").addEventListener("click", () => startCal("auto"));
-  $("calundo").addEventListener("click", () => { if (calPrev != null) { setOff(calPrev); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
+  $("calundo").addEventListener("click", () => { if (calPrev != null) { setOff(calPrev, "auto-sync undo"); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
   // ---- timing per output (0.6.5): by-ear settings are remembered for each speaker (phone speaker vs Bluetooth / car) ----------------------
   // 0.6.6: no Bluetooth preset.  0.6.5 had a one-tap +260 (from a 0.6.4 by-ear reading); on the same phone and speaker 0 turned out right.
   try {   // one time: an offset of exactly +260 can only have come from that button; put it back to 0
     if (!localStorage.getItem("phonesync.btPresetCleared")) {
       localStorage.setItem("phonesync.btPresetCleared", "1"); localStorage.removeItem("phonesync.offByRoute.v2");
-      if (localStorage.getItem(OFF_KEY + "." + offEngine()) === "260") { setOff(0); routeMsg("Timing reset to 0 (the old +260 Bluetooth button was wrong: 0 is right on Bluetooth too)."); }
+      if (localStorage.getItem(OFF_KEY + "." + offEngine()) === "260") { setOff(0, "reset: old +260 button value"); routeMsg("Timing reset to 0 (the old +260 Bluetooth button is gone; start at 0 and fine-tune by ear)."); }
     }
   } catch (e) {}
   const routeLatMs = () => (window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null));
   let curRoute = null, routePoll = null, routeCand = null;
   function routeMsg(text, undoMs) {
     const m = $("routemsg"); m.textContent = text || "";
-    if (undoMs != null) { const a = document.createElement("a"); a.href = "#"; a.textContent = " Undo"; a.style.color = "#8ab4ff"; a.addEventListener("click", (e) => { e.preventDefault(); setOff(undoMs); routeMsg("Back to " + sgn(undoMs) + " ms."); rememberRoute(undoMs); }); m.appendChild(a); }
+    if (undoMs != null) { const a = document.createElement("a"); a.href = "#"; a.textContent = " Undo"; a.style.color = "#8ab4ff"; a.addEventListener("click", (e) => { e.preventDefault(); setOff(undoMs, "route undo"); routeMsg("Back to " + sgn(undoMs) + " ms."); rememberRoute(undoMs); }); m.appendChild(a); }
   }
   async function routeNow() {
     let labels = [];
@@ -571,38 +591,46 @@
     if (curRoute) { XLAutoSync.AutoSync.saveRouteOffset(offEngine(), curRoute.sig, ms); return; }     // synchronous: taps in a row must not race
     routeNow().then((r) => { curRoute = curRoute || r; XLAutoSync.AutoSync.saveRouteOffset(offEngine(), curRoute.sig, ms); }).catch(() => {});
   }
-  function userSet(v) { setOff(v); rememberRoute(curOff()); }
-  async function routeChanged() {
+  function userSet(v, why) { setOff(v, why || "manual"); rememberRoute(curOff()); }
+  // 0.6.7: the output "class" (reported delay under/over 90 ms) and the device list are NOT a device identity, so they never change the
+  // timing.  Only a real devicechange event (not caused by the microphone opening for Auto-sync) may restore the offset you saved for the
+  // new output, with a visible message and Undo; otherwise the offset is left exactly as you set it.  Everything is written to the timing log.
+  async function routeChanged(real) {
     if (cal && cal.busy) return;
     const r = await routeNow(); if (curRoute && curRoute.sig === r.sig) return;
     const prev = curRoute; curRoute = r;
+    if (!real) {
+      tlog.event(prev ? "output delay class changed " + prev.cls + " -> " + r.cls + " (reported " + Math.round(r.lat) + " ms); no device event, timing offset NOT changed" : "output at start: " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms), timing offset " + curOff() + " ms");
+      if (!prev && r.cls === "bt") routeMsg("Bluetooth speaker or car detected. Chrome only estimates its delay: fine-tune with + / \u2212 by ear if the drum hits sound doubled.");
+      return;
+    }
     const saved = XLAutoSync.AutoSync.loadRouteOffset(offEngine(), r.sig);
-    if (saved) { if (saved.ms !== curOff()) { const was = curOff(); setOff(saved.ms); routeMsg("Using the timing you set for this speaker: " + sgn(saved.ms) + " ms.", was); } return; }
-    if (r.cls === "local" && prev && prev.cls === "bt" && curOff() !== 0) { const was = curOff(); setOff(0); routeMsg("Back on the phone speaker: timing set to 0.", was); }
-    else if (r.cls === "bt" && curOff() === 0) routeMsg("Bluetooth speaker or car detected. Start at 0; fine-tune with +5 / +50 by ear only if the drum hits sound doubled.");
+    if (saved && saved.ms !== curOff()) { const was = curOff(); setOff(saved.ms, "route: device change, restored the timing you saved for this output"); routeMsg("The audio output changed. Using the timing you set for this speaker: " + sgn(saved.ms) + " ms.", was); }
+    else routeMsg("The audio output changed. Your timing stays at " + sgn(curOff()) + " ms; fine-tune with + / \u2212 if needed.");
   }
   function startRouteWatch() {
     curRoute = null; routeCand = null; clearInterval(routePoll);
-    setTimeout(() => { if (on) routeChanged(); }, 3000);
-    routePoll = setInterval(() => {      // the output delay class flips when Bluetooth connects or drops
+    setTimeout(() => { if (on) routeChanged(false); }, 3000);
+    routePoll = setInterval(() => {      // only watches and logs: the class flips when Bluetooth connects or drops, or when Chrome re-reports the delay
       if (!on) return; const lat = routeLatMs(); if (lat == null || !curRoute) return;
       const cls = lat < 90 ? "local" : "bt";
       if (cls === curRoute.cls) { routeCand = null; return; }
-      if (routeCand === cls) { routeCand = null; routeChanged(); } else routeCand = cls;      // two polls in a row
+      if (routeCand === cls) { routeCand = null; routeChanged(false); } else routeCand = cls;      // two polls in a row
     }, 2000);
   }
   function stopRouteWatch() { clearInterval(routePoll); routePoll = null; }
-  try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => { setTimeout(() => { if (on) routeChanged(); }, 1500); }); } catch (e) {}
-  window.__xlRouteChanged = routeChanged;
+  try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => { setTimeout(() => { if (on && !(cal && cal.busy) && Date.now() >= calQuietUntil) routeChanged(true); }, 1500); }); } catch (e) {}
+  window.__xlRouteChanged = routeChanged;   // routeChanged(true) = as if a device event arrived (tests)
 
-  function setOff(v) {
-    v = Math.max(OFF_MIN, Math.min(OFF_MAX, v)); showOff(v);
+  function setOff(v, why) {
+    v = Math.max(OFF_MIN, Math.min(OFF_MAX, v)); const was = parseInt($("offv").dataset.ms || "0", 10) || 0; showOff(v);
+    if (v !== was && typeof tlog !== "undefined") tlog.event("timing offset " + was + " -> " + v + " ms (" + (why || "manual") + ")");
     try { localStorage.setItem(OFF_KEY + "." + offEngine(), v); } catch (e) {}
     client.setUserOffsetMs(v);
   }
   // No free-drag control: changes are deliberate taps inside a panel that is closed by default.
   const curOff = () => parseInt($("offv").dataset.ms || "0", 10) || 0;
-  $("offreset").addEventListener("click", () => userSet(0));
+  $("offreset").addEventListener("click", () => userSet(0, "reset"));
   document.querySelectorAll("[data-d]").forEach((b) =>
     b.addEventListener("click", () => userSet(curOff() + parseInt(b.dataset.d, 10))));
 })();

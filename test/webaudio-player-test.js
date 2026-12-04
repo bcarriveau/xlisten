@@ -207,6 +207,18 @@ async function drive(env, seconds, events = [], sample) {
     if (mode === "none") check(Math.abs(Math.abs(m) - 165) < 40 && saved != null && env.p.lockSrc === "fresh", "no stored value: the fresh (wrong) claim is used and then saved (" + m.toFixed(0) + ")");
     else check(Math.abs(m) < 30 && env.p.lockSrc === "stored" && saved == null && evs.some((e) => /session start: fresh claim 13\d ms.*stored for this speaker 300 ms/.test(e)), mode + ": the stored 300 ms is used, the fresh claim is logged next to it (" + m.toFixed(0) + ")");
   }
+  // ---- 9. 0.6.7: a short timestamp outage must not move the music (fallback outputLatency+baseLatency is 120 ms off) ---------------------
+  {
+    const env = mk({ ctxOpts: { latencySec: 0.085 } }); env.p.lockClaim = false; env.ctx.outputLatency = 0.205; env.ctx.baseLatency = 0.01;   // fallback says 215 ms, timestamps say 85 ms
+    const ots = env.ctx.getOutputTimestamp.bind(env.ctx); let out = false;
+    env.ctx.getOutputTimestamp = () => (out ? { contextTime: 0, performanceTime: 0 } : ots());
+    env.p._lastTs = null; await env.p.unlock();
+    const errs = [], evs = []; let seeks0 = null;
+    await drive(env, 100, [{ at: 60000, fn: () => { out = true; env.p._lastTs = null; seeks0 = env.c.stats.seeks; } }, { at: 62000, fn: () => { out = false; } }], (ms) => { const a = env.ctx.audible(); if (a != null && ms > 62500) errs.push((a - ms / 1000) * 1000); if (ms % 1000 === 0) for (const e of env.p.drainLatEvents()) evs.push(e); });
+    const m = pct(errs, 0.5);
+    console.log(`  2 s timestamp outage with a 120 ms-off fallback: sound error after ${m.toFixed(0)} ms, seeks during ${env.c.stats.seeks - seeks0}; events: ${evs.join(" | ") || "none"}`);
+    check(Math.abs(m) < 25 && env.c.stats.seeks - seeks0 === 0, "a short source switch does not move or seek the music (" + m.toFixed(0) + ")");
+  }
   // timing log: rows, events, trimming, text
   {
     const { TimingLog } = require("../www/timing-log.js"); let now = 0;

@@ -200,8 +200,15 @@
     }
     // The microphone's own delay is what the chirp cannot see.  Order of trust: measured on this phone (mode "mic", stored),
     // then what the track reports, then a typical value.  Returns { ms, source, uncMs }.
-    _micLatency(settings, ctx, label) {
-      const st = AutoSync.loadMicCal(label, ctx && ctx.sampleRate);
+    // 0.6.7: a stored baseline is only reused for the SAME capture path: engine, recorder, sample rate, processing flags, channel count, device.
+    static micSig(settings, rate, engine, recKind) {
+      const st = settings || {};
+      return ["eng:" + (engine || "?"), "rec:" + (recKind || "?"), "sr:" + (rate || 0), "ec:" + st.echoCancellation, "ns:" + st.noiseSuppression, "agc:" + st.autoGainControl, "ch:" + (st.channelCount == null ? "?" : st.channelCount), "id:" + (st.deviceId ? String(st.deviceId).slice(0, 8) : "?")].join(" ");
+    }
+    _micLatency(settings, ctx, label, sig) {
+      const stAny = AutoSync.loadMicCal(label, ctx && ctx.sampleRate);
+      const st = stAny && sig && stAny.sig === sig ? stAny : null;
+      this._baselineNote = stAny && !st ? "the saved microphone baseline was measured with a different capture setup (" + (stAny.sig || "an older version, no setup recorded") + "), so it is not used: measure it again (Step 1)" : null;
       if (st) return { ms: st.ms, source: "measured", uncMs: 15, measuredAt: st.t, baseClaimMs: st.claimMs };
       if (this.d.simRoom) return { ms: this.d.simRoom.micAssumedMs != null ? this.d.simRoom.micAssumedMs : 25, source: this.d.simRoom.micUnknown ? "assumed" : "sim", uncMs: 15 };
       if (settings && typeof settings.latency === "number" && settings.latency > 0 && settings.latency < 0.2)
@@ -461,7 +468,7 @@
       if (mic.processing) R.reasons.push("this phone kept voice processing on (" + AutoSync.settingsLine(mic.settings) + "), so this reading is less reliable");
       if (R.micMs > 250) R.reasons.push("a microphone delay over 250 ms is unusual: it probably also contains the phone speaker's own output delay, so treat it as a baseline only");
       R.previousMicMs = (AutoSync.loadMicCal(mic.label, this.ctx && this.ctx.sampleRate) || {}).ms;
-      AutoSync.saveMicCal(R.micMs, mic.label, this.ctx && this.ctx.sampleRate, { claimMs: claim, settings: AutoSync.settingsLine(mic.settings), processing: !!mic.processing });
+      AutoSync.saveMicCal(R.micMs, mic.label, this.ctx && this.ctx.sampleRate, { claimMs: claim, settings: AutoSync.settingsLine(mic.settings), processing: !!mic.processing, sig: AutoSync.micSig(mic.settings, this.ctx && this.ctx.sampleRate, good[0].engine, good[0].recKind) });
       return R;
     }
     // Everything the readout shows, in milliseconds.  residual = mic arrival - (start + the engine's own latency claim);
@@ -538,7 +545,7 @@
         probes.sort((x, y) => x - y); if (probes.length) { A.latMedMs = probes[probes.length >> 1]; A.latMinMs = probes[0]; A.latMaxMs = probes[probes.length - 1]; }
         this._say("Working out the delay...", 0.8);
         await sleep(30);
-        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind;
+        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind; AutoSync.lastRecording = { samples: a.samples, fs, t: Date.now(), info: "Auto-sync " + (A.engine || "?") + ", recorder " + rec.kind + ", mic " + AutoSync.settingsLine(mic && mic.settings) };
         if (a.gapMs > 80 || a.maxGapMs > 40) { A.level = "low"; A.reasons = ["the recording was damaged (gaps of " + a.maxGapMs.toFixed(0) + " ms, " + a.gapMs.toFixed(0) + " ms in all): the phone dropped microphone audio. Close other apps and try again"]; return A; }
         const claimIdx = (claimArrival - a.t0) * fs;
         A.recPeak = XL.peakLevel ? XL.peakLevel(a.samples) : null; A.claimMsInRec = claimIdx / fs * 1000;
@@ -558,9 +565,10 @@
             : { available: false, why: ca.why };
         } catch (e) { A.capTs = { available: false, why: "error: " + e }; }
         A.btLikely = (A.outLatMs || 0) >= 90 || !!(mic && mic.btOut) || !!(d.simRoom && d.simRoom.btOut);
-        const lat = this._micLatency(mic.settings, ctx, mic.label); const lIn = lat.ms;
+        const lat = this._micLatency(mic.settings, ctx, mic.label, AutoSync.micSig(mic.settings, ctx && ctx.sampleRate, A.engine, A.recKind)); const lIn = lat.ms;
         const dec = XL.decideOwn(Object.assign({ rawMs: raw }, m), micMode ? { lInMs: 0, lInSource: "measured", btLikely: true, minMs: -50, maxMs: 700 }
           : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely, claimMs: Math.max(A.outLatMs || 0, A.latMedMs || 0), allowBt: !!(d.simRoom && d.simRoom.allowBt), baselineOk: lat.source === "measured" && lat.baseClaimMs != null && lat.baseClaimMs < 90, deadMs: (lat.source === "measured" || lat.source === "sim") ? 15 : 30 });
+        if (this._baselineNote && !micMode) dec.reasons.push(this._baselineNote);
         if (a.gaps > 0 && a.maxGapMs > 20) { dec.reasons.push("the recording had a gap (" + a.maxGapMs.toFixed(0) + " ms)"); if (dec.level === "high") dec.level = "ok"; }
         if (mic.settings && mic.settings.echoCancellation === true) { dec.reasons.push("this phone keeps echo cancellation on, which can hide its own beeps"); }
         Object.assign(A, dec, { rawMs: raw, claim: claimNote, lInMs: micMode ? 0 : lIn, lInSource: micMode ? "-" : lat.source });
@@ -616,7 +624,7 @@
         await sleep(offMute - onMute); this._mute(false);
         await sleep(300); clearInterval(sampler);
         this._say("Working out the delay...", 0.85);
-        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind;
+        const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind; AutoSync.lastRecording = { samples: a.samples, fs, t: Date.now(), info: "Auto-sync " + (A.engine || "?") + ", recorder " + rec.kind + ", mic " + AutoSync.settingsLine(mic && mic.settings) };
         if (a.gapMs > 80 || a.maxGapMs > 40) { A.level = "low"; A.reasons = ["the recording was damaged (gaps of " + a.maxGapMs.toFixed(0) + " ms): the phone dropped microphone audio. Try again"]; return A; }
         const C = fitRobust(maps.perf, maps.ctx); if (!C) throw new Error("no audio clock");
         const showPosAtCtx = (tc) => cl.showPositionAtPerf((tc - C.b) / C.a);

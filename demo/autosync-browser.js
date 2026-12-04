@@ -318,9 +318,15 @@ const runCal = async (page, mode, waitMs) => {
     for (const d of ["50", "50", "50", "50", "50", "50", "50", "5", "5", "5"]) await page.click(`[data-d='${d}']`);
     check((await off()) === 365, "+5/+50 fine-tune -> " + (await off()));
     await lat(40);
-    check((await off()) === 0 && /phone speaker/.test(await msg()), "back on the phone speaker: timing returns to 0 (\"" + (await msg()) + "\")");
+    check((await off()) === 365 && !/Back on the phone|Using the timing/.test(await msg()), "0.6.7: the reported delay falling under 90 ms (no device event) does NOT touch the offset (" + (await off()) + ")");
     await lat(200);
-    check((await off()) === 365 && /Using the timing you set/.test(await msg()), "Bluetooth again: your +365 is restored for that speaker (" + (await off()) + ")");
+    check((await off()) === 365, "...and rising again does not either (" + (await off()) + ")");
+    await lat(40); await page.click("#offreset");
+    check((await off()) === 0, "Reset puts it at 0");
+    await page.evaluate(() => { window.__xlSimOutLat = 200; return window.__xlRouteChanged(true); }); await page.waitForTimeout(300);
+    check((await off()) === 365 && /Using the timing you set/.test(await msg()), "only a real device change restores the timing saved for that output, with a message (" + (await off()) + ": \"" + (await msg()) + "\")");
+    const log = await page.evaluate(() => window.__xlTlog.events.map((e) => e.text).join("\n"));
+    check(/\(manual\)/.test(log) && /\(reset\)/.test(log) && /route: device change/.test(log) && /NOT changed/.test(log), "every offset change is in the timing log with a reason:\n" + log.split("\n").filter((x) => /offset|NOT/.test(x)).slice(0, 6).join("\n"));
     const state = await page.evaluate(() => ({ lbl: [...document.querySelectorAll(".scale span")].map((x) => x.textContent).join("|"), help: document.getElementById("offhelp").textContent }));
     check(/plays later/.test(state.lbl) && /plays earlier/.test(state.lbl) && /tap \+|Tap \+/.test(state.help), "labels are unambiguous: " + state.lbl);
     await ctx.close();
@@ -350,7 +356,26 @@ const runCal = async (page, mode, waitMs) => {
     console.log("  " + (dbg.split("\n").filter((l) => /capture times|call-mode/.test(l)).join("\n  ")));
     check(r.rawMs != null && r.error == null, "the beep measurement still works with the capture tap running");
     check(/capture times/.test(dbg), "Details shows the capture-time line");
+    // 0.6.7: raw mic recording export (local download, nothing uploaded)
+    await page.click("#caldetails > summary").catch(() => {});
+    check(await page.evaluate(() => !document.getElementById("calwav").disabled), "'Save last mic recording' is enabled after a run");
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.click("#calwav")]);
+    const wavPath = await dl.path(); const wb = fs.readFileSync(wavPath);
+    check(/^xlisten-mic-.*\.wav$/.test(dl.suggestedFilename()) && wb.slice(0, 4).toString() === "RIFF" && wb.length > 100000, "WAV download: " + dl.suggestedFilename() + " " + wb.length + " bytes, " + (wb.readUInt32LE(24)) + " Hz");
     if (has === "function") check(r.debug && r.debug.capTs && (r.debug.capTs.available || r.debug.capTs.why), "capture path reports a result or a reason");
+    await ctx.close();
+  }
+  // ---- 0.6.7: Reset audio clock (new AudioContext, no page refresh) ----------------------------------------------------------------------
+  if (only === "clock") {
+    const { ctx, page } = await open(browser, ANDROID, null, `http://127.0.0.1:${PORT}/`);
+    await page.click("#go"); await page.waitForTimeout(6000);
+    await page.click("#offbtn, #offdetails > summary").catch(() => {});
+    const q = () => page.evaluate(() => ({ on: document.getElementById("go").classList.contains("on"), off: document.getElementById("offv").dataset.ms | 0, rows: window.__xlTlog.rows.length, last: window.__xlTlog.rows.slice(-1)[0], ev: window.__xlTlog.events.map((e) => e.text).filter((t) => /audio clock/.test(t)) }));
+    const before = await q();
+    await page.evaluate(() => { const b = document.getElementById("tlogresetclock"); b.click(); }); await page.waitForTimeout(9000);
+    const after = await q();
+    check(after.on && after.ev.length === 1 && after.off === before.off, "reset while listening: still listening, offset unchanged (" + after.off + "), logged: " + after.ev[0]);
+    check(after.last && after.last.st === "running" && after.last.err != null && Math.abs(after.last.err) < 150, "new AudioContext is running and playing in sync again (err " + (after.last && after.last.err) + " ms)");
     await ctx.close();
   }
   // ---- 0.6.7: timing log on the page (rows every 2 s, copy button) ---------------------------------------------------------------------
