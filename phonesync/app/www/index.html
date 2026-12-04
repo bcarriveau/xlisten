@@ -57,7 +57,7 @@
     </div>
     <details id="calbeta" style="margin-top:12px"><summary style="cursor:pointer;opacity:.8">Auto-sync (Beta)</summary>
     <div id="cal">
-      <p class="hint" style="margin:8px 0">Beta. Plays beeps and listens with the microphone. For <b>Bluetooth or a car</b> it compares them with this phone&rsquo;s own speaker, so do step 1 once per phone. On the phone speaker or a wire, skip step 1. Always check the result by ear: one drum hit means in sync.</p>
+      <p class="hint" style="margin:8px 0">Beta, measure only: it never changes your timing. Plays beeps and listens with the microphone. For <b>Bluetooth or a car</b> it compares them with this phone&rsquo;s own speaker, so do step 1 once per phone. On the phone speaker or a wire, skip step 1. Always check the result by ear: one drum hit means in sync.</p>
       <button type="button" id="calmicbtn" style="width:100%;padding:10px;margin-bottom:8px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Step 1: turn Bluetooth OFF for 5 s, then tap here to measure this phone</button>
       <p class="hint" id="calmicnow" style="margin:0 0 8px;font-size:.8rem"></p>
       <button id="calgo" type="button">Step 2: connect Bluetooth / car, then tap here to Auto-sync</button>
@@ -74,6 +74,14 @@
     </div>
     </details>
   </div>
+  <div class="card">
+    <details id="tlogd"><summary style="cursor:pointer;opacity:.8">Timing log (for drift)</summary>
+      <p class="hint" style="margin:8px 0">If the sound drifts during a session, let it run, then tap <b>Copy log</b> right after it drifts and paste it to the show owner. It keeps the last 10 minutes and never leaves this phone unless you paste it.<br>CLAIM = the output delay this page applies. If CLAIM moves while the sound did not, that is the cause.</p>
+      <div class="row"><button type="button" id="tlogcopy">Copy log</button><button type="button" id="tlogclear">Clear</button><button type="button" id="tlogremeasure">Re-measure delay</button></div>
+      <p class="hint" id="tlogmsg" style="min-height:1.1em;margin:6px 0 0"></p>
+      <pre id="tlogtxt" class="hint" style="white-space:pre;overflow-x:auto;max-height:260px;overflow-y:auto;font-size:.65rem;margin:6px 0 0">No data yet: tap to listen first.</pre>
+    </details>
+  </div>
   <p class="hint">Keep this page open. Locking the screen is OK on most phones, but if the sound drifts, open this page again and it will snap back in sync.</p>
   <div class="card">
     <div id="errbig">sync –</div>
@@ -87,6 +95,7 @@
 <script src="webaudio-player.js"></script>
 <script src="calibrate.js"></script>
 <script src="auto-sync.js"></script>
+<script src="timing-log.js"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -185,7 +194,7 @@
     try {
       try { actx = new AC({ latencyHint: "playback" }); } catch (e) { actx = new AC(); }
       wap = new WebAudioPlayer({
-        ctx: actx, el, route, keepaliveLevel: parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10),
+        ctx: actx, el, route, lockClaim: qs.get("lock") !== "0" && qs.get("latlock") !== "0", getStored: () => btStoredSec(), onLocked: (sec) => btSave(sec), keepaliveLevel: parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10),
         streamExtraMs: parseInt(localStorage.getItem("phonesync.streamMs") || "40", 10),
         onFatal: (why) => fallbackToElement(why),            // decode / out-of-memory
         onRecover: () => { if (client) client.resync(); },   // context running again after an interruption
@@ -207,12 +216,14 @@
     showPlayer();
   }
 
+  let lastS = null, calQuietUntil = 0;
   const saved = loadOff();
   showOff(saved);   // slider shows the restored value on load
   client = new PhoneSync.PhoneSyncClient({
     wsUrl, audio, audioBase: base + "audio/", userOffsetMs: saved,
     tuning: Object.assign({ forceAudioBase: true, platform }, isIOS && PhoneSync.PROFILES ? PhoneSync.PROFILES.ios : {}),
     onStatus: (s) => {
+      lastS = s;
       $("track").textContent = !s.connected ? "Reconnecting…" :
         s.mode === "idle" ? "Waiting for the show…" :
         s.mode === "suspended" ? "Audio paused by the phone – reopening…" :
@@ -247,6 +258,70 @@
                $("rt").href = "?route=" + (wap.route === "stream" ? "keepalive" : "stream"); }
   }
   showPlayer();
+
+
+  // ---- stored Bluetooth delay per speaker (0.6.7) -----------------------------------------------------------------------------------
+  // A speaker's locked delay is kept in localStorage (key = the output names + "bt"); a later load starts from it instead of Chrome's fresh claim
+  // (which can differ from load to load).  The by-ear timing (+/- buttons) applies on top, unchanged.  ?lock=0 turns all of this off.
+  const BT_STORE = "phonesync.btDelay.v1";
+  let btSig = null, btResolved = false;
+  const btMap = () => { try { return JSON.parse(localStorage.getItem(BT_STORE) || "{}") || {}; } catch (e) { return {}; } };
+  function btStoredSec() {
+    if (!btResolved) return undefined;                    // route name not known yet: the player waits a moment
+    const v = btMap()[btSig]; return v && v.ms >= 90 ? v.ms / 1000 : null;
+  }
+  function btSave(sec) {
+    if (!btSig) return;
+    const m = btMap(); m[btSig] = { ms: Math.round(sec * 1000), t: Date.now(), fresh: wap ? Math.round(wap.rawMs || 0) : null };
+    try { localStorage.setItem(BT_STORE, JSON.stringify(m)); } catch (e) {}
+    tlog.event("stored the locked delay " + Math.round(sec * 1000) + " ms for " + btSig);
+  }
+  async function resolveBtStore() {
+    btResolved = false; let labels = [];
+    try { if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) labels = (await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === "audiooutput" && x.label).map((x) => x.label); } catch (e) {}
+    btSig = XLAutoSync.AutoSync.routeSig(labels, 300); btResolved = true;
+    const v = btMap()[btSig];
+    tlog.event("load: stored Bluetooth delay for this speaker " + (v ? v.ms + " ms (saved " + new Date(v.t).toLocaleString() + (v.fresh != null ? ", Chrome claimed " + v.fresh + " ms then" : "") + ")" : "none") + "; speaker " + (labels.length ? "named (" + btSig + ")" : "name unknown without microphone permission: all Bluetooth outputs share one stored value, tap Re-measure if you change speaker"));
+  }
+  function remeasureDelay() {
+    const m = btMap(); if (btSig && m[btSig]) { delete m[btSig]; try { localStorage.setItem(BT_STORE, JSON.stringify(m)); } catch (e) {} }
+    tlog.event("Re-measure delay tapped: stored value cleared");
+    if (wap) wap.releaseLock("re-measure delay tapped");
+    $("tlogmsg").textContent = "Cleared: the delay is measured again from Chrome's reading in a few seconds.";
+  }
+  // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
+  const tlog = new XLTimingLog.TimingLog({});
+  let tlogT = null, tlogPerf = null, tlogCtx = null, tlogRun = false;
+  function tlogHeader() { return "xlisten " + (document.title || "") + " | " + navigator.userAgent.slice(0, 110) + " | engine " + (wap ? "webaudio/" + wap.route : "element") + (wap && !wap.lockClaim ? " | LOCK OFF (?lock=0)" : "") + " | now " + new Date().toLocaleTimeString(); }
+  function tlogSample() {
+    if (!on || !client) return;
+    const p = wap ? wap.latProbe() : { state: "element" }, d = client.diagnostics(), e = lastS || {};
+    let dev = null; const pn = performance.now();
+    if (wap && actx) { const ct = actx.currentTime, runNow = actx.state === "running"; if (tlogPerf != null && tlogCtx > 0 && runNow && tlogRun && tlog.sec() > 10) dev = ((ct - tlogCtx) - (pn - tlogPerf) / 1000) * 1000; tlogPerf = pn; tlogCtx = ct; tlogRun = runNow; }
+    if (wap) for (const t of wap.drainLatEvents()) tlog.event(t);
+    tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff() });
+    if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader());
+  }
+  function startTimingLog() { clearInterval(tlogT); tlog.event("listening started" + (qs.get("lock") === "0" ? " (?lock=0: lock and stored delay OFF)" : "")); if (wap && wap.lockClaim) resolveBtStore(); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
+  function stopTimingLog() { clearInterval(tlogT); tlogT = null; tlog.event("listening stopped"); }
+  document.addEventListener("visibilitychange", () => tlog.event("page " + document.visibilityState));
+  try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => {
+    tlog.event("audio device list changed");
+    if (!wap || !wap.lockClaim) return;
+    if ((cal && cal.busy) || Date.now() < calQuietUntil) { tlog.event("device change during/just after Auto-sync (the microphone opening): claim lock kept"); return; }
+    wap.releaseLock("audio device changed");
+  }); } catch (e) {}
+  $("tlogd").addEventListener("toggle", () => { if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader()); });
+  $("tlogremeasure").addEventListener("click", remeasureDelay);
+  $("tlogclear").addEventListener("click", () => { tlog.rows.length = 0; tlog.events.length = 0; $("tlogtxt").textContent = tlog.text(tlogHeader()); $("tlogmsg").textContent = "Cleared."; });
+  $("tlogcopy").addEventListener("click", () => {
+    const txt = tlog.text(tlogHeader()); $("tlogtxt").textContent = txt;
+    const done = (ok) => { $("tlogmsg").textContent = ok ? "Copied (" + tlog.rows.length + " rows). Paste it into the chat." : "Could not copy automatically: press and hold the text below, Select all, Copy."; };
+    const fallback = () => { try { const r = document.createRange(); r.selectNodeContents($("tlogtxt")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); done(document.execCommand("copy")); } catch (e) { done(false); } };
+    let settled = false; const once = (f) => (v) => { if (!settled) { settled = true; f(v); } };
+    try { if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) { navigator.clipboard.writeText(txt).then(once(() => done(true)), once(fallback)); setTimeout(once(fallback), 1500); } else fallback(); } catch (e) { fallback(); }
+  });
+  window.__xlTlog = tlog;
 
   window.phonesync = { client, get audio() { return audio; }, get wap() { return wap; } };   // debug/measurement hook (used by demo/measure.js)
 
@@ -283,7 +358,7 @@
   }
 
   function startListening() {
-    on = true; startRouteWatch(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
+    on = true; startRouteWatch(); startTimingLog(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
     // Everything that needs the tap's user activation is started synchronously, first.
     if (wap) {
       const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
@@ -322,7 +397,7 @@
     } catch (e) { ka = null; }
   }
   function stopListening() {
-    stopRouteWatch();
+    stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
     client.stop(); if (wap) wap.shutdown();
@@ -350,6 +425,7 @@
   const secureOk = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   function calMsg(text, cls) { const m = $("calmsg"); m.textContent = text || ""; m.className = "hint" + (cls ? " " + cls : ""); }
   function calBusy(on) {
+    calQuietUntil = Date.now() + 15000;   // opening/closing the microphone fires device events: not a real output change
     $("calgo").classList.toggle("busy", on); $("calgo").textContent = on ? "Cancel" : "Auto-sync timing";
     $("callisten").disabled = on; $("calbeeps").disabled = on; $("calmicbtn").disabled = on; $("calprog").style.display = on ? "block" : "none"; if (on) $("calact").hidden = true;
   }
@@ -374,6 +450,11 @@
     if (R.noAutoApply) { $("calmsg").className = "hint warn"; $("calmsg").textContent = why + "."; return; }
     if (R.needMicCal) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Heard the beeps " + Math.round(R.rawMs) + " ms late, but I can\u2019t tell how much of that is this phone\u2019s microphone (on Android it can be 100\u2013300 ms). Nothing was changed. Do Step 1 above first (Bluetooth off, measure this phone), or tune by ear with the + and \u2212 buttons."; return; }
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure it reliably (" + why + "). Nothing was changed."; return; }
+    if (R.advisory) {   // 0.6.7: Auto-sync only measures; the timing is never changed by it
+      $("calmsg").className = "hint warn";
+      $("calmsg").textContent = "Beta, measure only: this phone and speaker look about " + sgn(Math.round(R.suggestedMs == null ? R.offsetMs : R.suggestedMs)) + " ms off (" + (R.level === "high" ? "high" : "medium") + " confidence). Nothing was changed. Use the + and \u2212 buttons and your ears (one drum hit = in sync)." + (R.reasons && R.reasons[0] && R.level !== "high" ? " " + R.reasons[0] + "." : "");
+      $("calact").hidden = true; return;
+    }
     $("calundo").hidden = false; calPrev = R.previousOffsetMs;
     const unc = R.uncMs != null ? " \u00b1" + R.uncMs : "";
     const rd = R.readings && R.readings.length ? " Readings: " + R.readings.map((x) => sgn(Math.round(x))).join(", ") + " ms (spread " + Math.round(R.spreadMs || 0) + " ms)." : "";
@@ -449,7 +530,7 @@
     if (!secureOk() && !window.__xlSimRoom) { $("calact").hidden = true; return showInsecure(); }
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
     cal = new XLAutoSync.AutoSync({ AC, actx, wap, el, client, platform, audioBase: base + "audio/",
-      getOffsetMs: curOff, setOffsetMs: setOff, getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
+      getOffsetMs: curOff, setOffsetMs: setOff, advisory: !/[?&]autoapply=1/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
     try { cal.prepare(); } catch (e) {}
     calBusy(true); calMsg("Starting...", 0.02);
     cal.run(mode).then((R) => {

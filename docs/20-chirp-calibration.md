@@ -82,6 +82,14 @@ the route check and the offset are still applied after closing. `demo/mic-track-
 (fake capture device): the previous code fails its clean-run check, the fix passes it, and an early-ended mic, a changed mic id and a
 70 ms output shift are still rejected.
 
+## 0.6.7: drift during a session (Bluetooth, Android)
+
+- **Report:** at 0 right, later +165 needed, reload back to 0. The only other thing that changes the offset by itself is the per-speaker memory when the output class flips (reported delay crossing 90 ms); the log's `off` column and "timing changed" events show it.
+- **Code (webaudio-player.js `audibleCtxTime`):** latency = `currentTime - (contextTime + (now - performanceTime))` from `getOutputTimestamp`, median of the last 15 reads, history dropped after 3 s without reads (song gaps), a persistent >30 ms change = `latency-step` re-anchor + seek. `sync-engine.js` measures its error with the same estimate, so it cannot see the estimate being wrong. `test/webaudio-player-test.js` section 7: a 165 ms drop in the *reported* latency gives a 164 ms audible error with an engine reading of +2 ms (no lock); with the lock the sound stays in sync (-3 ms) and the ignored change is logged; a real drop to 60 ms (speaker off) is followed after 4 s.
+- **Fix:** lock the first stable Bluetooth-sized reading for the session (see CHANGELOG 0.6.7); separate timestamp/fallback histories; keep-alive tone also in the graph; Auto-sync advisory only.
+- **Across reloads:** a reload builds a new AudioContext and re-reads Chrome's claim, which may differ per load. The locked value is stored per route signature (`phonesync.btDelay.v1`, `routeSig(labels, bt)`), reused on the next load when the route matches (`getStored`/`onLocked` in `webaudio-player.js`; page: `btStoredSec`, `btSave`, `resolveBtStore`), logged beside the fresh claim, cleared by *Re-measure delay*. `?lock=0` disables lock + storage. Weak point: without microphone permission Chrome hides output names, so the key is `unnamed#bt` and all Bluetooth outputs share a value.
+- **Still unknown:** whether Chrome on Bill's phone really re-reports the delay (the log's CLAIM / rawNow / ignored columns will say), or the real delay grows without being reported (then the page's own numbers cannot see it; the log's flat claim during an audible drift would show that).
+
 ## 0.6.6: the mic changes the audio path (Android)
 
 - **0 is right on Bluetooth (Bill, 0.6.5, Bluetooth speaker next to the FM radio).** `git diff f4755f7 a2724ee` (0.6.4 -> 0.6.5) touches no playback or latency code (`sync-engine.js`, `webaudio-player.js`, server timing unchanged; only UI, Auto-sync and status text), so 0.6.5 did not "fix" the compensation. The 0.6.4 "+265 needed" reading was most likely taken after an Auto-sync run in the same page: opening the mic switches the output path and the reported output delay stayed shifted after the mic closed (54 ms vs 196 ms before, in the 0.6.5 run). The +260 preset is removed.

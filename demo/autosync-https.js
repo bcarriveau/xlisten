@@ -26,7 +26,7 @@ const sh = (c) => execSync(c, { stdio: "pipe" }).toString();
   const UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36";
   const ctx = await browser.newContext({ userAgent: UA, permissions: ["microphone"], ignoreHTTPSErrors: true });
   const page = await ctx.newPage(); page.on("pageerror", (e) => console.log("  [pageerror] " + e));
-  await page.goto(`https://${NAME}:${HP}/`);
+  await page.goto(`https://${NAME}:${HP}/?debug=1&autoapply=1`);
   check(await page.evaluate(() => isSecureContext), "https page is a secure context");
   check(await page.evaluate(() => location.protocol === "https:"), "page loaded over https");
   await page.click("#go"); await page.waitForTimeout(9000);

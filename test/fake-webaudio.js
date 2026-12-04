@@ -40,6 +40,7 @@ class FakeCtx {
   close() { return Promise.resolve(); }
   createMediaStreamDestination() { return { stream: { fake: true }, isStreamDest: true }; }
   createGain() { return { gain: new FakeParam(1), connect(to) { this.to = to; } }; }
+  createBuffer(ch, len, sr) { const d = new Float32Array(len); return { length: len, sampleRate: sr, getChannelData() { return d; } }; }
   createBufferSource() {
     const ctx = this;
     const n = { playbackRate: new FakeParam(1), connect(g) { n.g = g; }, start(t, off) { n.t0 = t; n.off = off; ctx.sources.push(n); }, stop(t) { n.tEnd = t; } };
@@ -54,7 +55,7 @@ class FakeCtx {
     if (this._susp != null) return null;
     const at = this._clock - this.latencySec - (this._extraActive ? this.extraSec : 0);
     let cur = null;
-    for (const n of this.sources) if (n.t0 <= at && !(n.tEnd <= at)) cur = n;
+    for (const n of this.sources) if (!n._ka && n.t0 <= at && !(n.tEnd <= at)) cur = n;
     if (!cur) return null;
     this._extraActive = !!(cur.g && cur.g.to && cur.g.to.isStreamDest);
     let pos = cur.off, t = cur.t0;

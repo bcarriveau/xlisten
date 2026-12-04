@@ -1,0 +1,50 @@
+/* Timing log (0.6.7): one row every 2 s for the last ~10 minutes, so a drift during a session ("right at 0, a bit later it needs +165")
+ * can be traced to its cause.  Pure data + text; the page feeds it.  No network, nothing leaves the phone unless the user copies it.
+ * Row:   t(s) state | out base ts claim held | err rate drift | file | vis | counters
+ *   out   = AudioContext.outputLatency      base = baseLatency       ts = latency from getOutputTimestamp()
+ *   claim = the output latency the player ACTUALLY applies (median of recent reads; this is what makes "err" read ~0)
+ *   err   = the engine's position error against the show, measured with the claim: it cannot see a wrong claim.
+ */
+(function (root) {
+  "use strict";
+  class TimingLog {
+    constructor(o) { o = o || {}; this.keepMs = o.keepMs || 600000; this.rows = []; this.events = []; this.t0 = (o.now || Date.now)(); this.now = o.now || Date.now; this.last = {}; this.max = 1000; }
+    sec() { return Math.round((this.now() - this.t0) / 100) / 10; }
+    _trim() { const lim = this.sec() - this.keepMs / 1000; while (this.rows.length && this.rows[0].t < lim) this.rows.shift(); while (this.events.length && this.events[0].t < lim) this.events.shift(); while (this.rows.length > this.max) this.rows.shift(); while (this.events.length > this.max) this.events.shift(); }
+    event(text) { this.events.push({ t: this.sec(), text: String(text) }); this._trim(); }
+    // p: latProbe(); e: engine status {err (s), rate, driftPpm, file}; x: extras {vis, ctxDevMs, seeks, reanchors, ...}
+    sample(p, e, x) {
+      p = p || {}; e = e || {}; x = x || {};
+      const row = { t: this.sec(), st: p.state || "-", out: p.outMs, base: p.baseMs, ts: p.tsMs, claim: p.claimMs, raw: p.rawMs, lock: p.lockMs, stored: p.storedMs, lsrc: p.lockSrc || "", path: p.path || "", ign: p.ignored,
+        err: e.err == null ? null : Math.round(e.err * 1000), rate: e.rate, drift: e.driftPpm == null ? null : Math.round(e.driftPpm), file: e.file || "", vis: x.vis || "", dev: x.ctxDevMs,
+        steps: p.latSteps, jumps: p.ctxJumps, stalls: p.stalls, resumes: p.resumes, seeks: x.seeks, reanch: x.reanchors, lead: x.startLeadMs, off: x.userOffsetMs };
+      // counters that moved since the last row become events (these are the "glitch" hints)
+      const L = this.last;
+      for (const [k, name] of [["steps", "output-latency step followed (re-anchor + seek)"], ["ign", "ignored latency change (claim locked)"], ["jumps", "audio clock jump"], ["stalls", "audio stall"], ["resumes", "context resumed"], ["seeks", "seek"], ["reanch", "self-repair"]])
+        if (row[k] != null && L[k] != null && row[k] > L[k]) this.event(name + " (+" + (row[k] - L[k]) + ")");
+      if (L.st && row.st !== L.st) this.event("audio context " + L.st + " -> " + row.st);
+      if (L.vis && row.vis !== L.vis) this.event("page " + row.vis);
+      if (L.file != null && row.file !== L.file) this.event("song: " + (row.file || "(none)") + "  [claim " + (row.claim == null ? "-" : Math.round(row.claim)) + " ms, raw " + (row.raw == null ? "-" : Math.round(row.raw)) + ", outputLatency " + (row.out == null ? "-" : Math.round(row.out)) + ", base " + (row.base == null ? "-" : Math.round(row.base)) + ", clock " + (row.path || "-") + (row.lock != null ? ", locked " + Math.round(row.lock) : "") + "]");
+      if (L.off != null && row.off !== L.off) this.event("timing changed to " + row.off + " ms");
+      if (L.claim != null && row.claim != null && Math.abs(row.claim - L.claim) >= 20) this.event("applied claim moved " + Math.round(L.claim) + " -> " + Math.round(row.claim) + " ms");
+      if (L.out != null && row.out != null && Math.abs(row.out - L.out) >= 20) this.event("outputLatency moved " + Math.round(L.out) + " -> " + Math.round(row.out) + " ms");
+      this.last = row; this.rows.push(row); this._trim(); return row;
+    }
+    text(header) {
+      const f = (v, d) => (v == null ? "-" : (typeof v === "number" ? (d ? v.toFixed(d) : String(Math.round(v))) : String(v)));
+      const lines = [];
+      if (header) lines.push(header);
+      lines.push("xlisten timing log, last " + Math.round(this.keepMs / 60000) + " min. Columns: t(s) ctx | outputLatency baseLatency tsLatency freshNow CLAIM(applied) locked(source) stored ms | err ms rate drift ppm | counters steps/ignored/jumps/stalls/resumes/seeks/selfRepairs | page | song | clock path");
+      const evs = this.events.slice(), rows = this.rows.slice(); let i = 0;
+      for (const r of rows) {
+        while (i < evs.length && evs[i].t <= r.t) { lines.push("   >> " + f(evs[i].t, 1) + "s  " + evs[i].text); i++; }
+        lines.push(f(r.t, 1).padStart(6) + " " + r.st.padEnd(9) + "| " + [f(r.out), f(r.base), f(r.ts), f(r.raw), "CLAIM " + f(r.claim), f(r.lock) + (r.lsrc ? "(" + r.lsrc + ")" : ""), "stored " + f(r.stored)].join(" ") + " | err " + f(r.err) + " rate " + f(r.rate, 4) + " drift " + f(r.drift) + " | "
+          + [f(r.steps), f(r.ign), f(r.jumps), f(r.stalls), f(r.resumes), f(r.seeks), f(r.reanch)].join("/") + (r.dev != null && Math.abs(r.dev) > 15 ? " clockDev " + f(r.dev) : "") + " | " + (r.vis || "-") + " | " + (r.file || "-").slice(-28) + " | off " + f(r.off) + " | " + (r.path || "-"));
+      }
+      while (i < evs.length) { lines.push("   >> " + f(evs[i].t, 1) + "s  " + evs[i].text); i++; }
+      return lines.join("\n");
+    }
+  }
+  const api = { TimingLog };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLTimingLog = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);

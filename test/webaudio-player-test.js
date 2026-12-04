@@ -134,6 +134,89 @@ async function drive(env, seconds, events = [], sample) {
     check(env.c.audio === fakeEl && env.c.loadedFile === null && env.c.seekLeadSec > 0, "setAudio resets lead learning for a non-exact backend");
     env.c._tick(); check(String(fakeEl.src).includes("song.mp3"), "engine loads the file on the new backend");
   }
+  // ---- 7. 0.6.7: the browser's reported output latency drops by 165 ms mid-session although the real delay does not change ----------
+  // (Bill, Android Chrome + Bluetooth: "right at 0, later needs +165, a reload fixes it").  Without the lock the engine follows what the
+  // browser reports, so the sound ends up ~165 ms off while its own error reading stays ~0.  With the lock (default) the first stable
+  // reading is kept for the session and the ignored change is logged.
+  for (const lock of [false, true]) {
+    const env = mk({ ctxOpts: { latencySec: 0.3 } }); env.p.lockClaim = lock;
+    let mis = 0;
+    const ots = env.ctx.getOutputTimestamp.bind(env.ctx);
+    env.ctx.getOutputTimestamp = () => { const r = ots(); r.contextTime += mis; return r; };   // reports less latency by `mis` (contextTime later)
+    await env.p.unlock();
+    const errs = [], own = [], evs = [];
+    await drive(env, 150, [{ at: 60000, fn: () => { mis = 0.165; } }], (ms) => {
+      const a = env.ctx.audible();
+      if (a != null && ms > 30000) { errs.push([ms, (a - ms / 1000) * 1000]); }
+      if (ms > 30000 && env.c.lastErr != null) own.push([ms, env.c.lastErr * 1000]);
+      if (ms % 1000 === 0) for (const e of env.p.drainLatEvents()) evs.push(e);
+    });
+    const late = errs.filter((x) => x[0] > 110000).map((x) => x[1]), early = errs.filter((x) => x[0] > 40000 && x[0] < 58000).map((x) => x[1]);
+    const mLate = pct(late, 0.5), mEarly = pct(early, 0.5), ownLate = pct(own.filter((x) => x[0] > 110000).map((x) => x[1]), 0.5);
+    console.log(`  reported latency -165 ms, lock=${lock}: true sound error before ${mEarly.toFixed(0)} ms, after ${mLate.toFixed(0)} ms (engine's own reading ${ownLate.toFixed(0)} ms), claim ${env.p.audibleLatency * 1000 | 0} ms; events: ${evs.join(" | ")}`);
+    check(Math.abs(mEarly) < 25, "before the drop the sound is in sync (" + mEarly.toFixed(0) + ")");
+    if (lock) check(Math.abs(mLate) < 40 && env.p.lockedMs > 250 && env.p.lockIgnored === 1 && evs.some((e) => /claim locked/.test(e)) && evs.some((e) => /ignored a reported latency change/.test(e)), "lock: the settled claim is kept, the sound stays in sync (" + mLate.toFixed(0) + "), the ignored change is logged");
+    else check(Math.abs(Math.abs(mLate) - 165) < 40, "no lock: the engine follows the browser's report, so the sound is ~165 ms off (" + mLate.toFixed(0) + ") while its own error reads " + ownLate.toFixed(0));
+  }
+  // a REAL change (Bluetooth speaker switched off: delay really falls to 60 ms) must still be followed: lock released after 4 s below 90 ms
+  {
+    const env = mk({ ctxOpts: { latencySec: 0.3 } }); await env.p.unlock();
+    const errs = []; const evs = [];
+    await drive(env, 150, [{ at: 60000, fn: () => { env.ctx.latencySec = 0.06; } }], (ms) => {
+      const a = env.ctx.audible(); if (a != null && ms > 100000) errs.push((a - ms / 1000) * 1000);
+      if (ms % 1000 === 0) for (const e of env.p.drainLatEvents()) evs.push(e);
+    });
+    const m = pct(errs, 0.5);
+    console.log(`  real change 300 -> 60 ms: sound error afterwards ${m.toFixed(0)} ms; events: ${evs.join(" | ")}`);
+    check(Math.abs(m) < 30 && evs.some((e) => /released/.test(e)), "a real drop to a phone-speaker delay releases the lock and is followed (" + m.toFixed(0) + ")");
+  }
+  // a device event releases the lock, the page calls it; and a new unlock() starts a session afresh
+  {
+    const env = mk({ ctxOpts: { latencySec: 0.3 } }); await env.p.unlock();
+    await drive(env, 20, []); check(env.p.lockedMs > 250, "claim locked after the first seconds (" + env.p.lockedMs + ")");
+    env.p.releaseLock("audio device changed"); check(env.p.lockedMs == null && /released/.test(env.p.drainLatEvents().join("|")), "releaseLock clears the lock and logs it");
+  }
+  // separate histories: a read that falls back to outputLatency does not enter the timestamp median
+  {
+    const env = mk({ ctxOpts: { latencySec: 0.3 } }); await env.p.unlock(); env.p.lockClaim = false;
+    await drive(env, 10, []);
+    const ts0 = env.p._hist.ts.length, fb0 = env.p._hist.fb.length;
+    check(ts0 >= 8 && fb0 <= 2, "timestamp reads fill the timestamp history only (" + ts0 + "/" + fb0 + ")");
+    env.ctx.getOutputTimestamp = () => ({ contextTime: 0, performanceTime: 0 }); env.p._lastTs = null;
+    env.p.audibleCtxTime(); check(env.p._hist.fb.length >= 1 && env.p._hist.ts.length === ts0, "fallback reads go to their own history");
+  }
+  // the keep-alive tone also runs in the Web Audio graph (into ctx.destination on the keep-alive route)
+  {
+    const env = mk(); await env.p.unlock();
+    check(!!(env.p._kaNode && env.p._kaNode._ka && env.p._kaNode.loop), "graph keep-alive node created on unlock");
+    env.p.shutdown(); check(env.p._kaNode == null, "and stopped on shutdown");
+  }
+  // ---- 8. 0.6.7: a speaker's locked delay is remembered across loads (Chrome's fresh claim can differ from load to load) --------------
+  for (const mode of ["stored", "none", "late-answer"]) {
+    const env = mk({ ctxOpts: { latencySec: 0.3 } });       // the real Bluetooth delay is 300 ms
+    let mis = 0.165, calls = 0, saved = null;                // ... but this load, Chrome reports 165 ms less
+    const ots = env.ctx.getOutputTimestamp.bind(env.ctx);
+    env.ctx.getOutputTimestamp = () => { const r = ots(); r.contextTime += mis; return r; };
+    env.p.getStored = () => { calls++; if (mode === "none") return null; if (mode === "late-answer" && T < 1000) return undefined; return 0.3; };
+    env.p.onLocked = (sec) => { saved = sec; };
+    await env.p.unlock();
+    const errs = [], evs = [];
+    await drive(env, 60, [], (ms) => { const a = env.ctx.audible(); if (a != null && ms > 20000) errs.push((a - ms / 1000) * 1000); if (ms % 1000 === 0) for (const e of env.p.drainLatEvents()) evs.push(e); });
+    const m = pct(errs, 0.5);
+    console.log(`  new load, Chrome says 135 ms, stored 300 ms (${mode}): sound error ${m.toFixed(0)} ms, lock source ${env.p.lockSrc}; events: ${evs.join(" | ")}`);
+    if (mode === "none") check(Math.abs(Math.abs(m) - 165) < 40 && saved != null && env.p.lockSrc === "fresh", "no stored value: the fresh (wrong) claim is used and then saved (" + m.toFixed(0) + ")");
+    else check(Math.abs(m) < 30 && env.p.lockSrc === "stored" && saved == null && evs.some((e) => /session start: fresh claim 13\d ms.*stored for this speaker 300 ms/.test(e)), mode + ": the stored 300 ms is used, the fresh claim is logged next to it (" + m.toFixed(0) + ")");
+  }
+  // timing log: rows, events, trimming, text
+  {
+    const { TimingLog } = require("../www/timing-log.js"); let now = 0;
+    const L = new TimingLog({ keepMs: 600000, now: () => now });
+    for (let i = 0; i < 400; i++) { now = i * 2000; L.sample({ state: "running", outMs: 300, baseMs: 10, tsMs: 290, claimMs: i < 200 ? 300 : 135, latSteps: i < 200 ? 0 : 1 }, { err: 0.002, rate: 1, driftPpm: 5, file: i < 100 ? "a.mp3" : "b.mp3" }, { vis: i === 150 ? "hidden" : "visible", seeks: 0, reanchors: 0 }); }
+    const t = L.text("hdr");
+    check(L.rows.length <= 301 && L.rows[0].t >= 197, "log keeps about the last 10 minutes (" + L.rows.length + " rows)");
+    check(/applied claim moved 300 -> 135/.test(t) && /song: b\.mp3/.test(t) && /page hidden/.test(t) && /output-latency step followed/.test(t), "log shows claim move, song change, visibility and step events");
+    check(t.split("\n")[0] === "hdr" && /CLAIM 135/.test(t), "log text has header and claim column");
+  }
   console.log(ok ? "RESULT: PASS" : "RESULT: FAIL");
   process.exit(ok ? 0 : 1);
 })();

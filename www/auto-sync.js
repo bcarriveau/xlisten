@@ -384,11 +384,15 @@
             R.ok = false; R.level = "low"; R.heldMs = R.offsetMs; R.offsetMs = null; R.applied = false; R.reasons.unshift("the player switched sound engine during the test, so the result would be saved for the wrong one");
           } else {
             R.previousOffsetMs = this.d.getOffsetMs();
-            this._trace("offset-applied");
-            this.d.setOffsetMs(R.offsetMs);
-            R.routeSig = AutoSync.routeSig(mic && mic.outLabels, rt.before.med);
-            if (mode !== "listen") AutoSync.saveRouteOffset(engine0 || "", R.routeSig, R.offsetMs);
-            R.debug.appliedMs = R.offsetMs;
+            if (this.d.advisory) {   // 0.6.7: measure only. Never touch the timing or the per-speaker memory.
+              R.advisory = true; R.suggestedMs = R.offsetMs; R.applied = false; R.debug.appliedMs = null; R.debug.advisory = true;
+            } else {
+              this._trace("offset-applied");
+              this.d.setOffsetMs(R.offsetMs);
+              R.routeSig = AutoSync.routeSig(mic && mic.outLabels, rt.before.med);
+              if (mode !== "listen") AutoSync.saveRouteOffset(engine0 || "", R.routeSig, R.offsetMs);
+              R.debug.appliedMs = R.offsetMs;
+            }
           }
         }
         this._say("", 1);

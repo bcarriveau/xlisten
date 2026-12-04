@@ -21,7 +21,7 @@ async function open(browser, ua, room, url) {
   await page.addInitScript(() => { window.__xlTraceLog = []; window.__xlTrace = (n) => window.__xlTraceLog.push(n); });
   if (room && room.__noWorklet) await page.addInitScript(() => { delete window.AudioWorkletNode; });
   if (room) await page.addInitScript((r) => { window.__xlSimRoom = r; }, room);
-  await page.goto(url || `http://127.0.0.1:${PORT}/?debug=1`);   // ?debug=1 shows the host/debug show-relative buttons
+  await page.goto(url || `http://127.0.0.1:${PORT}/?debug=1&autoapply=1`);   // ?debug=1 shows the host/debug buttons; autoapply=1 lets the tests see Auto-sync apply (visitors: measure only)
   return { ctx, page };
 }
 const runCal = async (page, mode, waitMs) => {
@@ -55,7 +55,7 @@ const runCal = async (page, mode, waitMs) => {
           args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox", "--use-fake-ui-for-media-stream"] });
         const ctx = await rb.newContext(Object.assign(ua ? { userAgent: ua } : {}, { permissions: ["microphone"] }));
         const page = await ctx.newPage(); page.on("pageerror", (e) => console.log("  [pageerror] " + e));
-        await page.goto(`http://127.0.0.1:${PORT}/`);
+        await page.goto(`http://127.0.0.1:${PORT}/?debug=1&autoapply=1`);
         await page.click("#go"); await page.waitForTimeout(6000);
         const r = await runCal(page, "own", 90000);
         results[label + lat] = r; r.truth = truth;
@@ -80,7 +80,7 @@ const runCal = async (page, mode, waitMs) => {
           args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox", "--use-fake-ui-for-media-stream"] });
         const ctx = await rb.newContext(Object.assign(ua ? { userAgent: ua } : {}, { permissions: ["microphone"] }));
         const page = await ctx.newPage(); page.on("pageerror", (e) => console.log("  [pageerror] " + e));
-        await page.goto(`http://127.0.0.1:${PORT}/`);
+        await page.goto(`http://127.0.0.1:${PORT}/?debug=1&autoapply=1`);
         await page.click("#go"); await page.waitForTimeout(7000);
         // the radio: ffmpeg plays the show file from the show's current position into the room's `radio` speaker
         const truth = await getTruth();
@@ -351,6 +351,48 @@ const runCal = async (page, mode, waitMs) => {
     check(r.rawMs != null && r.error == null, "the beep measurement still works with the capture tap running");
     check(/capture times/.test(dbg), "Details shows the capture-time line");
     if (has === "function") check(r.debug && r.debug.capTs && (r.debug.capTs.available || r.debug.capTs.why), "capture path reports a result or a reason");
+    await ctx.close();
+  }
+  // ---- 0.6.7: timing log on the page (rows every 2 s, copy button) ---------------------------------------------------------------------
+  if (only === "tlog") {
+    const { ctx, page } = await open(browser, ANDROID, null, `http://127.0.0.1:${PORT}/`);
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: `http://127.0.0.1:${PORT}` }).catch(() => {});
+    await page.click("#go"); await page.waitForTimeout(9000);
+    await page.click("#tlogd > summary");
+    await page.click("#tlogcopy"); await page.waitForTimeout(2500);
+    const r = await page.evaluate(async () => ({ txt: document.getElementById("tlogtxt").textContent, msg: document.getElementById("tlogmsg").textContent, rows: window.__xlTlog.rows.length, clip: await navigator.clipboard.readText().catch((e) => "ERR " + e) }));
+    console.log(r.txt.split("\n").slice(0, 8).join("\n"));
+    check(r.rows >= 3 && /CLAIM/.test(r.txt) && /listening started/.test(r.txt), "log has rows and the start event (" + r.rows + " rows)");
+    check(/Copied/.test(r.msg) && /CLAIM/.test(r.clip), "Copy log puts the log on the clipboard: " + r.msg);
+    await ctx.close();
+  }
+  // ---- 0.6.7: the locked Bluetooth delay is stored per speaker and reused on the next load ----------------------------------------------
+  if (only === "btstore") {
+    const { ctx, page } = await open(browser, ANDROID, null, `http://127.0.0.1:${PORT}/`);
+    // make this Chrome report a Bluetooth-sized delay: +extra seconds of latency read from getOutputTimestamp (extra comes from localStorage)
+    await page.addInitScript(() => { const o = AudioContext.prototype.getOutputTimestamp; AudioContext.prototype.getOutputTimestamp = function () { const r = o.call(this); const x = parseFloat(localStorage.getItem("__extra") || "0"); r.contextTime -= x; return r; }; });
+    const lsget = () => page.evaluate(() => JSON.parse(localStorage.getItem("phonesync.btDelay.v1") || "null"));
+    const text = () => page.evaluate(() => window.__xlTlog.text("") );
+    await page.evaluate(() => { localStorage.setItem("__extra", "0.25"); localStorage.removeItem("phonesync.btDelay.v1"); });
+    await page.reload(); await page.click("#go"); await page.waitForTimeout(10000);
+    let st = await lsget(); const k = st && Object.keys(st)[0];
+    console.log("  load 1 (Chrome says ~315 ms): stored " + JSON.stringify(st));
+    check(st && k && /#bt$/.test(k) && st[k].ms > 250 && st[k].ms < 380, "first load: the locked Bluetooth delay is stored (" + (st && k && st[k].ms) + " ms)");
+    const stored1 = st[k].ms;
+    await page.evaluate(() => localStorage.setItem("__extra", "0.1"));   // load 2: Chrome now says ~165 ms
+    await page.reload(); await page.click("#go"); await page.waitForTimeout(10000);
+    const t2 = await text(); const claim2 = await page.evaluate(() => window.phonesync.audio.audibleLatency * 1000);
+    console.log("  load 2 (Chrome says ~165 ms): claim applied " + claim2.toFixed(0) + " ms; log: " + t2.split("\n").filter((l) => /load:|session start/.test(l)).join(" || "));
+    check(Math.abs(claim2 - stored1) < 40, "second load: the stored delay is used, not the fresh smaller claim (claim " + claim2.toFixed(0) + " vs stored " + stored1 + ")");
+    check(/session start: fresh claim 1\d\d ms.*stored for this speaker \d+ ms/.test(t2) && /load: stored Bluetooth delay for this speaker \d+ ms/.test(t2), "the log shows the fresh claim and the stored value at load");
+    await page.click("#tlogd > summary"); await page.click("#tlogremeasure"); await page.waitForTimeout(9000);
+    const claim3 = await page.evaluate(() => window.phonesync.audio.audibleLatency * 1000), st3 = await lsget();
+    console.log("  after Re-measure delay: claim " + claim3.toFixed(0) + " ms, stored " + JSON.stringify(st3));
+    check(Math.abs(claim3 - 165) < 40 && st3 && st3[k] && st3[k].ms < 220, "Re-measure delay: stored value cleared, measured afresh from Chrome's reading (" + claim3.toFixed(0) + ")");
+    // ?lock=0: nothing stored, nothing locked
+    await page.evaluate(() => localStorage.removeItem("phonesync.btDelay.v1"));
+    await page.goto(`http://127.0.0.1:${PORT}/?lock=0`); await page.click("#go"); await page.waitForTimeout(8000);
+    check((await lsget()) == null && (await page.evaluate(() => window.phonesync.audio.lockClaim)) === false, "?lock=0: no lock, nothing stored");
     await ctx.close();
   }
   // ---- listen to a radio: the phone mutes itself for the second half ---------------------------------------------------------------------------

@@ -69,7 +69,14 @@
       this._segs = [];                           // [{t: graph time, pos: track s, rate}] - what plays when
       this._bytes = new Map();                   // url -> Promise<ArrayBuffer>  (compressed; current + next only)
       this._next = null;                         // {url, p: Promise<AudioBuffer>} pre-decoded next track
-      this._latHist = [];
+      this._hist = { ts: [], fb: [] };            // output-latency reads, one history per source: never mixed in one median (0.6.7)
+      this._lastRead = { ts: -1e9, fb: -1e9 }; this._lastTs = null;
+      this.lockClaim = opts.lockClaim !== false;  // 0.6.7: on Bluetooth keep the first stable latency for the whole session (see audibleCtxTime)
+      this._lock = null; this.lockedMs = null; this.rawMs = null; this.lockIgnored = 0; this.latEvents = [];
+      this._devSince = 0; this._devLogged = false; this._lowSince = 0;
+      this.getStored = opts.getStored || null;    // () => seconds | null | undefined(not known yet): the delay stored for this speaker (0.6.7)
+      this.onLocked = opts.onLocked || null;      // (seconds) a fresh stable reading was locked: the page stores it per speaker
+      this._storedTried = false; this._firstRead = null; this.storedMs = null; this.lockSrc = null;
       this.clockPath = "none";
       this.stalls = 0; this.resumes = 0; this.decodeFails = 0;
       this.ctxJumps = 0; this.latSteps = 0; this._chk = null; this._latStepN = 0; this._latStep = false; this._lastLatRead = -1e9;
@@ -80,6 +87,26 @@
     // ---- diagnostics -------------------------------------------------------
     get outputLatency() { const c = this.ctx; return c && typeof c.outputLatency === "number" ? c.outputLatency : null; }
     get baseLatency() { const c = this.ctx; return c && typeof c.baseLatency === "number" ? c.baseLatency : null; }
+    // 0.6.7: every latency source the page can read, side by side, without touching the estimate (for the on-page timing log)
+    latProbe() {
+      const c = this.ctx, r = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10);
+      let ots = null;
+      try {
+        if (typeof c.getOutputTimestamp === "function") {
+          const ts = c.getOutputTimestamp();
+          if (ts && ts.contextTime > 0 && ts.performanceTime > 0) { const l = c.currentTime - (ts.contextTime + (this.perfNow() - ts.performanceTime) / 1000); if (l > -0.05 && l < 1.5) ots = l * 1000; }
+        }
+      } catch (e) {}
+      return { state: c.state, outMs: r(this.outputLatency == null ? null : this.outputLatency * 1000), baseMs: r(this.baseLatency == null ? null : this.baseLatency * 1000),
+        tsMs: r(ots), rawMs: r(this.rawMs), claimMs: r(this.audibleLatency == null ? null : this.audibleLatency * 1000), lockMs: r(this.lockedMs), storedMs: r(this.storedMs), lockSrc: this.lockSrc, path: this.clockPath,
+        ignored: this.lockIgnored, latSteps: this.latSteps, ctxJumps: this.ctxJumps, stalls: this.stalls, resumes: this.resumes };
+    }
+    drainLatEvents() { const e = this.latEvents; this.latEvents = []; return e; }
+    _latEvent(text) { this.latEvents.push(text); if (this.latEvents.length > 100) this.latEvents.shift(); }
+    // Forget the settled latency (a real output change: device event, context interrupted, new session) and measure again.
+    releaseLock(why) { if (this._lock && why) this._latEvent("claim lock released (" + why + "), measuring again"); if (why) this._storedTried = true;   // after a real change the stored value is not reused
+      this._lock = null; this.lockedMs = null; this.lockSrc = null; this._devSince = 0; this._devLogged = false; this._lowSince = 0; this._resetLat(); }
+    _resetLat() { this._hist = { ts: [], fb: [] }; this._latStepN = 0; }
     diag() {
       return { route: this.route, ctxState: this.ctx.state, streamExtraMs: this.route === "stream" ? Math.round(this.streamExtraSec * 1000) : 0,
         stalls: this.stalls, resumes: this.resumes, ctxJumps: this.ctxJumps, latSteps: this.latSteps };
@@ -103,7 +130,7 @@
           if (dperf >= this.jumpWindowSec) {
             const dev = (ct - this._chk.ct) - dperf;
             this._chk = { ct, pt };
-            if (Math.abs(dev) > Math.max(0.08, 3 * (this.baseLatency || 0))) { this.ctxJumps++; this._latHist = []; this.lastJumpMs = Math.round(dev * 1000); return "ctx-jump"; }
+            if (Math.abs(dev) > Math.max(0.08, 3 * (this.baseLatency || 0))) { this.ctxJumps++; this.releaseLock("audio clock jump"); this.lastJumpMs = Math.round(dev * 1000); return "ctx-jump"; }
           }
         }
       }
@@ -112,12 +139,13 @@
     }
     // Engine-initiated clean restart of our measurements; the engine follows with a seek, which
     // rebuilds the source node and the position schedule.
-    reanchor() { this._chk = null; this._latHist = []; this._latStepN = 0; }
+    reanchor() { this._chk = null; this._resetLat(); }   // a held lock survives: it is only released by a real output change
 
     // ---- lifecycle: call unlock() inside a tap, shutdown() when the listener stops ----------
     unlock() {
       const c = this.ctx, el = this.el;
       this._elWanted = !!el;
+      this.releaseLock(null); this._storedTried = false; this._firstRead = null;   // a new listening session starts from the stored value for this speaker, or measures afresh
       try { c.resume(); } catch (e) {}
       if (!c.onstatechange && "onstatechange" in c) c.onstatechange = () => this._onCtxState();
       if (el) {
@@ -138,13 +166,28 @@
           const ev = () => { if (this._elWanted) this._onCtxState(); };
           el.addEventListener("pause", ev); el.addEventListener("play", ev); el.addEventListener("playing", ev);
         }
+        this._startGraphKeepalive();
         const p = el.play();
         return p && p.then ? p.catch(() => {}) : Promise.resolve();
       }
+      this._startGraphKeepalive();
       return Promise.resolve();
     }
+    // 0.6.7: the same inaudible tone (-68.7 dBFS by default) also runs inside the Web Audio graph into the output the show uses, so the
+    // context's own output is never silent between songs (Chrome may otherwise close and reopen a Bluetooth stream, with another delay).
+    _startGraphKeepalive() {
+      try {
+        const c = this.ctx; if (this._kaNode || this.keepaliveLevel <= 0 || typeof c.createBuffer !== "function") return;
+        const sr = c.sampleRate || 48000, n = Math.max(2, Math.round(sr / 4000) * 2 * 200), buf = c.createBuffer(1, n, sr), d = buf.getChannelData(0);
+        const amp = Math.max(1, Math.min(200, this.keepaliveLevel)) / 32768;
+        for (let i = 0; i < n; i++) d[i] = i & 1 ? -amp : amp;   // a 4 kHz-ish tone at the same level as the element's keep-alive
+        const src = c.createBufferSource(); src._ka = true; src.buffer = buf; src.loop = true;
+        src.connect(this._out || c.destination); src.start(); this._kaNode = src;
+      } catch (e) { this._kaNode = null; }
+    }
+    _stopGraphKeepalive() { try { if (this._kaNode) this._kaNode.stop(); } catch (e) {} this._kaNode = null; }
     shutdown() {
-      this._elWanted = false;
+      this._elWanted = false; this._stopGraphKeepalive();
       this._stopNode(this.ctx.currentTime); this._segs = [];
       this.paused = true;
       const el = this.el;
@@ -161,7 +204,7 @@
       if (this.stalled) { if (!this._wasStalled) { this._wasStalled = true; this.stalls++; } return; }
       if (this._wasStalled) {
         this._wasStalled = false; this.resumes++;
-        this._latHist = [];                      // latency may have changed (device switch)
+        this.releaseLock("audio context interrupted and resumed");   // latency may have changed (device switch)
         if (this.onRecover) this.onRecover();
       }
     }
@@ -175,42 +218,81 @@
     }
 
     // Graph (context) time of the sample reaching the speaker right now.
+    //  0.6.7: (1) the audible time comes from the last VALID getOutputTimestamp (contextTime + (now - performanceTime)); when the current
+    //  read is invalid the previous valid one is extrapolated for up to 10 s before falling back to outputLatency + baseLatency.
+    //  (2) The two sources keep separate histories (never one median over both).  (3) On a Bluetooth-sized delay (>= 90 ms) the first
+    //  stable reading (15 reads within 40 ms) is LOCKED for the session: later jumps of more than 30 ms (Chrome re-reporting a different value mid-session
+    //  or after a song gap) are logged and ignored (small drift still refines the value), because the engine measures its own error with this number and cannot see it being
+    //  wrong.  The lock is released by a real output change: device change (page), context interrupted and resumed, audio clock jump,
+    //  the reading staying below 90 ms for 4 s (the speaker was disconnected), or a new listening session.
     audibleCtxTime() {
-      const c = this.ctx, ct = c.currentTime;
-      let lat = null;
+      const c = this.ctx, ct = c.currentTime, nowP = this.perfNow();
+      let lat = null, src = "ts";
+      const fromTs = (t) => { const l = ct - (t.contextTime + (nowP - t.performanceTime) / 1000); return l > -0.05 && l < 1.5 ? l : null; };   // nonsense (e.g. after long silence on old Android Chrome) -> null
       if (typeof c.getOutputTimestamp === "function") {
         const ts = c.getOutputTimestamp();
         if (ts && ts.contextTime > 0 && ts.performanceTime > 0) {
-          const audible = ts.contextTime + (this.perfNow() - ts.performanceTime) / 1000;
-          lat = ct - audible;
-          if (!(lat > -0.05 && lat < 1.5)) lat = null; // nonsense (e.g. after long silence on old Android Chrome)
-          else this.clockPath = "outputTimestamp";
+          lat = fromTs(ts);
+          if (lat !== null) { this._lastTs = { contextTime: ts.contextTime, performanceTime: ts.performanceTime, perf: nowP }; this.clockPath = "outputTimestamp"; }
         }
       }
+      if (lat === null && this._lastTs && nowP - this._lastTs.perf < 10000) { lat = fromTs(this._lastTs); if (lat !== null) this.clockPath = "outputTimestamp(last valid)"; }
       if (lat === null) {
+        src = "fb";
         lat = (this.outputLatency || 0) + (this.baseLatency || 0);
         this.clockPath = this.outputLatency != null ? "outputLatency" : (this.baseLatency != null ? "baseLatency" : "ctxTime");
       }
-      // The output latency is constant while a stream runs; a median over the
-      // last reads removes Chrome's timestamp bounce and the 128-frame steps.
-      const nowP = this.perfNow();
-      if (nowP - this._lastLatRead > 3000) { this._latHist = []; this._latStepN = 0; }   // idle for a while (between songs, paused): measure afresh
-      this._lastLatRead = nowP;
-      const h0 = this._latHist;
+      this.rawMs = lat * 1000;
+      const extra = this._out && this._out === this._dest ? this.streamExtraSec : 0;   // stream route: the element's own sink is behind the context's device (estimate)
+      if (this._lock) {
+        const dv = lat - this._lock.lat;
+        if (Math.abs(dv) > 0.03) {
+          if (!this._devSince) { this._devSince = nowP; this._devLogged = false; }
+          else if (!this._devLogged && nowP - this._devSince > 3000) { this._devLogged = true; this.lockIgnored++; this._latEvent("ignored a reported latency change: browser now says " + Math.round(lat * 1000) + " ms, keeping the locked " + Math.round(this._lock.lat * 1000) + " ms (" + this.clockPath + ")"); }
+        } else if (this._devSince) { if (this._devLogged) this._latEvent("browser latency reading is back near the locked value"); this._devSince = 0; this._devLogged = false; }
+        if (lat < 0.09) { if (!this._lowSince) this._lowSince = nowP; else if (nowP - this._lowSince > 4000) { this.releaseLock("reading below 90 ms for 4 s: the Bluetooth speaker looks disconnected"); return this.audibleCtxTime(); } } else this._lowSince = 0;
+        if (Math.abs(dv) <= 0.03) {   // readings near the locked value keep refining it (clock/jitter tracking, as before); jumps never enter the median
+          const h = this._hist[src]; h.push(lat); if (h.length > 15) h.shift();
+          if (h.length >= 8) { const sorted = h.slice().sort((a, b) => a - b); this._lock.lat = sorted[sorted.length >> 1]; this.lockedMs = this._lock.lat * 1000; }
+        }
+        this.audibleLatency = this._lock.lat + extra; this.clockPath += "+locked" + (extra ? "+stream" : "");
+        return ct - this.audibleLatency;
+      }
+      // 0.6.7: a speaker whose delay was locked in an earlier session starts from THAT value instead of this load's fresh claim
+      // (Chrome's claim can differ from load to load).  Both numbers go to the log.
+      if (this.lockClaim && !this._storedTried && lat >= 0.09) {
+        if (this._firstRead == null) this._firstRead = nowP;
+        let st = null; try { st = this.getStored ? this.getStored() : null; } catch (e) { st = null; }
+        if (st === undefined && nowP - this._firstRead < 2500) st = undefined; else { this._storedTried = true; if (st === undefined) st = null; }
+        if (st !== undefined && this._storedTried) {
+          this._latEvent("session start: fresh claim " + Math.round(lat * 1000) + " ms (" + this.clockPath + "), stored for this speaker " + (st == null ? "none" : Math.round(st * 1000) + " ms"));
+          if (st != null && st >= 0.09) {
+            this._lock = { lat: st, stored: true }; this.lockedMs = st * 1000; this.storedMs = st * 1000; this.lockSrc = "stored"; this._devSince = 0; this._lowSince = 0; this._hist[src] = [];
+            this.audibleLatency = st + extra; this.clockPath += "+stored" + (extra ? "+stream" : "");
+            return ct - this.audibleLatency;
+          }
+        }
+      }
+      // The output latency is constant while a stream runs; a median over the last reads removes Chrome's timestamp bounce and the 128-frame steps.
+      if (nowP - this._lastRead[src] > 3000) { this._hist[src] = []; this._latStepN = 0; }   // idle for a while (between songs, paused): measure afresh
+      this._lastRead[src] = nowP;
+      const h0 = this._hist[src];
       if (h0.length >= 8) {   // a step that persists = the device/route changed
         const m0 = h0.slice().sort((a, b) => a - b)[h0.length >> 1];
         if (Math.abs(lat - m0) > 0.03) {
-          if (++this._latStepN >= 3) { this._latHist = h0.slice(-2); this._latStepN = 0; this.latSteps++; this._latStep = true; }
+          if (++this._latStepN >= 3) { this._hist[src] = h0.slice(-2); this._latStepN = 0; this.latSteps++; this._latStep = true; this._latEvent("latency step followed: " + Math.round(m0 * 1000) + " -> " + Math.round(lat * 1000) + " ms (re-anchor and seek)"); }
         } else this._latStepN = 0;
       }
-      this._latHist.push(lat);
-      if (this._latHist.length > 15) this._latHist.shift();
-      const s = this._latHist.slice().sort((a, b) => a - b);
-      this.audibleLatency = s[s.length >> 1];
-      // Stream route: the sound leaves through the element's own sink, behind the context's
-      // device.  Chrome's MediaStream renderer (TrackAudioRenderer) re-times through an
-      // AudioShifter with ~20 ms clock accuracy: not visible to getOutputTimestamp(), so estimate.
-      if (this._out && this._out === this._dest) { this.audibleLatency += this.streamExtraSec; this.clockPath += "+stream"; }
+      const h = this._hist[src]; h.push(lat); if (h.length > 15) h.shift();
+      const sorted = h.slice().sort((a, b) => a - b);
+      this.audibleLatency = sorted[sorted.length >> 1];
+      if (this.lockClaim && h.length >= 15 && sorted[sorted.length - 1] - sorted[0] < 0.04 && this.audibleLatency >= 0.09) {
+        this._lock = { lat: this.audibleLatency }; this.lockedMs = this.audibleLatency * 1000; this._devSince = 0; this._lowSince = 0;
+        this.lockSrc = "fresh";
+        this._latEvent("claim locked at " + Math.round(this.lockedMs) + " ms for this session (" + this.clockPath + ")");
+        if (this.onLocked) { try { this.onLocked(this._lock.lat); this.storedMs = this.lockedMs; } catch (e) {} }
+      }
+      this.audibleLatency += extra; if (extra) this.clockPath += "+stream";
       return ct - this.audibleLatency;
     }
 
