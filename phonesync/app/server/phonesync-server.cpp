@@ -42,7 +42,7 @@
 #include "MiniServer.h"
 #include "SyncCore.h"
 
-#define PHONESYNC_VERSION "0.6.4"
+#define PHONESYNC_VERSION "0.6.5"
 
 using namespace phonesync;
 
@@ -214,6 +214,7 @@ int main(int argc, char** argv) {
         double sinceRelay = steadyMs() - in.lastRelay.load();
         std::string src = sinceRelay < 3000 ? "relay" : (in.multisyncPkts ? "multisync" : "none");
         rep.body = "{\"version\":\"" PHONESYNC_VERSION "\",\"server\":\"standalone\",\"clients\":" + std::to_string(srv.clientCount()) +
+                   ",\"globalOffsetMs\":" + std::to_string(globalOffsetMs) +
                    ",\"callbacks\":" + std::to_string(core.callbackCount()) +
                    ",\"cbStats\":" + core.cbStatsJson() +
                    ",\"input\":{\"active\":\"" + src + "\",\"relayPackets\":" + std::to_string(in.relayPkts.load()) +

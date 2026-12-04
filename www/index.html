@@ -43,42 +43,40 @@
   <button id="go">Tap to<br>listen</button>
 
   <div class="card" id="timing">
-    <div class="row" style="margin-bottom:0">
-      <div>Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
-      <button id="offtoggle" type="button" style="flex:0 0 auto;padding:8px 14px">Adjust timing</button>
+    <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
+    <p class="hint" id="offhelp" style="margin:6px 0 10px">Sound <b>late</b> (behind the lights or the radio)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. Listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. The phone remembers the setting for each speaker.</p>
+    <div class="row" id="offpresets">
+      <button type="button" id="offphone">Phone speaker<br><small>0 ms</small></button>
+      <button type="button" id="offbt" style="background:#2b5fd9">Bluetooth speaker / car<br><small>+260 ms, then fine-tune</small></button>
     </div>
-
+    <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
+    <div id="offpanel">
+      <div id="offbar" aria-hidden="true"><i id="offtick"></i><i id="offdot"></i></div>
+      <div class="scale"><span>&minus; plays later</span><span id="offdeflabel">0</span><span>plays earlier +</span></div>
+      <div class="row" style="margin-top:10px">
+        <button type="button" data-d="-50">&minus;50</button><button type="button" data-d="-5">&minus;5</button>
+        <button type="button" data-d="5">+5</button><button type="button" data-d="50">+50</button>
+      </div>
+      <div class="row" style="margin-top:8px"><button type="button" id="offreset">Reset to 0</button></div>
+    </div>
+    <details id="calbeta" style="margin-top:12px"><summary style="cursor:pointer;opacity:.8">Auto-sync (Beta)</summary>
     <div id="cal">
-      <button id="calgo" type="button">Auto-sync timing</button>
-      <p class="hint" style="margin:6px 0 0;font-size:.78rem">Best with the show playing out loud nearby (speakers or an FM radio): the phone hears the show and its own sound together and lines itself up. If it can’t hear both, it plays beeps instead.</p>
+      <p class="hint" style="margin:8px 0">Beta. Plays beeps and listens with the microphone. For <b>Bluetooth or a car</b> it compares them with this phone&rsquo;s own speaker, so do step 1 once per phone. On the phone speaker or a wire, skip step 1. Always check the result by ear: one drum hit means in sync.</p>
+      <button type="button" id="calmicbtn" style="width:100%;padding:10px;margin-bottom:8px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Step 1: turn Bluetooth OFF for 5 s, then tap here to measure this phone</button>
+      <p class="hint" id="calmicnow" style="margin:0 0 8px;font-size:.8rem"></p>
+      <button id="calgo" type="button">Step 2: connect Bluetooth / car, then tap here to Auto-sync</button>
       <div id="calprog"><i></i></div>
       <p id="calmsg" class="hint"></p>
       <div class="row" id="calact" hidden><button type="button" id="calagain">Try again</button><button type="button" id="calundo">Undo</button></div>
-      <details id="calmic"><summary>Advanced: phone baseline (phone speaker only, not for Bluetooth)</summary>
-        <p class="hint" style="margin:8px 0">This measures the phone’s own microphone + speaker path with <b>Bluetooth off</b>. It is only used to judge beeps that play through the phone’s own speaker or a wire. It is <b>not</b> used for Bluetooth or car outputs (the beeps are not trusted there: use the show-speakers method or tune by ear).</p>
-        <button type="button" id="calmicbtn" style="width:100%;padding:10px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Measure the phone baseline</button>
-        <p class="hint" id="calmicnow" style="margin:6px 0 0;font-size:.8rem"></p>
-      </details>
       <details id="caldetails"><summary>Details (screenshot this if the result looks wrong)</summary><pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre></details>
-      <details id="calmore"><summary>Choose the method yourself</summary>
+      <details id="calmore" hidden><summary>Host/debug: choose the method yourself</summary>
         <p class="hint" style="margin:8px 0">Tune the radio to the show (or stand near the show speakers), keep this page listening, turn the phone volume up, hold the phone between the two and tap below. It listens for about 12 seconds and mutes this phone for the second half. Beta: it only changes the timing when two captures agree, otherwise it tells you.</p>
         <button type="button" id="callisten" style="width:100%;padding:10px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Show speakers only (listen to the show)</button>
         <button type="button" id="calbeeps" style="width:100%;padding:10px;margin-top:8px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Beeps only (phone speaker or wired)</button>
       </details>
       <p class="hint" style="margin:8px 0 0;font-size:.75rem">Uses the microphone for about 15–40 seconds (two or three captures) to measure the delay, and only changes the timing after the microphone is off again. Nothing is recorded or sent anywhere.</p>
     </div>
-    <div id="offpanel" hidden>
-      <div id="offbar" aria-hidden="true"><i id="offtick"></i><i id="offdot"></i></div>
-      <div class="scale"><span>earlier</span><span id="offdeflabel">default 0</span><span>later</span></div>
-      <p class="hint" style="margin:8px 0">Leave this at 0 unless the sound is late or early compared with the show (Bluetooth speakers and cars are usually late: tap + ). Each tap moves it a little.</p>
-      <div class="row">
-        <button type="button" data-d="-50">−50</button><button type="button" data-d="-5">−5</button>
-        <button type="button" data-d="5">+5</button><button type="button" data-d="50">+50</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button type="button" id="offreset">Reset to 0</button><button type="button" id="offdone">Done</button>
-      </div>
-    </div>
+    </details>
   </div>
   <p class="hint">Keep this page open. Locking the screen is OK on most phones, but if the sound drifts, open this page again and it will snap back in sync.</p>
   <div class="card">
@@ -289,7 +287,7 @@
   }
 
   function startListening() {
-    on = true; $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
+    on = true; startRouteWatch(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
     // Everything that needs the tap's user activation is started synchronously, first.
     if (wap) {
       const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
@@ -328,6 +326,7 @@
     } catch (e) { ka = null; }
   }
   function stopListening() {
+    stopRouteWatch();
     if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
     client.stop(); if (wap) wap.shutdown();
@@ -375,9 +374,9 @@
     if (R.error === "insecure") { $("calact").hidden = true; return showInsecure(); }
     if (R.routeChanged) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Nothing was changed: " + why + ". Connect the speaker, wait a few seconds, and try again. (If it keeps happening, set the timing by hand.)"; return; }
     if (R.tuneByEar) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Tune by ear. " + why + "."; $("offpanel").hidden = false; return; }
-    if (R.needShowRelative) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Nothing was changed. " + why + "."; return; }
+    if (R.needBaseline) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Nothing was changed. " + why + "."; return; }
     if (R.noAutoApply) { $("calmsg").className = "hint warn"; $("calmsg").textContent = why + "."; return; }
-    if (R.needMicCal) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Heard the beeps " + Math.round(R.rawMs) + " ms late, but I can\u2019t tell how much of that is this phone\u2019s microphone (on Android it can be 100\u2013300 ms). Nothing was changed. Use the show-speakers method (Details \u2192 Choose the method yourself) or tune by ear, or measure the \u201cphone baseline\u201d below if this is the phone\u2019s own speaker."; $("calmic").open = true; return; }
+    if (R.needMicCal) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Heard the beeps " + Math.round(R.rawMs) + " ms late, but I can\u2019t tell how much of that is this phone\u2019s microphone (on Android it can be 100\u2013300 ms). Nothing was changed. Do Step 1 above first (Bluetooth off, measure this phone), or tune by ear with the + and \u2212 buttons."; return; }
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure it reliably (" + why + "). Nothing was changed."; return; }
     $("calundo").hidden = false; calPrev = R.previousOffsetMs;
     const unc = R.uncMs != null ? " \u00b1" + R.uncMs : "";
@@ -411,7 +410,8 @@
       "engine claim     " + fmt(D.engineClaimMs) + "   (output latency the player already compensates)",
       "residual         " + fmt(D.residualMs) + "   (raw loop - engine claim)",
       "mic delay used   " + fmt(D.inMs) + "   (" + (D.inSource || "n/a") + ")" + (D.micReportedMs != null ? "   track reports " + fmt(D.micReportedMs) : ""),
-      "measured         " + fmt(D.measuredMs) + "   (residual - mic delay)",
+      "measured         " + fmt(D.measuredMs) + "   (residual - " + (D.btLikely ? "this phone's own speaker, measured with Bluetooth off" : "mic delay") + ")",
+      "other peaks      " + (D.alts || "n/a") + "   (candidate alignments relative to the chosen one: beeps matched, strength)",
       "applied          " + (D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
       "bluetooth guess  " + (D.btLikely ? "yes" : "no") + "   ctx " + D.ctxRate + " Hz  base " + fmt(D.baseLatMs) + "  out " + fmt(D.ctxOutLatMs),
       "audio route      " + (D.route ? D.route.state + "   output delay before " + fmt(D.route.beforeMs) + ", mic open " + fmt(D.route.openMs) + ", during " + (D.route.duringMs || []).map(fmt).join(" / ") + ", after " + fmt(D.route.afterMs) + "   biggest change " + fmt(D.route.deltaMs) + "   device-change events " + D.route.eventsBefore + "+" + D.route.eventsDuring : "n/a"),
@@ -434,13 +434,20 @@
     if (R.error === "cancelled") return calMsg("Cancelled.");
     if (R.error === "insecure") return showInsecure();
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure the microphone (" + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + "). Nothing was saved."; return; }
-    $("calmsg").className = "hint ok"; $("calmsg").textContent = "Microphone delay measured: " + R.micMs + " ms (saved on this phone). Now turn Bluetooth back on and tap Auto-sync timing."; micNow();
+    $("calmsg").className = "hint ok"; $("calmsg").textContent = "Microphone delay measured: " + R.micMs + " ms (saved on this phone). Phone measured and saved. Now connect Bluetooth / the car and tap Step 2."; micNow();
   }
   // "auto" = the one button: show-relative first when the show is audibly playing on this phone, beeps as the fallback.
+  const DEBUG = /[?&]debug=1/.test(location.search); $("calmore").hidden = !DEBUG;
+  function btBaselineReady() {
+    const rl = routeLatMs(); if (rl == null || rl < 130) return true;   // phone speaker / wire: no baseline needed
+    try { const st = JSON.parse(localStorage.getItem("phonesync.micLat.v2") || "null"); return !!(st && st.claimMs != null && st.claimMs < 90); } catch (e) { return false; }
+  }
   function startCal(mode, fell) {
     if (cal && cal.busy) { cal.abort(); return; }
     const asked = mode;
-    if (mode === "auto") mode = on && client.state && client.state.playing && client.showPosition() !== null ? "listen" : "own";
+    // Visitors never hear the show speakers or the FM, their reference is the lights: beeps only.  The show-relative method is host/debug (?debug=1).
+    if (mode === "auto") mode = DEBUG && on && client.state && client.state.playing && client.showPosition() !== null ? "listen" : "own";
+    if (mode === "own" && !window.__xlSimRoom && !btBaselineReady()) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "This looks like a Bluetooth or car output. Step 1 first: turn Bluetooth off for 5 seconds, tap \u201cStep 1\u201d to measure this phone, then reconnect and tap Step 2. Or just use the big + button."; return; }
     if (!secureOk() && !window.__xlSimRoom) { $("calact").hidden = true; return showInsecure(); }
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
     cal = new XLAutoSync.AutoSync({ AC, actx, wap, el, client, platform, audioBase: base + "audio/",
@@ -461,22 +468,49 @@
   $("calmicbtn").addEventListener("click", () => startCal("mic")); micNow();
   $("calagain").addEventListener("click", () => startCal("auto"));
   $("calundo").addEventListener("click", () => { if (calPrev != null) { setOff(calPrev); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
-  // Output changed (Bluetooth, car, headphones): use the timing last measured for that output if we know its name, else warn.
-  try {
-    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => {
-      if (cal && cal.busy) return;
-      setTimeout(async () => {
-        try {
-          const devs = await navigator.mediaDevices.enumerateDevices();
-          const labels = devs.filter((x) => x.kind === "audiooutput" && x.label).map((x) => x.label);
-          const lat = wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null;
-          const sig = XLAutoSync.AutoSync.routeSig(labels, lat), saved = labels.length ? XLAutoSync.AutoSync.loadRouteOffset(offEngine(), sig) : null;
-          if (saved && saved.ms !== curOff()) { calPrev = curOff(); setOff(saved.ms); $("calact").hidden = false; $("calundo").hidden = false; calMsg("The audio output changed. Using the timing last measured for it (" + sgn(saved.ms) + " ms). Tap Undo if the sound is off.", "warn"); }
-          else if (localStorage.getItem("phonesync.lastCal")) calMsg("The audio output changed (Bluetooth or car?). If the sound is off now, tap Auto-sync again.", "warn");
-        } catch (e) {}
-      }, 1500);
-    });
-  } catch (e) {}
+  // ---- timing per output (0.6.5): by-ear settings are remembered for each speaker (phone speaker vs Bluetooth / car) ----------------------
+  const BT_PRESET_MS = 260;   // Bluetooth speakers/cars: Chrome under-reports their delay; real phone + BT speaker needed about +265 beyond the engine's own compensation (by ear). Fine-tune with +5/+50.
+  const routeLatMs = () => (window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null));
+  let curRoute = null, routePoll = null, routeCand = null;
+  function routeMsg(text, undoMs) {
+    const m = $("routemsg"); m.textContent = text || "";
+    if (undoMs != null) { const a = document.createElement("a"); a.href = "#"; a.textContent = " Undo"; a.style.color = "#8ab4ff"; a.addEventListener("click", (e) => { e.preventDefault(); setOff(undoMs); routeMsg("Back to " + sgn(undoMs) + " ms."); rememberRoute(undoMs); }); m.appendChild(a); }
+  }
+  async function routeNow() {
+    let labels = [];
+    try { if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) labels = (await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === "audiooutput" && x.label).map((x) => x.label); } catch (e) {}
+    const lat = routeLatMs();
+    return { sig: XLAutoSync.AutoSync.routeSig(labels, lat), cls: lat == null ? null : lat < 90 ? "local" : "bt", lat };
+  }
+  function rememberRoute(ms) {
+    if (curRoute) { XLAutoSync.AutoSync.saveRouteOffset(offEngine(), curRoute.sig, ms); return; }     // synchronous: taps in a row must not race
+    routeNow().then((r) => { curRoute = curRoute || r; XLAutoSync.AutoSync.saveRouteOffset(offEngine(), curRoute.sig, ms); }).catch(() => {});
+  }
+  function userSet(v) { setOff(v); rememberRoute(curOff()); }
+  async function routeChanged() {
+    if (cal && cal.busy) return;
+    const r = await routeNow(); if (curRoute && curRoute.sig === r.sig) return;
+    const prev = curRoute; curRoute = r;
+    const saved = XLAutoSync.AutoSync.loadRouteOffset(offEngine(), r.sig);
+    if (saved) { if (saved.ms !== curOff()) { const was = curOff(); setOff(saved.ms); routeMsg("Using the timing you set for this speaker: " + sgn(saved.ms) + " ms.", was); } return; }
+    if (r.cls === "local" && prev && prev.cls === "bt" && curOff() !== 0) { const was = curOff(); setOff(0); routeMsg("Back on the phone speaker: timing set to 0.", was); }
+    else if (r.cls === "bt" && curOff() === 0) routeMsg("Bluetooth speaker or car detected. Tap \u201cBluetooth speaker / car\u201d (+260) for a starting point, then fine-tune with +5 / +50 by ear.");
+  }
+  function startRouteWatch() {
+    curRoute = null; routeCand = null; clearInterval(routePoll);
+    setTimeout(() => { if (on) routeChanged(); }, 3000);
+    routePoll = setInterval(() => {      // the output delay class flips when Bluetooth connects or drops
+      if (!on) return; const lat = routeLatMs(); if (lat == null || !curRoute) return;
+      const cls = lat < 90 ? "local" : "bt";
+      if (cls === curRoute.cls) { routeCand = null; return; }
+      if (routeCand === cls) { routeCand = null; routeChanged(); } else routeCand = cls;      // two polls in a row
+    }, 2000);
+  }
+  function stopRouteWatch() { clearInterval(routePoll); routePoll = null; }
+  try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => { setTimeout(() => { if (on) routeChanged(); }, 1500); }); } catch (e) {}
+  $("offphone").addEventListener("click", () => userSet(0));
+  $("offbt").addEventListener("click", () => userSet(BT_PRESET_MS));
+  window.__xlRouteChanged = routeChanged;
 
   function setOff(v) {
     v = Math.max(OFF_MIN, Math.min(OFF_MAX, v)); showOff(v);
@@ -485,14 +519,9 @@
   }
   // No free-drag control: changes are deliberate taps inside a panel that is closed by default.
   const curOff = () => parseInt($("offv").dataset.ms || "0", 10) || 0;
-  $("offtoggle").addEventListener("click", () => {
-    const open = $("offpanel").hidden; $("offpanel").hidden = !open;
-    $("offtoggle").textContent = open ? "Hide" : "Adjust timing";
-  });
-  $("offdone").addEventListener("click", () => { $("offpanel").hidden = true; $("offtoggle").textContent = "Adjust timing"; });
-  $("offreset").addEventListener("click", () => setOff(0));
+  $("offreset").addEventListener("click", () => userSet(0));
   document.querySelectorAll("[data-d]").forEach((b) =>
-    b.addEventListener("click", () => setOff(curOff() + parseInt(b.dataset.d, 10))));
+    b.addEventListener("click", () => userSet(curOff() + parseInt(b.dataset.d, 10))));
 })();
 </script>
 </body>

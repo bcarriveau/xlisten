@@ -203,6 +203,7 @@ private:
             rep.extraHeaders.push_back({ "Cache-Control", "no-store" });
             rep.extraHeaders.push_back({ "Access-Control-Allow-Origin", "*" }); // FPP status page is on port 80
             rep.body = "{\"version\":\"" PHONESYNC_VERSION "\",\"clients\":" + std::to_string(srv->clientCount()) +
+                       ",\"globalOffsetMs\":" + std::to_string(m_globalOffsetMs) +
                        ",\"callbacks\":" + std::to_string(m_core.callbackCount()) +
                        ",\"cbStats\":" + m_core.cbStatsJson() +
                        ",\"multiSyncSending\":" + (MultiSync::INSTANCE.isMultiSyncEnabled() ? "true" : "false") +

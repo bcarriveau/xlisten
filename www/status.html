@@ -85,6 +85,7 @@ async function poll() {
     "version " + j.version + (j.server ? "  (" + j.server + ")" : "") +
     "\ninput " + src + (j.input ? "   relay packets " + j.input.relayPackets : "") +
     "\nphones connected  " + (j.clients || 0) +
+    (j.globalOffsetMs != null ? "\nshow-wide offset   " + (j.globalOffsetMs > 0 ? "+" : "") + j.globalOffsetMs + " ms  (add-on option global_offset_ms. + = every phone plays EARLIER, − = LATER. If your FM radio or street speakers play LATER than the show, set a negative number once, e.g. −200)" : "") +
     "\nmedia sync rate   " + rate(m) +
     "\nsequence sync     " + rate(q) +
     (j.multiSyncSending != null ? "\nMultiSync sending  " + (j.multiSyncSending ? "ON" : "OFF") : "") + relayText(j.relay);

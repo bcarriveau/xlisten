@@ -35,6 +35,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const st = await b.newContext({ viewport: { width: 1000, height: 900 } }); const sp = await st.newPage();
   await sp.goto(`http://127.0.0.1:${PORT}/status.html`); await sleep(2500);
   await sp.screenshot({ path: path.join(OUT, "status-page.png"), fullPage: true });
-  await phoneShot(android, "player-timing-panel.png", async (p) => { await p.click("#offtoggle"); });
+  await phoneShot(android, "player-timing-panel.png", async (p) => { await p.evaluate(() => window.scrollTo(0, 0)); });
   await b.close(); live.kill("SIGTERM"); sim.kill("SIGTERM"); fs.unlinkSync(conf);
 })().catch((e) => { console.error(e); process.exit(2); });

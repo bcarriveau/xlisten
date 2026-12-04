@@ -21,10 +21,11 @@ async function open(browser, ua, room, url) {
   await page.addInitScript(() => { window.__xlTraceLog = []; window.__xlTrace = (n) => window.__xlTraceLog.push(n); });
   if (room && room.__noWorklet) await page.addInitScript(() => { delete window.AudioWorkletNode; });
   if (room) await page.addInitScript((r) => { window.__xlSimRoom = r; }, room);
-  await page.goto(url || `http://127.0.0.1:${PORT}/`);
+  await page.goto(url || `http://127.0.0.1:${PORT}/?debug=1`);   // ?debug=1 shows the host/debug show-relative buttons
   return { ctx, page };
 }
 const runCal = async (page, mode, waitMs) => {
+  if (!(await page.evaluate(() => document.getElementById("calbeta").open))) await page.click("#calbeta > summary");   // Auto-sync is under "Auto-sync (Beta)" since 0.6.5
   if (mode === "listen" || mode === "own") { if (!(await page.evaluate(() => document.getElementById("calmore").open))) await page.click("#calmore summary"); await page.click(mode === "listen" ? "#callisten" : "#calbeeps"); } else await page.click("#calgo");   // "auto" = the one big button
   await page.waitForFunction(() => window.__xlLastCal, null, { timeout: waitMs || 60000 });
   return page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; return { ok: r.ok, level: r.level, offsetMs: r.offsetMs, measuredMs: r.measuredMs, rawMs: r.rawMs, noCorrection: r.noCorrection, applied: r.applied, error: r.error,
@@ -58,7 +59,7 @@ const runCal = async (page, mode, waitMs) => {
         await page.click("#go"); await page.waitForTimeout(6000);
         const r = await runCal(page, "own", 90000);
         results[label + lat] = r; r.truth = truth;
-        console.log(`REAL LOOP, ${label}, ${lat} loopback stage(s) (~${(lat * 30.3).toFixed(0)} ms): ok=${r.ok} level=${r.level} raw=${r.rawMs && r.rawMs.toFixed(1)} ms measured=${r.measuredMs && r.measuredMs.toFixed(1)} offset=${r.offsetMs} attempts=${r.attempts} mic="${r.micLabel}" ${r.micNote} recPeak=${r.recPeak} recSec=${r.recSec} bursts=${r.measure && r.measure.nBursts} snr=${r.measure && r.measure.snrDb && r.measure.snrDb.toFixed(0)} dB outLat=${r.outLatMs && r.outLatMs.toFixed(0)}\n    "${r.msg}" ${(r.reasons || []).join("; ")}`);
+        console.log(`REAL LOOP, ${label}, ${lat} loopback stage(s) (~${(lat * 30.3).toFixed(0)} ms): error=${r.error} ok=${r.ok} level=${r.level} raw=${r.rawMs && r.rawMs.toFixed(1)} ms measured=${r.measuredMs && r.measuredMs.toFixed(1)} offset=${r.offsetMs} attempts=${r.attempts} mic="${r.micLabel}" ${r.micNote} recPeak=${r.recPeak} recSec=${r.recSec} bursts=${r.measure && r.measure.nBursts} snr=${r.measure && r.measure.snrDb && r.measure.snrDb.toFixed(0)} dB outLat=${r.outLatMs && r.outLatMs.toFixed(0)}\n    "${r.msg}" ${(r.reasons || []).join("; ")}`);
         await ctx.close(); await rb.close();
       }
       const a = results[label + 1], b = results[label + 8];
@@ -123,7 +124,7 @@ const runCal = async (page, mode, waitMs) => {
       await page.click("#go"); await page.waitForTimeout(6000);
       const r = await runCal(page, "own");
       own[label + extra] = r;
-      console.log(`own chirps, ${label}, extra delay ${extra} ms: ok=${r.ok} level=${r.level} raw=${r.rawMs && r.rawMs.toFixed(1)} ms measured=${r.measuredMs && r.measuredMs.toFixed(1)} offset=${r.offsetMs} attempts=${r.attempts} bursts=${r.measure && r.measure.nBursts} outLat=${r.outLatMs && r.outLatMs.toFixed(0)}\n    "${r.msg}"`);
+      console.log(`own chirps, ${label}, extra delay ${extra} ms: error=${r.error} ok=${r.ok} level=${r.level} raw=${r.rawMs && r.rawMs.toFixed(1)} ms measured=${r.measuredMs && r.measuredMs.toFixed(1)} offset=${r.offsetMs} attempts=${r.attempts} bursts=${r.measure && r.measure.nBursts} outLat=${r.outLatMs && r.outLatMs.toFixed(0)}\n    "${r.msg}"`);
       check(r.measure && r.measure.nBursts >= (ua ? 7 : 5), label + " " + extra + ": enough beeps found (7 of 8 Web Audio; 5 on the element path, whose simulated mic goes through captureStream and is flaky)");
       info(r.ok || r.noCorrection, label + " " + extra + ": a result was accepted (" + (r.reasons || []).join("; ") + ")");
       // the page's engine keeps its sync while the beeps run (the show was muted, not stopped)
@@ -152,12 +153,11 @@ const runCal = async (page, mode, waitMs) => {
     const r1 = await runCal(page, "own");
     console.log(`0.6.1 slow microphone (300 ms), mic delay unknown: ok=${r1.ok} level=${r1.level} raw=${r1.rawMs && r1.rawMs.toFixed(1)} offset=${r1.offsetMs} held="${(r1.reasons || [])[0]}"`);
     check(!r1.ok && r1.offsetMs == null, "a ~300 ms answer with an unmeasured microphone is NOT applied");
-    check(await page.evaluate(() => window.__xlLastCal === null && document.getElementById("calmic").open), "the page opens the microphone step");
+    check(await page.evaluate(() => window.__xlLastCal === null && document.getElementById("calbeta").open), "the page keeps Auto-sync (Beta) open");
     check(await page.evaluate(() => /Nothing was changed/.test(document.getElementById("calmsg").textContent)), "the page says nothing was changed");
     // the offset really stayed 0
     check(await page.evaluate(() => (document.getElementById("offv").dataset.ms || "0") === "0"), "timing still 0");
     // one-time microphone measurement, phone speaker
-    await page.evaluate(() => { document.getElementById("calmic").open = true; });
     await page.click("#calmicbtn");
     await page.waitForFunction(() => window.__xlLastCal, null, { timeout: 90000 });
     const rm = await page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; return { ok: r.ok, micMs: r.micMs, level: r.level, reasons: r.reasons, dbg: document.getElementById("caldbg").textContent, saved: localStorage.getItem("phonesync.micLat.v2") }; });
@@ -213,7 +213,7 @@ const runCal = async (page, mode, waitMs) => {
     o = await open(browser, ANDROID, { extraDelayMs: 150, noise: 0.01, gain: 0.5 });
     await o.page.click("#go"); await o.page.waitForTimeout(6000);
     r = await runCal(o.page, "own");
-    const trace = await o.page.evaluate(() => window.__xlTraceLog), saved = await o.page.evaluate(() => localStorage.getItem("phonesync.offByRoute.v1"));
+    const trace = await o.page.evaluate(() => window.__xlTraceLog), saved = await o.page.evaluate(() => localStorage.getItem("phonesync.offByRoute.v2"));
     console.log(`0.6.2 normal run: ok=${r.ok} level=${r.level} attempts=${r.attempts} offset=${r.offsetMs} confidence=${JSON.stringify(r.confidence)} trace=${trace.join(">")} saved=${saved}`);
     check(r.ok && r.offsetMs > 100 && r.offsetMs < 180, "a sensible +150 ms is applied (" + r.offsetMs + ")");
     check(r.attempts >= 2, "at least two independent readings were taken (" + r.attempts + ")");
@@ -239,13 +239,13 @@ const runCal = async (page, mode, waitMs) => {
   if (want("insecure") && lanIp) {
     const { ctx, page } = await open(browser, ANDROID, null, `http://${lanIp.address}:${PORT}/`);
     const secure = await page.evaluate(() => window.isSecureContext);
-    await page.click("#calgo"); await page.waitForTimeout(500);
+    await page.evaluate(() => { document.getElementById("calbeta").open = true; }); await page.click("#calgo"); await page.waitForTimeout(500);
     const msg = await page.evaluate(() => document.getElementById("calmsg").textContent);
     console.log(`plain http on ${lanIp.address}: isSecureContext=${secure}  message: "${msg}"`);
     check(secure === false && /secure/i.test(msg), "insecure page explains that Auto-sync needs the secure link");
     // with a config.json that names the https address the message carries a link
     await page.route("**/config.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ tls: true, httpsUrl: "https://example.duckdns.org:8443" }) }));
-    await page.reload(); await page.waitForTimeout(500); await page.click("#calgo"); await page.waitForTimeout(300);
+    await page.reload(); await page.waitForTimeout(500); await page.evaluate(() => { document.getElementById("calbeta").open = true; }); await page.click("#calgo"); await page.waitForTimeout(300);
     const m2 = await page.evaluate(() => ({ t: document.getElementById("calmsg").textContent, href: (document.querySelector("#calmsg a") || {}).href }));
     console.log(`  with config.json: "${m2.t}" link=${m2.href}`);
     check(/example\.duckdns\.org:8443/.test(m2.t) && /example\.duckdns\.org:8443/.test(m2.href || ""), "message carries the https link from config.json");
@@ -254,7 +254,7 @@ const runCal = async (page, mode, waitMs) => {
   // ---- microphone permission refused ---------------------------------------------------------------------------------------------------
   if (want("denied")) {
     const { ctx, page } = await open(browser, ANDROID, null);
-    await page.click("#calgo"); await page.waitForFunction(() => window.__xlLastCal || /Couldn|blocked|failed/.test(document.getElementById("calmsg").textContent), null, { timeout: 20000 });
+    await page.evaluate(() => { document.getElementById("calbeta").open = true; }); await page.click("#calgo"); await page.waitForFunction(() => window.__xlLastCal || /Couldn|blocked|failed/.test(document.getElementById("calmsg").textContent), null, { timeout: 20000 });
     const msg = await page.evaluate(() => document.getElementById("calmsg").textContent);
     console.log(`microphone refused/unavailable: "${msg}"`);
     check(/Couldn|blocked|failed|microphone/i.test(msg), "a clear message when the microphone is not available");
@@ -301,6 +301,43 @@ const runCal = async (page, mode, waitMs) => {
     }
   }
 
+
+  // ---- 0.6.5: by-ear tuning is remembered per output (phone speaker vs Bluetooth/car), restored when the output changes ---------------
+  if (only === "byear") {
+    const { ctx, page } = await open(browser, ANDROID, null, null);
+    await page.addInitScript(() => { window.__xlSimOutLat = 40; });
+    await page.goto(`http://127.0.0.1:${PORT}/`);
+    await page.click("#go"); await page.waitForTimeout(4500);
+    const off = () => page.evaluate(() => document.getElementById("offv").dataset.ms | 0), msg = () => page.evaluate(() => document.getElementById("routemsg").textContent);
+    const lat = async (ms) => { await page.evaluate((m) => { window.__xlSimOutLat = m; }, ms); await page.waitForTimeout(6500); };
+    check((await off()) === 0, "starts at 0 on the phone speaker");
+    await lat(200);
+    check((await off()) === 0 && /Bluetooth/.test(await msg()), "Bluetooth detected (no saved timing): hint shown, nothing changed: \"" + (await msg()) + "\"");
+    await page.click("#offbt"); const p50 = await off(); await page.click("[data-d='50']"); await page.click("[data-d='50']"); await page.click("[data-d='5']");
+    check(p50 === 260 && (await off()) === 365, "Bluetooth button = one-tap +" + p50 + ", then +5/+50 fine-tune -> " + (await off()));
+    await lat(40);
+    check((await off()) === 0 && /phone speaker/.test(await msg()), "back on the phone speaker: timing returns to 0 (\"" + (await msg()) + "\")");
+    await lat(200);
+    check((await off()) === 365 && /Using the timing you set/.test(await msg()), "Bluetooth again: your +365 is restored for that speaker (" + (await off()) + ")");
+    const state = await page.evaluate(() => ({ lbl: [...document.querySelectorAll(".scale span")].map((x) => x.textContent).join("|"), help: document.getElementById("offhelp").textContent }));
+    check(/plays later/.test(state.lbl) && /plays earlier/.test(state.lbl) && /tap \+|Tap \+/.test(state.help), "labels are unambiguous: " + state.lbl);
+    await ctx.close();
+  }
+
+  // ---- 0.6.5: does the beep detector reach a LONG Bluetooth-like arrival (600 / 900 ms beyond the claim)? ---------------------------------
+  if (only === "long") {
+    const raws = {};
+    for (const extra of [230, 600, 900]) {
+      const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: extra, noise: 0.01, gain: 0.5, btOut: true }, `http://127.0.0.1:${PORT}/`);   // no ?debug=1: the visitor path (big button = beeps)
+      const r = await runCal(page, "auto", 150000);
+      raws[extra] = r.rawMs;
+      console.log(`visitor button, own beeps, simulated extra delay ${extra} ms: error=${r.error} ok=${r.ok} level=${r.level} raw=${r.rawMs && r.rawMs.toFixed(1)} measured=${r.measuredMs && r.measuredMs.toFixed(1)} tries=${JSON.stringify(r.debug && r.debug.tries)} alts=${r.debug && r.debug.alts}`);
+      check(r.rawMs != null && r.error == null, `${extra} ms: a measurement came back (the detector found the beeps)`);
+      await ctx.close();
+    }
+    check(Math.abs((raws[600] - raws[230]) - 370) < 30, `600 ms route is 370 ms later than 230 ms (${(raws[600] - raws[230]).toFixed(1)})`);
+    check(Math.abs((raws[900] - raws[230]) - 670) < 30, `900 ms route is 670 ms later than 230 ms (${(raws[900] - raws[230]).toFixed(1)})`);
+  }
   // ---- listen to a radio: the phone mutes itself for the second half ---------------------------------------------------------------------------
   if (only === "listen") {   // needs non-periodic music (made automatically): run with --only listen
     for (const [label, ua] of [["Web Audio (Android UA)", ANDROID], ["element (desktop UA)", null]]) {

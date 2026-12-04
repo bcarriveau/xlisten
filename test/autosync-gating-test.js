@@ -50,11 +50,15 @@ ok(d.level === "low" && d.tuneByEar && d.offsetMs == null, "claim 191 ms and an 
 d = dec(245, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 191 });
 ok(d.level === "low" && d.tuneByEar, "claim 191 ms, -115: rejected as tune by ear");
 d = dec(400, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 191 });
-ok(d.level === "low" && d.needShowRelative && !d.tuneByEar && d.offsetMs == null, "claim 191 ms, +40 measured: not applied on a Bluetooth output (needs show-speakers method)");
+ok(d.level === "low" && d.needBaseline && !d.tuneByEar && d.offsetMs == null, "claim 191 ms, no saved phone baseline: not applied on a Bluetooth output (needs the BT-off baseline)");
+d = dec(625, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 308, baselineOk: true });
+ok(d.level === "ok" && d.btDifferential && d.estimated && d.offsetMs === 265, "BT with a saved phone baseline: differential +265 applied (Beta, level capped at ok)");
+d = dec(250, { lInMs: 360, lInSource: "measured", btLikely: true, claimMs: 308, baselineOk: true });
+ok(d.level === "low" && d.tuneByEar && d.offsetMs == null, "BT with baseline but an EARLY answer (-110): still refused");
 d = dec(140, { lInMs: 25, lInSource: "measured", btLikely: false, claimMs: 80 });
-ok(d.level !== "low" && !d.tuneByEar && !d.needShowRelative, "claim 80 ms (phone speaker/wired): beeps still used");
+ok(d.level !== "low" && !d.tuneByEar && !d.needBaseline, "claim 80 ms (phone speaker/wired): beeps still used");
 d = dec(150, { lInMs: 25, lInSource: "assumed", btLikely: true, claimMs: 135 });
-ok(d.level === "low" && d.needShowRelative, "claim just over 130: not trusted");
+ok(d.level === "low" && d.needBaseline, "claim just over 130: not trusted");
 {
   const a = new AS.AutoSync({}), mk = (m) => ({ level: "high", offsetMs: m, measuredMs: m, rawMs: m, score: 8, uncMs: 15, lInSource: "measured" });
   let c = a._combine([mk(-180), mk(-115)]);
@@ -72,4 +76,11 @@ try { global.localStorage = { _d: { "phonesync.micLat.v1": JSON.stringify({ ms: 
   ok(AS.AutoSync.loadMicCal("x", 48000) == null && global.localStorage.getItem("phonesync.micLat.v1") == null, "a mic delay saved by 0.6.1 (360 ms) is ignored and deleted");
   AS.AutoSync.saveMicCal(100, "x", 48000, { claimMs: 70 }); const l = AS.AutoSync.loadMicCal("x", 48000);
   ok(l && l.ms === 100, "a new baseline is saved under the v2 key"); } catch (e) { ok(false, "mic invalidation test: " + e); }
+
+// ---- 0.6.5: wait for the next song instead of failing between songs
+{ const W = AS.AutoSync.songWindow;
+  ok(!W(-5.0, 239.4).ok && W(-5.0, 239.4).why === "starting", "position -5.0 s of 239.4 s (the gap before a song): wait, 'starting'");
+  ok(!W(230, 239.4).ok && W(230, 239.4).why === "ending", "9 s left in the song: wait for the next one");
+  ok(W(10, 239.4).ok && W(0.9, 120).ok, "a song with room left: go");
+  ok(!W(null, 100).ok, "unknown position: wait"); }
 console.log(fails ? "RESULT: FAIL (" + fails + ")" : "RESULT: PASS"); process.exit(fails ? 1 : 0);

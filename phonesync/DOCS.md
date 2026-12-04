@@ -109,6 +109,19 @@ such as Android "Private DNS", only see B. Full details, firewall rules and
 no-internet behaviour are in `docs/08-ha-addon-https-dns.md` in the project
 repository.
 
+## 5. Timing: match your speakers (two settings, set once)
+Plus (+) always means **the phone plays EARLIER**. Use it when the sound is **late** (it comes after the lights, the radio or the speakers).
+Minus (−) means the phone plays later (the sound is early).
+- **Per phone (visitors, by ear):** *Timing* on the player page. Phone speaker: 0. **Bluetooth speaker / car:** tap the button (+260 ms), then
+  +5 / +50 until a drum hit sounds like **one** hit (a double hit = still off). The phone remembers it for each speaker (phone speaker vs
+  Bluetooth) and restores it when the output changes. Reason: browsers under-report Bluetooth delay (on Android Chrome by about a quarter of a second).
+- **Whole show (you, the host): `global_offset_ms`** (add-on option below, also shown on `status.html`). Use it **only** if your FM radio or
+  street speakers are not in time with the lights/show. To measure it: put a phone on its **own speaker** at timing 0 right next to the radio.
+  If the phone is **ahead** of the radio (the radio sounds later), enter a **negative** number (phones play later); if the phone is **behind**,
+  a positive one. Start at 0 and move in steps of 20-40 ms. PulseMesh calls the same thing a source "playback offset" (they suggest starting around 80 ms because
+  phones tend to run ahead of a Pi sound card or FM chain). Every phone gets it automatically; per-phone Bluetooth tuning is on top of it.
+- *Auto-sync (Beta)* under the Timing box is an extra: on a Bluetooth speaker it only advises (see `docs/20`).
+
 ## Options
 | Option | Default | Meaning |
 |---|---|---|
@@ -122,7 +135,7 @@ repository.
 | `multisync_listen` | `true` | Also accept plain FPP MultiSync on `multisync_port`, used when no relay is present. |
 | `multisync_port` | `32320` | FPP MultiSync port. Leave it as is. |
 | `relay_port` | `32399` | UDP port the FPP plugin forwards timing to. |
-| `global_offset_ms` | `0` | Show-wide offset. Positive means phones play earlier. |
+| `global_offset_ms` | `0` | **Match your FM radio / street speakers.** Show-wide timing for every phone. Positive = phones play earlier, negative = later. Leave at 0 unless a phone on its own speaker is out of time with the radio (see section 5). |
 | `max_clients` | `400` | WebSocket client limit. |
 
 The add-on uses host networking. It needs to receive FPP's multicast and

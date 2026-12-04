@@ -25,13 +25,13 @@ const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KH
   await page.goto(url("?engine=webaudio")); s = await state();
   check(s.path === "webaudio" && s.v === "0" && s.uo === 0, `Web Audio does not inherit the element offset (path ${s.path}, slider ${s.v})`);
   const hidden0 = await page.evaluate(() => document.getElementById("offpanel").hidden);
-  check(hidden0, "adjust panel is closed by default (nothing to bump)");
+  check(!hidden0, "the +/- buttons are always visible (tuning by ear is the main path since 0.6.5)");
   check((await state()).t === "0 ms" && await page.evaluate(() => document.getElementById("offdef").textContent.includes("default")), "shows '0 ms · default'");
-  await page.click("#offtoggle"); await page.click("[data-d='50']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']");
+  await page.click("[data-d='50']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']"); await page.click("[data-d='-5']");
   check((await state()).t === "+25 ms", "label reads +25 ms");
   await page.goto(url("?engine=webaudio")); s = await state();
   check(s.v === "25" && s.ls["phonesync.offsetMs.webaudio"] === "25" && Math.abs(s.uo - 0.025) < 1e-9, `Web Audio offset saved separately and restored on reload (${s.v})`);
-  await page.click("#offtoggle"); await page.click("#offreset"); s = await state();
+  await page.click("#offreset"); s = await state();
   check(s.v === "0" && s.t === "0 ms" && s.uo === 0 && s.ls["phonesync.offsetMs.webaudio"] === "0", "Reset to 0 works");
   await page.goto(url("?engine=element")); s = await state();
   check(s.v === "120" && s.path === "element", `element offset untouched (${s.v})`);

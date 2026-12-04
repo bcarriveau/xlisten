@@ -82,6 +82,15 @@ the route check and the offset are still applied after closing. `demo/mic-track-
 (fake capture device): the previous code fails its clean-run check, the fix passes it, and an early-ended mic, a changed mic id and a
 70 ms output shift are still rejected.
 
+## 0.6.5: by-ear first, differential Beta, long window
+
+- **Sign.** The sync engine plays at `pos + userOffset + globalOffset`: positive = the phone plays further into the song = EARLIER, which compensates sound that arrives late (Bluetooth). A radio that lags the show would need a NEGATIVE offset, so it cannot explain a Bluetooth phone needing +265. Real check: phone speaker at 0 next to the FM radio was in sync, so `global_offset_ms` stays 0.
+- **Differential formula.** `offset = (loopBT - loopSpeaker) + claimSpeaker - claimBT`. The microphone's delay cancels. The speaker loop comes from a separate run with Bluetooth OFF (saved in `phonesync.micLat.v2`), because Android routes everything to Bluetooth while it is connected. The built-in speaker's own claim error is assumed 0. With the real numbers (492.5 - 496.2) + 48.4 - 308.7 = -264, which is wrong because the BT loop should be ~1020 ms: the detector took a route-independent peak.
+- **Detector.** Search window now claim - 0.3 s .. claim + 2.0 s, recording tail 2.6 s. The ambiguity check (earlier rival >= 0.4, later >= 0.9 of the best alignment) refuses instead of guessing. Details shows the top three alignments. Simulated 230/600/900 ms routes measure 221-236 / 601 / 898 ms (`node demo/autosync-browser.js --only long`).
+- **Not known:** what the real phone's wrong early peak was (leakage, sidelobe, other). The next Details screenshot ("other peaks") will show whether a later, route-dependent peak exists.
+- **Show-relative** is host/debug only (`?debug=1`): visitors do not hear the FM, their reference is the lights.
+- **Start delay:** `sync-engine.js` learns `seekLeadSec`/`startLeadSec` per session (starts at 80/120 ms, shrinks by feedback), so it corrects the player's start delay within the first songs of a visit. It is not saved between page loads.
+
 ## 0.6.4: show-relative, first real-phone run and what was wrong in the simulation
 Real run (Android, Bluetooth speaker ~306 ms output delay, FM radio beside it): captures x, x, x, one clean reading of -41.5 ms, nothing
 applied. Findings: (1) the Details labels were the beep labels (engine null, tries x, mic delay assumed, Bluetooth guess no): fixed; the

@@ -216,6 +216,11 @@
       if (!best || n > best.n || (n === best.n && score > best.score)) best = { t0, n, score, anchor: a.i, j };
     }
     if (!best || best.n < 3) { out.reasons.push("beeps not found in the expected pattern"); out.nBursts = best ? best.n : 0; return out; }
+    {   // 0.6.5: the best few distinct alignments (for the Details readout: is there a later/earlier peak that also looks like the beeps?)
+      const alts = [];
+      for (const h of hyps.slice().sort((x, y) => y.n - x.n || y.pw - x.pw)) { if (h.n < 3) break; if (!alts.some((q) => Math.abs(q.t0 - h.t0) < 0.04 * fs)) alts.push(h); if (alts.length >= 3) break; }
+      out.alts = alts.map((h) => ({ dMs: Math.round((h.t0 - best.t0) / fs * 1000), n: h.n, pw: Math.round(h.pw) }));
+    }
     // Ambiguity: a second, clearly separate (> 40 ms) alignment of the whole train that matches almost as well means the
     // measurement could be a reflection or a repeat rather than the direct sound.  An EARLIER rival is the dangerous one.
     {
@@ -335,7 +340,7 @@
   // Besides the whole window, each half of the reference is evaluated on its own; a real phone shows up at the same
   // delay in all of them, echo residue and chance peaks do not.  All found answers must agree within `agreeMs`.
   function locateDualAB(recA, recB, refA, refB, fsIn, o) {
-    o = Object.assign({ verify: true, agreeMs: 4, searchLo: 0, searchHi: Infinity }, o || {});
+    o = Object.assign({ verify: true, agreeMs: 15, searchLo: 0, searchHi: Infinity }, o || {});   // 0.6.5: was 4 ms: real phones gave 77 / 72 ms and were thrown out; two captures must still agree within 20 ms
     const full = dualOnce(recA, recB, refA, refB, fsIn, o);
     if (!o.verify || !full.ok || !full.two) return full;
     const fs = fsIn, S = (x, a, b) => x.subarray(Math.round(a * fs), Math.min(x.length, Math.round(b * fs)));
@@ -357,7 +362,7 @@
   function decideOwn(m, o) {
     // lInSource: "measured" (this phone's microphone delay was measured, see AutoSync mode "mic"), "sim", "reported", "assumed".
     // btLikely: the player's own output latency claim or the device names say Bluetooth / car.
-    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: 800, minMs: -250, zMin: 8, lInSource: "measured", btLikely: true, bigMs: 150, implausibleMs: 250, claimMs: 0, btClaimMs: 130, allowBt: false }, o || {});
+    o = Object.assign({ lInMs: 25, lInUncMs: 15, deadMs: 30, maxMs: 1200, minMs: -250, zMin: 8, lInSource: "measured", btLikely: true, bigMs: 150, implausibleMs: 250, claimMs: 0, btClaimMs: 130, allowBt: false, baselineOk: false }, o || {});
     const R = { level: "low", applied: false, offsetMs: null, uncMs: null, reasons: [], rawMs: m.rawMs, lInMs: o.lInMs, lInSource: o.lInSource };
     if (!m.ok) { R.reasons.push(m.reasons && m.reasons[0] || "no measurement"); return R; }
     const d = m.rawMs - o.lInMs;
@@ -375,10 +380,12 @@
     // is delayed by 130 ms or more, the beeps-through-the-microphone method is NOT trusted: it needs the microphone's delay, which cannot
     // be measured without assuming the phone speaker's output claim is right (it is not on every phone), and Bluetooth start-up
     // latency varies by tens of ms between runs.  An early (negative) answer there is impossible; any answer is only informational.
+    // 0.6.5: on Bluetooth the beeps are only used DIFFERENTIALLY: (this reading) minus (the same phone's own speaker, measured once
+    // with Bluetooth OFF and saved).  The microphone's delay cancels out.  Without that saved phone baseline nothing is applied.
     if (score > 0 && o.claimMs >= o.btClaimMs && o.lInSource !== "sim" && !o.allowBt) {
-      score = 0;
-      if (d < -30) { R.tuneByEar = true; R.reasons.unshift("the beeps say the sound is " + Math.round(-d) + " ms EARLY on an output the phone says is delayed by " + Math.round(o.claimMs) + " ms. Bluetooth is never early, so this reading is wrong. Nothing was changed: tune it by ear with the + and \u2212 buttons, or use the show-speakers method"); }
-      else { R.needShowRelative = true; R.reasons.unshift("on a Bluetooth or car output (the phone reports " + Math.round(o.claimMs) + " ms of delay) the beeps are not reliable enough to set the timing (this reading: " + Math.round(d) + " ms). Nothing was changed. Use the show-speakers method (the phone hears the show speakers and its own sound together), or tune it by ear"); }
+      if (d < -30) { score = 0; R.tuneByEar = true; R.reasons.unshift("the beeps say the sound is " + Math.round(-d) + " ms EARLIER than this phone's own speaker, on an output the phone says is delayed by " + Math.round(o.claimMs) + " ms. Bluetooth is never early, so this reading is wrong. Nothing was changed: tune it by ear with the + and \u2212 buttons"); }
+      else if (!o.baselineOk) { score = 0; R.needBaseline = true; R.reasons.unshift("on a Bluetooth or car output the beeps need this phone's own speaker measured first (turn Bluetooth off for 5 seconds and tap \u201cMeasure this phone\u201d, then reconnect). Nothing was changed. Or tune it by ear with the + and \u2212 buttons"); }
+      else { R.btDifferential = true; R.estimated = true; R.reasons.push("Beta: Bluetooth reading relative to this phone's own speaker, check it by ear"); if (score > 4) score = 4; }
     }
     // The microphone's own delay is the one thing the chirp cannot see.  On Android it can be 100-300 ms by itself, so a big
     // answer from a phone whose microphone delay was never measured is more likely the microphone than the speaker: hold it back.
@@ -405,11 +412,18 @@
     o = Object.assign({ deadMs: 8, maxMs: 800, minMs: -250 }, o || {});
     const R = { level: "low", applied: false, offsetMs: null, uncMs: null, reasons: [] };
     if (!m.ok) { R.reasons.push(m.reasons && m.reasons[0] || "no measurement"); return R; }
-    if (!m.two) { R.reasons.push(m.inconsistent ? m.reasons[0] + ": noise or movement, try again" : m.refZ < 7 ? "the radio / show speakers were not heard (is the volume up and the mic uncovered?)" : "the phone's own sound was not heard separately from the radio: turn the phone volume up"); return R; }
+    if (!m.two) {
+      let why;
+      if (m.inconsistent) why = m.reasons[0] + ": noise or movement, try again";
+      else if (m.refZ < 7) why = "the radio / show speakers were not heard (is the volume up and the mic uncovered?)";
+      else if (m.phoneZ != null && m.refZ > 0 && m.phoneZ < 0.35 * m.refZ) why = "the phone's sound was much fainter than the radio at the microphone: turn the Bluetooth speaker / phone volume up (or the radio down) and hold the phone closer to the speaker";
+      else why = "the phone's own sound was not heard separately from the radio: raise the phone / speaker volume so both are about equally loud";
+      R.reasons.push(why); return R;
+    }
     const d = m.deltaMs;
     R.measuredMs = d;
     let score = 0;
-    if (m.refZ >= 15 && m.phoneZ >= 15) score += 2; else if (m.refZ >= 8 && m.phoneZ >= 8) score += 1; else R.reasons.push("one of the two sounds was faint");
+    if (m.refZ >= 15 && m.phoneZ >= 15) score += 2; else if (m.refZ >= 8 && m.phoneZ >= 8) score += 1; else R.reasons.push("one of the two sounds was faint (raise the speaker volume or lower the radio so they are about equal)");
     if (m.aligned) score += 1; else if (m.ratio >= 0.4) score += 1;
     if (d > o.minMs) score += 1; else R.reasons.push("the phone seems far ahead of the radio/speakers");
     if (d > o.maxMs || d < o.minMs) { score = 0; R.reasons.push("the delay between the two (" + Math.round(d) + " ms) is outside what is plausible"); }
