@@ -372,6 +372,20 @@ const runCal = async (page, mode, waitMs) => {
     if (has === "function") check(r.debug && r.debug.capTs && (r.debug.capTs.available || r.debug.capTs.why), "capture path reports a result or a reason");
     await ctx.close();
   }
+  // ---- 0.6.10: the capture-timestamp analysis is independent of the primary detector (and ?signal= selects another test signal) ---------------
+  if (only === "capindep") {
+    const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: 230, noise: 0.01, gain: 0.5, capTs: true }, `http://127.0.0.1:${PORT}/?signal=sweep400`);
+    const has = await page.evaluate(() => typeof MediaStreamTrackProcessor);
+    // every second locateTrain call (the primary detector, which now runs AFTER the capture analysis) is forced to fail
+    await page.evaluate(() => { const o = XLCal.locateTrain; let n = 0; XLCal.locateTrain = function () { n++; if (n % 2 === 0) return { ok: false, lagSamples: null, trainZ: 0, reasons: ["forced failure (test)"], bursts: [], nBursts: 0, fs: 48000, peak: 0 }; return o.apply(this, arguments); }; });
+    const r = await runCal(page, "auto", 150000);
+    console.log(`MediaStreamTrackProcessor: ${has}; detection=${r.debug && r.debug.detection} capTs=${JSON.stringify(r.debug && r.debug.capTs)} signal=${r.debug && r.debug.signal}`);
+    check(r.debug && r.debug.signal === "sweep400", "?signal=sweep400 reached the run (Details: " + (r.debug && r.debug.signal) + ")");
+    check(r.ok === false && r.debug && r.debug.detects.every((d) => d === "not detected"), "the primary detector failed on every attempt (forced)");
+    if (has === "function") check(r.debug.capTs && r.debug.capTs.available && r.debug.capTs.loops.some((x) => typeof x === "number" && x > 100 && x < 600), "capture-timestamp loop still reported although the primary failed: " + JSON.stringify(r.debug.capTs));
+    else check(r.debug.capTs && /not supported/.test(r.debug.capTs.why), "no MediaStreamTrackProcessor: reported as unsupported");
+    await ctx.close();
+  }
   // ---- 0.6.7: Reset audio clock (new AudioContext, no page refresh) ----------------------------------------------------------------------
   if (only === "clock") {
     const { ctx, page } = await open(browser, ANDROID, null, `http://127.0.0.1:${PORT}/`);

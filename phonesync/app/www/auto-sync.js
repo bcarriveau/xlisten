@@ -41,11 +41,57 @@
     return fitLine(X, Y) || L;
   }
 
+  // ---- 0.6.10: opening the microphone, "normal" or "strict" ---------------------------------------------------------------------------------
+  // normal: echoCancellation / noiseSuppression / autoGainControl asked as plain false (the browser may silently pick something else).
+  // strict: {exact: false} for all three: the browser must meet them or refuse with OverconstrainedError.  A refusal is reported (which constraint)
+  // and the call then falls back to the plain request, so the caller can show both what was refused and what was actually granted.
+  const MIC_BASE = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: { ideal: 0 } };
+  async function getMic(extra, strict) {
+    const gum = (a) => navigator.mediaDevices.getUserMedia({ audio: a });
+    const info = { strict: !!strict, ok: null, error: null };
+    if (strict) {
+      const ex = { echoCancellation: { exact: false }, noiseSuppression: { exact: false }, autoGainControl: { exact: false }, channelCount: 1, latency: { ideal: 0 } };
+      try { const stream = await gum(Object.assign({}, ex, extra || {})); info.ok = true; return { stream, info }; }
+      catch (e) {
+        if (e && (e.name === "OverconstrainedError" || e.name === "ConstraintNotSatisfiedError")) { info.ok = false; info.error = { name: e.name, constraint: e.constraint || "", message: String(e.message || "") }; }
+        else throw e;
+      }
+    }
+    const stream = await gum(Object.assign({}, MIC_BASE, extra || {}));
+    return { stream, info };
+  }
+  // One line for the logs: what was asked, what the browser refused, what it granted.
+  function micReport(info, settings) {
+    const g = settings || {}, set = (k) => (g[k] === undefined ? "?" : String(g[k]));
+    return (info && info.strict ? "strict {exact:false}: " + (info.ok ? "accepted" : "REFUSED (" + (info.error ? info.error.name + (info.error.constraint ? " on " + info.error.constraint : "") : "?") + "), fell back to the plain request") : "plain request (false)") +
+      "; granted echoCancellation " + set("echoCancellation") + ", noiseSuppression " + set("noiseSuppression") + ", autoGainControl " + set("autoGainControl");
+  }
+
   const WORKLET_SRC = "class XlRec extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0;this.t=0;}" +
     "process(i){const x=i[0]&&i[0][0];if(x){if(this.n===0)this.t=currentTime;this.b.set(x,this.n);this.n+=x.length;" +
     "if(this.n>=2048){const o=this.b.slice(0,this.n);this.port.postMessage({t:this.t,d:o},[o.buffer]);this.n=0;}}return true;}}" +
     "registerProcessor('xl-rec',XlRec);";
 
+  // 0.6.10: the processor is registered ONCE per AudioContext.  Every recording used to addModule() the same source again (registerProcessor('xl-rec')
+  // twice in one worklet scope is forbidden by the Web Audio spec: NotSupportedError).  Chrome 156 desktop turned out to tolerate it (checked:
+  // addModule() resolved three times), but a browser that follows the spec would fall back to the ScriptProcessor recorder, which calibration
+  // rejects.  `workletReady` keeps one promise per context (concurrent callers share it; a failed load is forgotten so a retry can happen) and an
+  // "already registered" error counts as registered.
+  const workletState = typeof WeakMap === "function" ? new WeakMap() : null;
+  let workletLoads = 0;
+  function workletReady(ctx) {
+    if (workletState && workletState.has(ctx)) return workletState.get(ctx);
+    const p = (async () => {
+      const url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: "application/javascript" }));
+      workletLoads++;
+      try { await ctx.audioWorklet.addModule(url); }
+      catch (e) { if (!/already|duplicate|registered|same name/i.test(String(e && (e.message || e)))) throw e; }
+      finally { try { URL.revokeObjectURL(url); } catch (e) {} }
+      return true;
+    })();
+    if (workletState) { workletState.set(ctx, p); p.catch(() => { workletState.delete(ctx); }); }
+    return p;
+  }
   // Records `stream` in `ctx`; every chunk is stamped with the context time of its first sample.
   async function startRecorder(ctx, stream, node) {
     const src = node || ctx.createMediaStreamSource(stream), sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
@@ -54,8 +100,7 @@
     let ok = false;
     if (ctx.audioWorklet && ctx.audioWorklet.addModule && typeof AudioWorkletNode !== "undefined") {
       try {
-        const url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: "application/javascript" }));
-        await ctx.audioWorklet.addModule(url);
+        await workletReady(ctx);
         const node = new AudioWorkletNode(ctx, "xl-rec", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
         node.port.onmessage = (e) => push(e.data.t, e.data.d);
         src.connect(node); node.connect(sink); rec.node = node; rec.kind = "worklet"; ok = true;
@@ -110,11 +155,12 @@
       const c = T.chunks[i]; starts.push(o); all.set(c.data, o); o += c.data.length;
       if (i) { const want = T.chunks[i - 1].ts + T.chunks[i - 1].data.length / sr * 1000; maxJumpMs = Math.max(maxJumpMs, Math.abs(c.ts - want)); }
     }
-    const idx0 = (expectPerf - T.chunks[0].ts) / 1000 * sr;
-    const m = XL.locateTrain(all, sr, train, { searchLo: Math.max(0, idx0 - 0.3 * sr), searchHi: idx0 + 2.0 * sr });
+    // expectPerf == null (0.6.10, mic test page): no expectation, search the whole capture
+    const idx0 = expectPerf == null ? 0 : (expectPerf - T.chunks[0].ts) / 1000 * sr;
+    const m = XL.locateTrain(all, sr, train, expectPerf == null ? { searchLo: 0, searchHi: Infinity } : { searchLo: Math.max(0, idx0 - 0.3 * sr), searchHi: idx0 + 2.0 * sr });
     if (!m.ok) return { ok: false, why: "beeps not found in the capture-timestamped audio (" + ((m.reasons && m.reasons[0]) || "?") + ")" };
     let k = 0; while (k + 1 < starts.length && starts[k + 1] <= m.lagSamples) k++;
-    return { ok: true, perf: T.chunks[k].ts + (m.lagSamples - starts[k]) / sr * 1000, maxJumpMs, nBursts: m.nBursts, chunks: T.chunks.length };
+    return { ok: true, perf: T.chunks[k].ts + (m.lagSamples - starts[k]) / sr * 1000, maxJumpMs, nBursts: m.nBursts, chunks: T.chunks.length, snrDb: m.snrDb, trainZ: m.trainZ };
   }
   function assemble(rec) {
     const ch = rec.chunks.slice().sort((a, b) => a.t - b.t), fs = rec.fs;
@@ -164,13 +210,14 @@
       // 0.6.6: on Android below 12, Chrome selects a "communication device" whenever a mic opens, and the default choice prefers a
       // Bluetooth headset (it starts Bluetooth SCO = call mode).  When the phone's own microphone is already known (permission given
       // before), open it directly instead of opening the default first.
-      let stream = null, direct = false;
+      let stream = null, direct = false, strictInfo = null;
+      const strict = !!this.d.micStrict;
       try {
         const d0 = await navigator.mediaDevices.enumerateDevices();
         const p0 = d0.some((x) => x.kind === "audioinput" && x.label) ? XL.pickMic(d0) : null;
-        if (p0 && p0.deviceId && !p0.btOnly) { stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ deviceId: { exact: p0.deviceId } }, base) }); direct = true; }
+        if (p0 && p0.deviceId && !p0.btOnly) { const g = await getMic({ deviceId: { exact: p0.deviceId } }, strict); stream = g.stream; strictInfo = g.info; direct = true; }
       } catch (e) { stream = null; }
-      if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: base });
+      if (!stream) { const g = await getMic({}, strict); stream = g.stream; strictInfo = g.info; }
       let note = direct ? "opened the phone's own microphone directly" : "", pick = null, btOut = false, outLabels = [];
       try {
         const devs = await navigator.mediaDevices.enumerateDevices();
@@ -179,7 +226,7 @@
         btOut = devs.some((x) => x.kind === "audiooutput" && /blue|a2dp|airpods|buds|\bcar\b|carplay|android auto/i.test(x.label || ""));
         const cur = stream.getAudioTracks()[0], curId = cur && cur.getSettings && cur.getSettings().deviceId;
         if (pick.deviceId && pick.deviceId !== curId && curId !== undefined) {
-          const s2 = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ deviceId: { exact: pick.deviceId } }, base) });
+          const g2 = await getMic({ deviceId: { exact: pick.deviceId } }, strict), s2 = g2.stream; strictInfo = g2.info;
           stream.getTracks().forEach((t) => t.stop()); stream = s2; note = "using the phone's own microphone";
         } else if (pick.btOnly) note = "only a Bluetooth microphone is available: the car/headset may switch to call quality during the test";
       } catch (e) { note = "could not choose a microphone: " + e; }
@@ -190,7 +237,7 @@
         try { await tr.applyConstraints({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }); retried = true; settings = tr.getSettings(); } catch (e) { retried = "failed: " + e; }
       }
       const processing = settings.echoCancellation === true || settings.noiseSuppression === true || settings.autoGainControl === true;
-      return { stream, note, settings, label: (tr && tr.label) || "", pick, btOut, outLabels, requested: base, retried, processing };
+      return { stream, note, settings, label: (tr && tr.label) || "", pick, btOut, outLabels, requested: base, retried, processing, strict: strictInfo, report: micReport(strictInfo, settings) };
     }
     // The track settings as one short line (what Chrome says it really did), for the readout and status.json.
     static settingsLine(st) {
@@ -496,9 +543,10 @@
         ctxRate: c.sampleRate || null, baseLatMs: rnd((c.baseLatency || 0) * 1000), ctxOutLatMs: rnd((c.outputLatency || 0) * 1000),
         micReportedMs: mic && mic.settings && typeof mic.settings.latency === "number" ? rnd(mic.settings.latency * 1000) : null, mic: (mic && mic.label) || "", echoCancel: mic && mic.settings ? mic.settings.echoCancellation : null, micSettings: AutoSync.settingsLine(mic && mic.settings), micRequested: mic && mic.requested ? AutoSync.settingsLine(Object.assign({}, mic.requested, { latency: mic.requested.latency && mic.requested.latency.ideal })) : null, micRetried: mic ? String(mic.retried || false) : null, micProcessing: !!(mic && mic.processing), spreadMs: rnd(R.spreadMs), claimSource: b.claim || null,
         route: rt.before ? { beforeMs: rnd(rt.before.med), openMs: rnd(rt.open && rt.open.med), duringMs: results.map((r) => rnd(r.latMedMs)), afterMs: rnd(rt.after && rt.after.med), deltaMs: rnd(rt.deltaMs), stepMs: rnd(rt.stepMs), eventsBefore: rt.eventsBefore, eventsDuring: rt.eventsDuring, verifiable: rt.verifiable, changed: rt.changed, state: rt.changed ? "changed" : rt.verifiable ? "stable" : "unverified" } : null,
+        signal: b.signal || null, micAsk: (mic && mic.report) || null, workletError: b.workletError || null,
         recorder: b.recKind || null, overlaps: results.reduce((a, r) => a + (r.overlaps || 0), 0), gaps: results.reduce((a, r) => a + (r.gaps || 0), 0), maxGapMs: rnd(Math.max.apply(null, [0].concat(results.map((r) => r.maxGapMs || 0)))),
         confidence: R.confidence || null, capTs: (() => { const cs = results.map((r) => r.capTs).filter(Boolean); if (!cs.length) return null; const ok = cs.filter((c) => c.available);
-          return ok.length ? { available: true, loops: cs.map((c) => (c.available ? rnd(c.captureLoopMs) : "x")), deltas: cs.map((c) => (c.available ? rnd(c.graphMinusCaptureMs) : "x")), maxJumpMs: rnd(Math.max.apply(null, ok.map((c) => c.maxJumpMs || 0))) } : { available: false, why: cs[0].why }; })(),
+          return ok.length ? { available: true, loops: cs.map((c) => (c.available ? rnd(c.captureLoopMs) : "x")), deltas: cs.map((c) => (c.available && c.graphMinusCaptureMs != null ? rnd(c.graphMinusCaptureMs) : "x")), maxJumpMs: rnd(Math.max.apply(null, ok.map((c) => c.maxJumpMs || 0))) } : { available: false, why: cs[0].why }; })(),
         callShift: (() => { const dur = results.map((r) => r.latMedMs).filter((x) => x != null).sort((x, y) => x - y); if (!rt.before || rt.before.med == null || !dur.length) return null;
           const sh = rt.before.med - dur[dur.length >> 1]; return { shiftMs: rnd(sh), correctedResidualMs: rnd(avg("rawMs") - sh) }; })(),
         rivalRatio: rnd(b.measure && b.measure.rivalRatio), alts: b.measure && b.measure.alts ? b.measure.alts.map((x) => (x.dMs > 0 ? "+" : "") + x.dMs + " ms (" + x.n + "/8, " + x.pw + ")").join("; ") : null, readings: R.readings ? R.readings.map(rnd) : null };
@@ -506,14 +554,14 @@
 
     // ---- own chirps -----------------------------------------------------------------------------------------------------
     async _runOwn(mic, attempt, micMode) {
-      const d = this.d, ctx = this.ctx, fs = ctx.sampleRate, train = XL.makeTrain(fs);
-      const A = { mode: "own", attempt };
+      const d = this.d, ctx = this.ctx, fs = ctx.sampleRate, train = XL.makeSignal(d.signal || "sweep120", fs);   // 0.6.10: ?signal=sweep400|noise500 selects another test signal; the default is the 0.6.9 train
+      const A = { mode: "own", attempt, signal: train.name };
       let rec = null, stream = mic.stream, simTap = null, ce = null, sampler = null, latT = null, probeT = null;
       const maps = { ctx: [], perf: [], el: [], elPerf: [] }, probes = [];
       this._mute(true);
       // simulated acoustic path (tests): speaker -> delay -> noise -> microphone
       if (d.simRoom) { simTap = this._simMicStream(ctx, d.simRoom); stream = simTap.stream; }
-      rec = await startRecorder(ctx, stream, simTap && simTap.out);
+      rec = await startRecorder(ctx, stream, simTap && simTap.out); if (rec.workletError) A.workletError = rec.workletError;
       let capStream = stream;
       if (d.simRoom && d.simRoom.capTs && simTap && simTap.out) { try { const dst = ctx.createMediaStreamDestination(); simTap.out.connect(dst); capStream = dst.stream; } catch (e) {} }
       const capTap = (!d.simRoom || d.simRoom.capTs) ? startCaptureTap(capStream) : { available: false, why: "simulated room" };
@@ -558,6 +606,18 @@
         this._say("Working out the delay...", 0.8);
         await sleep(30);
         const a = assemble(rec); A.recSec = a.samples.length / fs; A.gaps = a.gaps; A.maxGapMs = a.maxGapMs; A.gapMs = a.gapMs; A.overlaps = a.overlaps; A.recKind = rec.kind; AutoSync.lastRecording = { samples: a.samples, fs, t: Date.now(), info: "Auto-sync " + (A.engine || "?") + ", recorder " + rec.kind + ", mic " + AutoSync.settingsLine(mic && mic.settings) };
+        // 0.6.10: the capture-timestamp reading is independent of the primary detector: it runs (and is reported) even when the graph recording is damaged
+        // or the primary detector finds nothing.  It only needs the beeps' own audio from MediaStreamTrackProcessor and the clock map.
+        let capCtx = null;
+        try {
+          if (capTap.stop) capTap.stop();
+          const offs = maps.ctx.map((c, i) => maps.perf[i] - c * 1000).sort((x, y) => x - y);
+          const gw = (t) => t * 1000 + offs[offs.length >> 1];   // wall time (performance.now) at which the graph processes ctx time t
+          const E = gw(claimArrival);                            // when the engine believes the first beep was audible
+          const ca = offs.length ? captureArrival(capTap, train, fs, E) : { ok: false, why: "no clock map" };
+          A.capTs = ca.ok ? { available: true, captureLoopMs: ca.perf - E, maxJumpMs: ca.maxJumpMs, chunks: ca.chunks, nBursts: ca.nBursts } : { available: false, why: ca.why };
+          capCtx = { gw, ca };
+        } catch (e) { A.capTs = { available: false, why: "error: " + e }; }
         if (a.gapMs > 80 || a.maxGapMs > 40) { A.level = "low"; A.reasons = ["the recording was damaged (gaps of " + a.maxGapMs.toFixed(0) + " ms, " + a.gapMs.toFixed(0) + " ms in all): the phone dropped microphone audio. Close other apps and try again"]; return A; }
         const claimIdx = (claimArrival - a.t0) * fs;
         A.recPeak = XL.peakLevel ? XL.peakLevel(a.samples) : null; A.claimMsInRec = claimIdx / fs * 1000;
@@ -572,15 +632,7 @@
         if (!m.ok) { A.level = "low"; A.reasons = m.reasons.length ? m.reasons : ["could not find the beeps"]; return A; }
         const raw = (a.t0 + m.lagSamples / fs - claimArrival) * 1000;   // mic arrival minus when the engine believed it audible
         A.engineClaimMs = A.outLatMs || 0; A.loopMs = raw + A.engineClaimMs;   // loop = scheduled start -> heard by the microphone
-        try {   // 0.6.6, informational only: the same beeps timed with Chrome's capture timestamps instead of the Web Audio graph's clock
-          if (capTap.stop) capTap.stop();
-          const offs = maps.ctx.map((c, i) => maps.perf[i] - c * 1000).sort((x, y) => x - y);
-          const gw = (t) => t * 1000 + offs[offs.length >> 1];   // wall time (performance.now) at which the graph processes ctx time t
-          const E = gw(claimArrival);                            // when the engine believes the first beep was audible
-          const ca = offs.length ? captureArrival(capTap, train, fs, E) : { ok: false, why: "no clock map" };
-          A.capTs = ca.ok ? { available: true, captureLoopMs: ca.perf - E, graphMinusCaptureMs: gw(a.t0 + m.lagSamples / fs) - ca.perf, maxJumpMs: ca.maxJumpMs, chunks: ca.chunks, nBursts: ca.nBursts }
-            : { available: false, why: ca.why };
-        } catch (e) { A.capTs = { available: false, why: "error: " + e }; }
+        if (capCtx && capCtx.ca.ok && A.capTs) A.capTs.graphMinusCaptureMs = capCtx.gw(a.t0 + m.lagSamples / fs) - capCtx.ca.perf;   // needs the primary detection
         A.btLikely = (A.outLatMs || 0) >= 90 || !!(mic && mic.btOut) || !!(d.simRoom && d.simRoom.btOut);
         const dec = XL.decideOwn(Object.assign({ rawMs: raw }, m), micMode ? { lInMs: 0, lInSource: "measured", btLikely: true, minMs: -50, maxMs: 700 }
           : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely, claimMs: Math.max(A.outLatMs || 0, A.latMedMs || 0), allowBt: !!(d.simRoom && d.simRoom.allowBt), baselineOk: lat.source === "measured" && lat.baseClaimMs != null && lat.baseClaimMs < 90, deadMs: (lat.source === "measured" || lat.source === "sim") ? 15 : 30 });
@@ -693,6 +745,6 @@
     }
   }
 
-  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust };
+  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, getMic, micReport, workletReady, MIC_BASE, get workletLoads() { return workletLoads; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLAutoSync = api;
 })(typeof self !== "undefined" ? self : this);

@@ -65,13 +65,48 @@
   // `bursts` chirps with irregular gaps (so the train has one autocorrelation peak, not a comb).
   function makeTrain(fs, o) {
     o = Object.assign({}, DEFAULTS, o || {});
-    const chirp = makeChirp(fs, o), starts = [];
+    const chirp = o.burst || makeChirp(fs, o), starts = [];
+    if (o.burst) o.chirpSec = o.burst.length / fs;
     let t = o.leadSec;
     for (let k = 0; k < o.bursts; k++) { starts.push(Math.round(t * fs)); t += o.chirpSec + o.gaps[k % o.gaps.length]; }
     const len = Math.round(t * fs - o.gaps[(o.bursts - 1) % o.gaps.length] * fs + o.tailSec * fs);
     const samples = new Float32Array(len);
     starts.forEach((s) => { for (let i = 0; i < chirp.length && s + i < len; i++) samples[s + i] += chirp[i] * o.amp; });
-    return { samples, fs, starts, chirp, chirpLen: chirp.length, length: len, durationSec: len / fs, opts: o };
+    return { samples, fs, starts, chirp, chirpLen: chirp.length, length: len, durationSec: len / fs, opts: o, xcorrBand: o.xcorrBand || null, name: o.name || "sweep120" };
+  }
+
+  // ---- 0.6.10: selectable test signals (shared by Auto-sync and the stand-alone mic test, www/mic-test.html) ---------------------------------
+  // All are a train of 8 identical bursts with the same irregular gaps, found by the same matched filter (one burst, whitened cross
+  // spectrum inside the signal's own band).  "sweep120" is the signal Auto-sync has always used and stays the default.
+  //   sweep120  120 ms log sweep 800-5500 Hz            (default)
+  //   sweep400  400 ms log sweep 400-3000 Hz            (longer, lower: survives speaker/mic filtering and short-burst suppression better, to be tested)
+  //   noise500  500 ms band-limited coded noise 300-4000 Hz: 2 Hz-spaced sinusoids with seeded random phases.  Defined in continuous time
+  //             (not as sampled noise), so two phones with different sample rates play and expect the SAME sound.
+  const SIGNALS = {
+    sweep120: { label: "Short sweep 120 ms, 800\u20135500 Hz (the current Auto-sync signal)", lo: 800, hi: 5500 },
+    sweep400: { label: "Long sweep 400 ms, 400\u20133000 Hz", lo: 400, hi: 3000 },
+    noise500: { label: "Coded noise 500 ms, 300\u20134000 Hz (matched filter)", lo: 300, hi: 4000 },
+  };
+  function makeCodedNoise(fs, o) {
+    o = Object.assign({ sec: 0.5, f0: 300, f1: 4000, seed: 20260101, step: 2 }, o || {});
+    const n = Math.round(o.sec * fs), out = new Float64Array(n), fade = Math.round(0.008 * fs);
+    let seed = o.seed >>> 0; const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let f = Math.ceil(o.f0 / o.step) * o.step; f <= o.f1; f += o.step) {
+      const ph = 2 * Math.PI * rnd(), w = 2 * Math.PI * f / fs, c = 2 * Math.cos(w);
+      // sin(w k + ph) by the two-term recurrence y[k] = 2 cos(w) y[k-1] - y[k-2]
+      let y1 = Math.sin(ph - w), y0 = Math.sin(ph);
+      out[0] += y0;
+      for (let k = 1; k < n; k++) { const y = c * y0 - y1; out[k] += y; y1 = y0; y0 = y; }
+    }
+    let pk = 0; for (let i = 0; i < n; i++) { let w = 1; if (i < fade) w = 0.5 - 0.5 * Math.cos(Math.PI * i / fade); else if (i > n - fade) w = 0.5 - 0.5 * Math.cos(Math.PI * (n - i) / fade); out[i] *= w; pk = Math.max(pk, Math.abs(out[i])); }
+    const r = new Float32Array(n); for (let i = 0; i < n; i++) r[i] = out[i] / pk;
+    return r;
+  }
+  function makeSignal(name, fs, o) {
+    if (!name || name === "sweep120") return makeTrain(fs, o);
+    if (name === "sweep400") return makeTrain(fs, Object.assign({ f0: 400, f1: 3000, chirpSec: 0.4, name, xcorrBand: [320, 3600] }, o || {}));
+    if (name === "noise500") return makeTrain(fs, Object.assign({ burst: makeCodedNoise(fs), name, xcorrBand: [250, 4500] }, o || {}));
+    throw new Error("unknown test signal " + name);
   }
 
   // A long "marker" for FPP to play (tools/make-marker.js): chirps whose spacing is searched (seeded, so always the same file)
@@ -187,7 +222,7 @@
     const rec = decimate(recIn, f), ch = decimate(trainIn.chirp, f);
     const starts = trainIn.starts.map((s) => s / f);
     const out = { ok: false, lagSamples: null, trainZ: 0, reasons: [], bursts: [], nBursts: 0, spreadMs: null, snrDb: null, skewPpm: null, fs: fsIn, peak: peakLevel(recIn) };
-    const c = xcorr(rec, ch, fs, { beta: o.beta });
+    const c = xcorr(rec, ch, fs, Object.assign({ beta: o.beta }, trainIn.xcorrBand ? { fLo: trainIn.xcorrBand[0], fHi: Math.min(trainIn.xcorrBand[1], 0.45 * fs) } : {}));   // 0.6.10: other signals correlate in their own band; the default keeps 600-6500 Hz
     if (!c.length) { out.reasons.push("recording shorter than the test signal"); return out; }
     const sigma = robustSigma(c, 0, c.length), lead = Math.round(0.02 * fs), sep = Math.round(0.0008 * fs);
     // candidate peaks: local maxima above zMin, thinned to the strongest topK (>= 3 ms apart)
@@ -308,6 +343,30 @@
     blocks.sort((a, b) => a - b);
     const noise = Math.max(1e-9, blocks[Math.floor(blocks.length / 2)]);
     return 20 * Math.log10(sig / noise);
+  }
+  // ---- 0.6.10: what did the microphone actually deliver?  (stage 1 of the mic test) ---------------------------------------------------------
+  // Block RMS in dBFS over 50 ms blocks: the loudest block, the median ("typical") and the 10th percentile ("noise floor"), the peak,
+  // the share of all-zero blocks (a muted / dead input) and of clipped samples.
+  function recStats(rec, fs) {
+    const B = Math.max(1, Math.round(0.05 * fs)), v = []; let zero = 0, clip = 0, pk = 0;
+    for (let i = 0; i + B <= rec.length; i += B) { let s = 0, z = true; for (let k = i; k < i + B; k++) { const x = rec[k]; s += x * x; if (x !== 0) z = false; const a = Math.abs(x); if (a > pk) pk = a; if (a >= 0.999) clip++; } if (z) zero++; v.push(Math.sqrt(s / B)); }
+    const db = (x) => 20 * Math.log10(Math.max(x, 1e-9)), sorted = v.slice().sort((a, b) => a - b), at = (q) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : 0;
+    return { blocks: v.length, seconds: rec.length / fs, peak: pk, peakDb: db(pk), maxDb: db(at(1)), medianDb: db(at(0.5)), floorDb: db(at(0.1)), zeroBlockShare: v.length ? zero / v.length : 1, clipped: clip,
+             live: v.length > 0 && at(1) > 3e-4 && zero / v.length < 0.9 };   // received real samples: something above -70 dBFS, not mostly digital silence
+  }
+  // Simple magnitude spectrogram: Hann window `win` samples, hop `hop`; rows = time, columns = bins 0..maxHz.  Values in dB relative to the loudest cell.
+  function spectrogram(rec, fs, o) {
+    o = Object.assign({ win: 1024, hop: 512, maxHz: 8000, maxFrames: 1200 }, o || {});
+    let hop = o.hop; const frames0 = Math.floor((rec.length - o.win) / hop) + 1; if (frames0 > o.maxFrames) hop = Math.ceil((rec.length - o.win) / (o.maxFrames - 1));
+    const nF = Math.max(0, Math.floor((rec.length - o.win) / hop) + 1), bins = Math.min(o.win / 2, Math.floor(o.maxHz / fs * o.win)), hann = new Float64Array(o.win);
+    for (let i = 0; i < o.win; i++) hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (o.win - 1));
+    const rows = []; let mx = 1e-12; const re = new Float64Array(o.win), im = new Float64Array(o.win);
+    for (let f = 0; f < nF; f++) {
+      const s0 = f * hop; for (let i = 0; i < o.win; i++) { re[i] = rec[s0 + i] * hann[i]; im[i] = 0; }
+      fft(re, im, false); const row = new Float32Array(bins); for (let k = 0; k < bins; k++) { const m = Math.hypot(re[k], im[k]); row[k] = m; if (m > mx) mx = m; } rows.push(row);
+    }
+    for (const row of rows) for (let k = 0; k < row.length; k++) row[k] = 20 * Math.log10(Math.max(row[k], 1e-12) / mx);
+    return { rows, bins, hz: bins / o.win * fs, hop, win: o.win, fs, frameSec: hop / fs };
   }
   const peakLevel = (rec) => { let m = 0; for (let i = 0; i < rec.length; i++) { const v = Math.abs(rec[i]); if (v > m) m = v; } return m; };
 
@@ -491,6 +550,6 @@
   }
 
   const api = { fft, nextPow2, DEFAULTS, makeChirp, makeTrain, makeMarker, xcorr, robustSigma, peakIn, locateTrain, locateDualAB, decimate,
-                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs };
+                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs, SIGNALS, makeSignal, makeCodedNoise, recStats, spectrogram };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLCal = api;
 })(typeof self !== "undefined" ? self : this);

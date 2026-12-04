@@ -64,8 +64,9 @@
       <div id="calprog"><i></i></div>
       <p id="calmsg" class="hint"></p>
       <div class="row" id="calact" hidden><button type="button" id="calagain">Try again</button><button type="button" id="calundo">Undo</button></div>
-      <details id="caldetails"><summary>Details (screenshot this if the result looks wrong)</summary><pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre><div class="row" style="margin-top:8px"><button type="button" id="calwav" disabled>Save last mic recording (WAV)</button></div><p class="hint" id="calwavmsg" style="margin:4px 0 0;font-size:.75rem">Saves the raw microphone recording of the last Auto-sync run to this phone&rsquo;s Downloads so it can be analyzed. Nothing is uploaded.</p></details>
+      <details id="caldetails"><summary>Details (screenshot this if the result looks wrong)</summary><pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre><div class="row" style="margin-top:8px"><button type="button" id="calwav" disabled>Save last mic recording (WAV)</button> <a href="mic-test.html" id="miclink" style="margin-left:10px;font-size:.85rem">Open the microphone test page</a></div><p class="hint" id="calwavmsg" style="margin:4px 0 0;font-size:.75rem">Saves the raw microphone recording of the last Auto-sync run to this phone&rsquo;s Downloads so it can be analyzed. Nothing is uploaded.</p></details>
       <details id="calmore" hidden><summary>Host/debug: choose the method yourself</summary>
+        <p class="hint" style="margin:8px 0"><a href="mic-test.html">Microphone test page</a> (does this phone hear its own beeps? needs https). Other test signals / strict mic for Auto-sync: add <code>&amp;signal=sweep400</code>, <code>&amp;signal=noise500</code>, <code>&amp;mic=strict</code> to this address.</p>
         <p class="hint" style="margin:8px 0">Tune the radio to the show (or stand near the show speakers), keep this page listening, turn the phone volume up, hold the phone between the two and tap below. It listens for about 12 seconds and mutes this phone for the second half. Beta: it only changes the timing when two captures agree, otherwise it tells you.</p>
         <button type="button" id="callisten" style="width:100%;padding:10px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Show speakers only (listen to the show)</button>
         <button type="button" id="calbeeps" style="width:100%;padding:10px;margin-top:8px;border-radius:10px;border:0;background:#26305a;color:#eef;font-size:1rem">Beeps only (phone speaker or wired)</button>
@@ -563,6 +564,7 @@
       "applied          " + (D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
       "bluetooth guess  " + (D.btLikely ? "yes" : "no") + "   ctx " + D.ctxRate + " Hz  base " + fmt(D.baseLatMs) + "  out " + fmt(D.ctxOutLatMs),
       "audio route      " + (D.route ? D.route.state + "   output delay before " + fmt(D.route.beforeMs) + ", mic open " + fmt(D.route.openMs) + ", during " + (D.route.duringMs || []).map(fmt).join(" / ") + ", after " + fmt(D.route.afterMs) + "   biggest change " + fmt(D.route.deltaMs) + "   device-change events " + D.route.eventsBefore + "+" + D.route.eventsDuring : "n/a"),
+      "test signal      " + (D.signal || "sweep120") + "   mic request: " + (D.micAsk || "n/a") + (D.workletError ? "   WORKLET ERROR: " + D.workletError : ""),
       "recorder         " + (D.recorder || "?") + "   overlaps " + D.overlaps + "   gaps " + D.gaps + " (max " + fmt(D.maxGapMs) + ")" + (D.rivalRatio != null ? "   rival peak " + D.rivalRatio : ""),
       "confidence       " + (D.confidence ? "beeps " + D.confidence.signal + ", route " + D.confidence.route + ", mic delay " + D.confidence.mic : "n/a"),
       "mic              " + (D.mic || "?") + "   echo-cancel " + D.echoCancel,
@@ -606,7 +608,7 @@
     if (!secureOk() && !window.__xlSimRoom) { $("calact").hidden = true; return showInsecure(); }
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
     cal = new XLAutoSync.AutoSync({ AC, actx, wap, el, client, platform, audioBase: base + "audio/",
-      getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
+      getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), signal: (location.search.match(/[?&]signal=(sweep120|sweep400|noise500)/) || [])[1] || "sweep120", micStrict: /[?&]mic=strict/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
     try { cal.prepare(); } catch (e) {}
     calBusy(true); calMsg("Starting...", 0.02);
     cal.run(mode).then((R) => {

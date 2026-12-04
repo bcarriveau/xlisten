@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>xlisten microphone test</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0b1020; color:#eef; padding:16px; box-sizing:border-box; max-width:760px; margin:0 auto; }
+  h1 { font-size:1.3rem; margin:6px 0 2px; } h2 { font-size:1.05rem; margin:0 0 6px; }
+  .card { background:#151c33; border-radius:14px; padding:12px 14px; margin:10px 0; box-sizing:border-box; }
+  .hint { font-size:.85rem; opacity:.75; margin:4px 0; }
+  .warn { color:#ffb86b; } .bad { color:#ff7b7b; } .good { color:#6ee79a; }
+  button { padding:10px 12px; border-radius:10px; border:0; background:#26305a; color:#eef; font-size:.95rem; margin:4px 4px 4px 0; }
+  button.primary { background:#2f5fd0; } button:disabled { opacity:.45; }
+  select, input[type=number] { background:#0b1020; color:#eef; border:1px solid #2c3866; border-radius:8px; padding:6px; font-size:.95rem; }
+  label { display:block; font-size:.85rem; opacity:.9; margin:6px 0 2px; }
+  pre { font: 12px/1.35 ui-monospace, monospace; white-space:pre-wrap; margin:6px 0; overflow-wrap:anywhere; }
+  canvas { width:100%; display:block; background:#05070f; border-radius:8px; margin:6px 0; }
+  table { border-collapse:collapse; width:100%; font-size:.82rem; } td, th { border-bottom:1px solid #26305a; padding:4px 6px; text-align:left; vertical-align:top; }
+  .stage { display:inline-block; min-width:5.5em; padding:1px 8px; border-radius:10px; font-weight:700; font-size:.78rem; }
+  .s-pass { background:#14532d; } .s-fail { background:#7f1d1d; } .s-na { background:#33395a; } .s-warn { background:#78450f; }
+  #meter { height:14px; background:#26305a; border-radius:7px; overflow:hidden; } #meterBar { height:100%; width:0; background:#47e07a; transition:width .08s; }
+  #status { min-height:1.3em; }
+  summary { cursor:pointer; opacity:.85; }
+  a { color:#8ab4ff; }
+</style>
+</head>
+<body>
+<h1>xlisten microphone test</h1>
+<p class="hint">A stand-alone check of what this phone's microphone really hears. It does not use FPP, the show, the sync engine, Bluetooth offsets or the watchdog, and nothing is uploaded. <a href="index.html">Back to the player</a></p>
+<div id="insecure" class="card warn" hidden></div>
+
+<div class="card">
+  <h2>This browser</h2>
+  <pre id="env"></pre>
+</div>
+
+<div class="card">
+  <h2>Settings for the tests below</h2>
+  <label for="sig">Test signal</label>
+  <select id="sig">
+    <option value="all" selected>Compare all three in one run (about 30 s)</option>
+    <option value="sweep120">Short sweep 120 ms, 800&ndash;5500 Hz (the signal Auto-sync uses today)</option>
+    <option value="sweep400">Long sweep 400 ms, 400&ndash;3000 Hz</option>
+    <option value="noise500">Coded noise 500 ms, 300&ndash;4000 Hz (matched filter)</option>
+  </select>
+  <label for="mic">Microphone request</label>
+  <select id="mic">
+    <option value="normal" selected>Normal: echo cancellation / noise suppression / auto gain asked as false (what Auto-sync does)</option>
+    <option value="strict">Strict: the same three asked as {exact:false}: the browser must obey or refuse (a refusal is reported, then the normal request is used)</option>
+  </select>
+  <label for="vol">Volume of the test signal played by this page: <span id="volv">80%</span></label>
+  <input id="vol" type="range" min="10" max="100" value="80">
+  <p class="hint">Whatever is granted is shown under each result (<code>track.getSettings()</code>). The page cannot switch Bluetooth on or off: do that yourself before you press a button.</p>
+</div>
+
+<div class="card">
+  <h2>1 &middot; Record my voice</h2>
+  <p class="hint">Records 6 seconds. Say &ldquo;one two three&rdquo; and clap once. Checks that the microphone delivers real samples at all (stage 1).</p>
+  <button class="primary" id="bVoice">Record 6 s</button>
+  <div id="meter"><div id="meterBar"></div></div><div class="hint" id="meterTxt">level: &ndash;</div>
+</div>
+
+<div class="card">
+  <h2>2 &middot; Listen for external chirps</h2>
+  <p class="hint">This phone only records. On a <b>second phone</b> open this same page and press <b>Play test signal</b> (below), with its speaker pointing at this phone. Press Start here first, then start the other phone within about 10 seconds. Searches the whole recording for each signal separately.</p>
+  <label for="lsec">Maximum recording (seconds)</label><input id="lsec" type="number" min="10" max="120" value="60" style="width:6em">
+  <div><button class="primary" id="bListen">Start listening</button><button id="bListenStop" disabled>Stop and analyse</button></div>
+</div>
+
+<div class="card">
+  <h2>3 &middot; Self-play: this phone plays and hears itself</h2>
+  <p class="hint">Plays the test signal through this page's current audio output and records at the same time. This is what Auto-sync does. <b>Bluetooth:</b> run it once with Bluetooth <b>off</b> (the phone's own speaker), then once with Bluetooth <b>on</b> and the audio going to the car/speaker, and send both. Hold the phone near the speaker you are using. <span class="warn">The most useful upload: the WAV of a self-play run with Bluetooth OFF where the chirps were not found.</span></p>
+  <button class="primary" id="bSelf">Play and record</button>
+  <div class="hint" id="outinfo"></div>
+</div>
+
+<div class="card">
+  <h2>Play test signal (for the second phone)</h2>
+  <p class="hint">Only plays, no microphone. Use this on the other phone while this page listens (test 2) on the first one.</p>
+  <button id="bPlay">Play test signal</button><button id="bPlayStop" disabled>Stop</button>
+</div>
+
+<div class="card"><div id="status" class="hint">Ready.</div></div>
+<div id="results"></div>
+
+<script src="calibrate.js"></script>
+<script src="auto-sync.js"></script>
+<script>
+(function () {
+  "use strict";
+  const XL = window.XLCal, AS = window.XLAutoSync, $ = (id) => document.getElementById(id);
+  const SIM = window.__xlMicSim || null;                       // test hook only (demo/mic-test-browser.js): a simulated room instead of the real mic/speaker
+  const NAMES = ["sweep120", "sweep400", "noise500"], GAP = 2.0;
+  const perfNow = () => performance.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const f1 = (x, d) => (x == null || !isFinite(x) ? "-" : x.toFixed(d == null ? 1 : d));
+  const ua = navigator.userAgent, isFirefox = /Firefox\//.test(ua), isAndroid = /Android/.test(ua);
+  let ctx = null, busy = false, stopFlag = false, playing = null, runNo = 0;
+  const cards = [];
+
+  // ------------------------------------------------------------------ environment
+  const feat = {
+    secure: !!window.isSecureContext, gum: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), ac: !!(window.AudioContext || window.webkitAudioContext),
+    worklet: typeof AudioWorkletNode !== "undefined" && typeof AudioContext !== "undefined" && "audioWorklet" in AudioContext.prototype,
+    mstp: typeof window.MediaStreamTrackProcessor === "function", ots: !!(window.AudioContext && typeof AudioContext.prototype.getOutputTimestamp === "function"),
+    outLat: !!(window.AudioContext && "outputLatency" in AudioContext.prototype), clip: !!(navigator.clipboard && navigator.clipboard.writeText),
+  };
+  function envText() {
+    const L = [];
+    L.push("browser          " + ua);
+    L.push("page             " + location.href);
+    L.push("secure context   " + (feat.secure ? "yes" : "NO (the microphone needs https:// or localhost)"));
+    L.push("microphone API   " + (feat.gum ? "yes" : "NO"));
+    L.push("AudioWorklet     " + (feat.worklet ? "yes (precise recorder)" : "no: only the ScriptProcessor fallback recorder, whose timing Auto-sync does not trust"));
+    L.push("capture stamps   " + (feat.mstp ? "MediaStreamTrackProcessor yes" : "MediaStreamTrackProcessor NOT supported" + (isFirefox ? " (normal on Firefox: the capture-timestamp analysis is skipped, everything else works)" : ": the capture-timestamp analysis is skipped")));
+    L.push("output timestamp " + (feat.ots ? "getOutputTimestamp yes" : "getOutputTimestamp NOT supported: no output-latency claim to compare with") + ", outputLatency " + (feat.outLat ? "yes" : "no"));
+    if (ctx) L.push("audio context    " + ctx.sampleRate + " Hz, baseLatency " + f1((ctx.baseLatency || 0) * 1000) + " ms, outputLatency " + (ctx.outputLatency == null ? "n/a" : f1(ctx.outputLatency * 1000) + " ms") + ", worklet modules loaded " + AS.workletLoads);
+    return L.join("\n");
+  }
+  function showEnv() { $("env").textContent = envText(); }
+  showEnv();
+  if (!feat.secure || !feat.gum) { const b = $("insecure"); b.hidden = false; b.textContent = "This page was opened without a secure connection, so the browser will not give it the microphone. Open it with https:// (for the add-on that is the address on port 8443; accept the certificate warning once) and try again."; }
+  if (isFirefox) { const b = $("insecure"); b.hidden = false; b.className = "card"; b.innerHTML += (b.textContent ? "<br>" : "") + "Firefox: this page works here too and comparing it with Chrome on the same phone is useful. Firefox has no MediaStreamTrackProcessor, so the capture-timestamp part is skipped."; }
+  $("vol").addEventListener("input", () => { $("volv").textContent = $("vol").value + "%"; });
+  const say = (t, cls) => { const s = $("status"); s.textContent = t; s.className = "hint " + (cls || ""); };
+
+  function getCtx() {
+    if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; ctx = new AC({ latencyHint: "interactive" }); }
+    if (ctx.state !== "running") { try { ctx.resume(); } catch (e) {} }
+    return ctx;
+  }
+  const namesFor = () => ($("sig").value === "all" ? NAMES.slice() : [$("sig").value]);
+
+  // ------------------------------------------------------------------ simulated room (tests only)
+  function simBus(c) {
+    if (c.__bus) return c.__bus;
+    const input = c.createGain(), dl = c.createDelay(2), mix = c.createGain(); dl.delayTime.value = (SIM.delayMs || 0) / 1000; input.gain.value = SIM.gain == null ? 0.5 : SIM.gain;
+    input.connect(dl); dl.connect(mix);
+    if (SIM.noise) { const n = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * SIM.noise; const s = c.createBufferSource(); s.buffer = n; s.loop = true; const g = c.createGain(); g.gain.value = 1; s.connect(g); g.connect(mix); s.start(); }
+    c.__bus = { mix, input, newStream() { const d = c.createMediaStreamDestination(); mix.connect(d); return d.stream; } }; return c.__bus;
+  }
+
+  // ------------------------------------------------------------------ opening the microphone and recording
+  async function openSession() {
+    const c = getCtx(), strict = $("mic").value === "strict";
+    let stream, info, how;
+    if (SIM) { const bus = simBus(c); stream = bus.newStream(); /* a fresh stream per session, like getUserMedia */ info = { strict, ok: strict ? true : null, error: null }; }
+    else { const g = await AS.getMic({}, strict); stream = g.stream; info = g.info; }
+    const tr = stream.getAudioTracks()[0], settings = tr && tr.getSettings ? Object.assign({}, tr.getSettings()) : {};
+    if (SIM && SIM.settings) Object.assign(settings, SIM.settings);
+    let caps = null; try { caps = tr.getCapabilities ? tr.getCapabilities() : null; } catch (e) {}
+    let outs = []; try { const d = await navigator.mediaDevices.enumerateDevices(); outs = d.filter((x) => x.kind === "audiooutput" && x.label).map((x) => x.label); } catch (e) {}
+    const rec = await AS.startRecorder(c, stream), cap = AS.startCaptureTap(stream), maps = { ctx: [], perf: [] };
+    const samp = setInterval(() => { maps.ctx.push(c.currentTime); maps.perf.push(perfNow()); }, 20);
+    const lat = []; const latT = setInterval(() => lat.push(outLatency(c)), 100);
+    const S = { c, stream, tr, settings, caps, info, rec, cap, maps, lat, outs, label: (tr && tr.label) || "", t0perf: perfNow(), strict,
+      end() { clearInterval(samp); clearInterval(latT); try { cap.stop && cap.stop(); } catch (e) {} } };
+    S.close = () => { S.end(); try { rec.stop(); } catch (e) {} try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {} };
+    return S;
+  }
+  // what the browser claims about the output delay right now: [outputLatency, via getOutputTimestamp] in seconds (null when not available)
+  function outLatency(c) {
+    let ol = typeof c.outputLatency === "number" ? c.outputLatency : null, ts = null;
+    try { if (c.getOutputTimestamp) { const t = c.getOutputTimestamp(); if (t && t.contextTime > 0 && t.performanceTime > 0) { const l = c.currentTime - (t.contextTime + (perfNow() - t.performanceTime) / 1000); if (l > -0.05 && l < 2) ts = l; } } } catch (e) {}
+    return { ol, ts, base: c.baseLatency || 0 };
+  }
+  const med = (a) => { const s = a.filter((x) => x != null && isFinite(x)).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+
+  // the live level meter reads the newest recorder chunk
+  function meterLoop(S, stopFn) {
+    const t = setInterval(() => {
+      const ch = S.rec.chunks; if (!ch.length) { $("meterTxt").textContent = "level: no samples yet"; return; }
+      const d = ch[ch.length - 1].d; let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+      const db = 20 * Math.log10(Math.max(Math.sqrt(s / d.length), 1e-9)); $("meterBar").style.width = Math.max(0, Math.min(100, (db + 80) / 80 * 100)) + "%";
+      $("meterTxt").textContent = "level: " + f1(db, 0) + " dBFS (" + ch.length + " chunks, recorder " + S.rec.kind + ")";
+    }, 100);
+    return () => { clearInterval(t); };
+  }
+
+  // ------------------------------------------------------------------ playing the test signal
+  // names -> one buffer: signal, 2 s of silence, next signal ...
+  function buildPlan(c, names) {
+    const fs = c.sampleRate, trains = names.map((n) => XL.makeSignal(n, fs)); let total = 0; const segs = [];
+    for (const t of trains) { segs.push({ name: t.name, offsetSec: total, durSec: t.durationSec, train: t }); total += t.durationSec + GAP; }
+    const n = Math.round(total * fs), buf = c.createBuffer(1, n, fs), d = buf.getChannelData(0);
+    segs.forEach((s) => d.set(s.train.samples, Math.round(s.offsetSec * fs)));
+    return { buf, segs, totalSec: total };
+  }
+  function startPlayback(c, plan, delaySec) {
+    const src = c.createBufferSource(), g = c.createGain(); src.buffer = plan.buf; g.gain.value = $("vol").value / 100; src.connect(g); g.connect(c.destination);
+    if (SIM) g.connect(simBus(c).input);
+    const at = c.currentTime + (delaySec == null ? 0.5 : delaySec); src.start(at);
+    return { src, at };
+  }
+
+  // ------------------------------------------------------------------ analysis
+  function classify(m) {
+    if (m.ok) return { status: "FOUND", reason: "" };
+    const why = (m.reasons && m.reasons[0]) || "not found";
+    if (m.ambiguous || m.delayStep || (m.nBursts || 0) >= 3) return { status: "REJECTED", reason: why };
+    return { status: "MISSING", reason: why + (m.nBursts ? " (only " + m.nBursts + " of 8 beeps matched)" : "") };
+  }
+  function detectAll(a, names, fs, plan, claimSec, tStart) {
+    return names.map((name) => {
+      const tmpl = XL.makeSignal(name, fs), seg = plan ? plan.segs.find((s) => s.name === name) : null;
+      let opt = { searchLo: 0, searchHi: Infinity }, where = "whole recording";
+      if (seg) { const i0 = (tStart + seg.offsetSec - a.t0) * fs; opt = { searchLo: Math.max(0, i0 - 0.3 * fs), searchHi: i0 + (claimSec || 0) * fs + 2.5 * fs }; where = "from -0.3 s to +" + f1((claimSec || 0) + 2.5) + " s around where it was scheduled"; }
+      let m; try { m = XL.locateTrain(a.samples, fs, tmpl, opt); } catch (e) { m = { ok: false, reasons: ["analysis error: " + e], nBursts: 0 }; }
+      const cl = classify(m), r = { name, where, status: cl.status, reason: cl.reason, m, nBursts: m.nBursts || 0, trainZ: m.trainZ, snrDb: m.snrDb, peak: m.peak, spreadMs: m.spreadMs, lagSec: m.ok ? m.lagSamples / fs : null };
+      if (seg && m.ok) { r.arrivalSec = a.t0 + m.lagSamples / fs - (tStart + seg.offsetSec); r.seg = seg; }
+      return r;
+    });
+  }
+  // capture-timestamp analysis: independent of the primary detector above, and reported either way
+  function capAnalysis(S, names, mode, tStart, plan) {
+    const T = S.cap, out = { available: false, why: "", per: [] };
+    if (!feat.mstp) { out.why = "MediaStreamTrackProcessor not supported in this browser"; return out; }
+    if (!T || !T.available) { out.why = (T && T.why) || "not available"; return out; }
+    if (T.err) { out.why = "reader error: " + T.err; return out; }
+    if (!T.chunks.length) { out.why = "no audio chunks arrived from the processor"; return out; }
+    const sr = T.chunks[0].sr, offs = S.maps.ctx.map((c, i) => S.maps.perf[i] - c * 1000).sort((x, y) => x - y), off = offs.length ? offs[offs.length >> 1] : null;
+    out.available = true; out.chunks = T.chunks.length; out.rate = sr; out.firstLagMs = T.firstLagMs;
+    for (const name of names) {
+      const train = XL.makeSignal(name, sr), ca = AS.captureArrival(T, train, sr, null);   // search the whole capture
+      const r = { name, ok: ca.ok, why: ca.ok ? "" : ca.why };
+      if (ca.ok) { r.perf = ca.perf; r.maxJumpMs = ca.maxJumpMs; r.nBursts = ca.nBursts; if (mode === "self" && plan && off != null) { const seg = plan.segs.find((s) => s.name === name); r.loopMs = ca.perf - (tStart + seg.offsetSec) * 1000 - off; } }
+      out.per.push(r);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ result card
+  function drawWave(cv, samples, fs, marks) {
+    const W = cv.width = 900, H = cv.height = 130, g = cv.getContext("2d"); g.fillStyle = "#05070f"; g.fillRect(0, 0, W, H);
+    const n = samples.length, per = Math.max(1, n / W); g.strokeStyle = "#5aa0ff"; g.beginPath();
+    for (let x = 0; x < W; x++) { let lo = 1, hi = -1; const a = Math.floor(x * per), b = Math.min(n, Math.floor((x + 1) * per)); for (let i = a; i < b; i++) { const v = samples[i]; if (v < lo) lo = v; if (v > hi) hi = v; } if (hi >= lo) { g.moveTo(x + .5, H / 2 - hi * H / 2 * 0.95); g.lineTo(x + .5, H / 2 - lo * H / 2 * 0.95); } }
+    g.stroke(); g.strokeStyle = "#2c3866"; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+    g.font = "11px monospace"; g.fillStyle = "#8a96c8"; const sec = n / fs; for (let t = 0; t < sec; t += sec > 30 ? 10 : 5) { const x = t / sec * W; g.fillText(t + "s", x + 2, H - 3); }
+    for (const m of marks || []) { const x = m.sec / sec * W; g.strokeStyle = m.color; g.beginPath(); g.moveTo(x + .5, 0); g.lineTo(x + .5, H); g.stroke(); g.fillStyle = m.color; g.fillText(m.label, Math.min(W - 70, x + 3), 12 + (m.row || 0) * 12); }
+  }
+  function drawSpec(cv, samples, fs) {
+    const W = cv.width = 900, H = cv.height = 200, g = cv.getContext("2d"); g.fillStyle = "#05070f"; g.fillRect(0, 0, W, H);
+    if (samples.length < 2048) return;
+    const sp = XL.spectrogram(samples, fs, { win: 1024, hop: 512, maxHz: 8000, maxFrames: 900 }), off = document.createElement("canvas"); off.width = sp.rows.length; off.height = sp.bins;
+    const o = off.getContext("2d"), img = o.createImageData(off.width, off.height);
+    for (let x = 0; x < sp.rows.length; x++) for (let k = 0; k < sp.bins; k++) {
+      const v = Math.max(0, Math.min(1, (sp.rows[x][k] + 80) / 80)), p = ((sp.bins - 1 - k) * off.width + x) * 4;
+      img.data[p] = Math.round(255 * Math.min(1, v * 2.2)); img.data[p + 1] = Math.round(255 * Math.max(0, Math.min(1, v * 2.2 - 0.7))); img.data[p + 2] = Math.round(255 * (0.25 + 0.6 * Math.sin(v * Math.PI) * 0.8)); img.data[p + 3] = 255;
+    }
+    o.putImageData(img, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(off, 0, 0, W, H);
+    g.font = "11px monospace"; g.fillStyle = "#fff"; for (let hz = 1000; hz < sp.hz; hz += 1000) { const y = H - hz / sp.hz * H; g.fillText((hz / 1000) + "k", 2, y); g.fillStyle = "#ffffff30"; g.fillRect(0, y, W, 1); g.fillStyle = "#fff"; }
+  }
+  const pill = (cls, t) => '<span class="stage ' + cls + '">' + t + "</span>";
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+  function present(R) {
+    const st = R.stats, set = R.settings || {}, lines = [];
+    const proc = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((k) => set[k] === true);
+    // stage 1
+    const s1 = st.live ? pill("s-pass", "PASS") : pill("s-fail", "FAIL");
+    const s1t = "max " + f1(st.maxDb) + " dBFS, typical " + f1(st.medianDb) + ", quiet floor " + f1(st.floorDb) + ", peak " + f1(st.peakDb) + ", digital-zero blocks " + f1(st.zeroBlockShare * 100, 0) + "%, clipped samples " + st.clipped + "; " + f1(st.seconds) + " s at " + R.fs + " Hz; recorder " + R.recKind + (R.workletError ? " (worklet failed: " + R.workletError + ")" : "");
+    // stage 2
+    let s2, s2t;
+    if (R.mode === "voice") { s2 = pill("s-na", "N/A"); s2t = "voice test: no signal to recognise"; }
+    else {
+      const found = R.det.filter((d) => d.status === "FOUND");
+      s2 = found.length === R.det.length ? pill("s-pass", "PASS") : found.length ? pill("s-warn", "PARTLY") : st.live ? pill("s-fail", "FAIL") : pill("s-na", "NOT TESTABLE");
+      s2t = R.det.map((d) => d.name + ": " + d.status).join(", ") + (!found.length && st.live ? ". The microphone delivers samples but none of the chirps were recognised: voice processing, a speaker/mic filter or call mode may be removing them" + (proc.length ? " (granted: " + proc.join(", ") + " still ON)" : "") : "");
+    }
+    // stage 3
+    let s3, s3t;
+    if (R.mode === "voice") { s3 = pill("s-na", "N/A"); s3t = "voice test"; }
+    else if (R.mode === "listen") { const f = R.det.filter((d) => d.status === "FOUND"); s3 = pill("s-na", "N/A"); s3t = "no shared clock with the other phone: only the signal's presence and quality are meaningful here" + (f.length ? " (first heard at " + f.map((d) => d.name + " " + f1(d.lagSec, 2) + " s into the recording").join(", ") + ")" : ""); }
+    else { const f = R.det.filter((d) => d.status === "FOUND"); s3 = f.length ? pill("s-pass", "MEASURED") : pill("s-fail", "NONE"); s3t = f.length ? f.map((d) => d.name + ": heard " + f1(d.arrivalSec * 1000, 0) + " ms after it was scheduled; the browser's claim " + (R.claimMs == null ? "n/a" : f1(R.claimMs, 0) + " ms") + (R.claimMs == null ? "" : ", so the unexplained part (incl. the mic's own delay) is " + f1(d.arrivalSec * 1000 - R.claimMs, 0) + " ms")).join("; ") : "no signal was recognised, so no delay"; }
+    const s4 = pill("s-na", "N/A"), s4t = "nothing is applied on this page; it never changes any player offset";
+    const capLines = !R.cap ? [] : R.cap.available ? ["capture timestamps: " + R.cap.chunks + " chunks at " + R.cap.rate + " Hz, first chunk " + f1(R.cap.firstLagMs, 0) + " ms from now"].concat(R.cap.per.map((c) => "  " + c.name + ": " + (c.ok ? "FOUND in the capture-timestamped audio (" + c.nBursts + "/8 beeps, max timestamp jump " + f1(c.maxJumpMs) + " ms" + (c.loopMs != null ? ", loop by capture time " + f1(c.loopMs, 0) + " ms" : "") + ")" : "not found (" + c.why + ")"))) : ["capture timestamps: unavailable (" + R.cap.why + ")"];
+    const detRows = R.det.map((d) => "<tr><td>" + esc(d.name) + "</td><td>" + pill(d.status === "FOUND" ? "s-pass" : d.status === "REJECTED" ? "s-warn" : "s-fail", d.status) + "</td><td>" + (d.status === "FOUND" ? d.nBursts + "/8 beeps, peak/noise " + f1(d.trainZ, 0) + ", SNR " + f1(d.snrDb) + " dB, spread " + f1(d.spreadMs) + " ms" : esc(d.reason || "")) + "</td></tr>").join("");
+    const div = document.createElement("div"); div.className = "card";
+    const wavName = "xlisten-mictest-" + R.mode + "-" + R.stamp + ".wav";
+    div.innerHTML = "<h2>Run " + R.no + " &middot; " + esc(R.title) + "</h2><div class='hint'>" + esc(R.when) + "</div>" +
+      "<table><tr><td>1 Samples received</td><td>" + s1 + "</td><td>" + esc(s1t) + "</td></tr><tr><td>2 Signal recognised</td><td>" + s2 + "</td><td>" + esc(s2t) + "</td></tr><tr><td>3 Delay measured</td><td>" + s3 + "</td><td>" + esc(s3t) + "</td></tr><tr><td>4 Applied</td><td>" + s4 + "</td><td>" + esc(s4t) + "</td></tr></table>" +
+      (detRows ? "<table style='margin-top:8px'><tr><th>signal</th><th>result</th><th>detail (searched: " + esc(R.det[0].where) + ")</th></tr>" + detRows + "</table>" : "") +
+      "<canvas class='w'></canvas><canvas class='s'></canvas><div class='hint'>Top: waveform. Bottom: spectrogram 0&ndash;8 kHz, time to the right" + (R.marks.length ? "; coloured lines: where each recognised signal starts / was scheduled" : "") + ".</div>" +
+      "<div><a class='dl' download='" + wavName + "' href='" + R.wav + "'><button type='button'>Download WAV</button></a><button type='button' class='cp'>Copy report</button></div>" +
+      "<details><summary>Report (text) &mdash; what to send back</summary><pre class='rep'></pre></details>";
+    $("results").insertBefore(div, $("results").firstChild); cards.push({ div, wav: R.wav }); while (cards.length > 8) { const o = cards.shift(); URL.revokeObjectURL(o.wav); o.div.remove(); }
+    drawWave(div.querySelector("canvas.w"), R.samples, R.fs, R.marks); drawSpec(div.querySelector("canvas.s"), R.samples, R.fs);
+    div.querySelector(".rep").textContent = R.report;
+    div.querySelector(".cp").onclick = async () => { try { await navigator.clipboard.writeText(R.report); say("Report copied.", "good"); } catch (e) { const d = div.querySelector("details"); d.open = true; const sel = getSelection(), r = document.createRange(); r.selectNodeContents(div.querySelector(".rep")); sel.removeAllRanges(); sel.addRange(r); say("Copying is blocked here: the report is selected, use Copy from the menu.", "warn"); } };
+    window.__xlMicTestLast = R;
+  }
+  function reportText(R) {
+    const st = R.stats, set = R.settings || {}, L = [];
+    L.push("xlisten mic test run " + R.no + ": " + R.title + "  (" + R.when + ")");
+    L.push(envText());
+    L.push("mic request      " + (R.strict ? "strict {exact:false}" : "normal (false)") + (R.strictInfo && R.strictInfo.strict ? " -> " + (R.strictInfo.ok ? "ACCEPTED" : "REFUSED: " + (R.strictInfo.error ? R.strictInfo.error.name + (R.strictInfo.error.constraint ? " (constraint " + R.strictInfo.error.constraint + ")" : "") + " " + R.strictInfo.error.message : "?") + "; fell back to the normal request") : ""));
+    L.push("granted settings " + JSON.stringify(set));
+    L.push("  summary        " + AS.micReport(R.strictInfo, set));
+    if (R.caps) L.push("capabilities     echoCancellation " + JSON.stringify(R.caps.echoCancellation) + " noiseSuppression " + JSON.stringify(R.caps.noiseSuppression) + " autoGainControl " + JSON.stringify(R.caps.autoGainControl) + " latency " + JSON.stringify(R.caps.latency));
+    L.push("input label      " + (R.label || "?") + "   outputs seen: " + (R.outs.length ? R.outs.join(" | ") : "none listed"));
+    L.push("recorder         " + R.recKind + (R.workletError ? "   worklet error: " + R.workletError : "") + "   gaps " + R.gaps + " (max " + f1(R.maxGapMs) + " ms)");
+    L.push("stage 1 samples  " + (st.live ? "PASS" : "FAIL") + "  max " + f1(st.maxDb) + " dBFS, median " + f1(st.medianDb) + ", floor " + f1(st.floorDb) + ", peak " + f1(st.peakDb) + ", zero blocks " + f1(st.zeroBlockShare * 100, 0) + "%, clipped " + st.clipped + ", " + f1(st.seconds) + " s @ " + R.fs);
+    for (const d of R.det) L.push("stage 2 " + d.name.padEnd(9) + d.status + (d.status === "FOUND" ? "  " + d.nBursts + "/8 beeps, peak/noise " + f1(d.trainZ, 0) + ", SNR " + f1(d.snrDb) + " dB, spread " + f1(d.spreadMs) + " ms" + (d.arrivalSec != null ? ", arrived " + f1(d.arrivalSec * 1000, 0) + " ms after scheduled" : "") + (d.lagSec != null ? ", at " + f1(d.lagSec, 2) + " s" : "") : "  " + d.reason));
+    if (R.mode === "self") L.push("stage 3 claim     browser output-latency claim: outputLatency " + (R.claim.ol == null ? "n/a" : f1(R.claim.ol * 1000, 0) + " ms") + ", getOutputTimestamp " + (R.claim.ts == null ? "n/a" : f1(R.claim.ts * 1000, 0) + " ms") + ", baseLatency " + f1(R.claim.base * 1000, 0) + " ms  (Bluetooth: " + (R.btNote) + ")");
+    L.push("stage 4 applied  N/A (this page applies nothing)");
+    (R.capLines || []).forEach((l) => L.push(l));
+    return L.join("\n");
+  }
+
+  // ------------------------------------------------------------------ runs
+  async function finish(S, mode, title, names, plan, tStart, extra) {
+    S.end(); await sleep(250);                 // let the last chunks arrive
+    const a = AS.assemble(S.rec), fs = S.rec.fs, stats = XL.recStats(a.samples, fs);
+    const cap = capAnalysisSafe(S, names, mode, tStart, plan);   // independent of the detection below
+    let det = [], claim = { ol: null, ts: null, base: 0 }, claimMs = null;
+    if (mode !== "voice") {
+      claim = { ol: med(S.lat.map((x) => x.ol)), ts: med(S.lat.map((x) => x.ts)), base: S.c.baseLatency || 0 };
+      const cs = claim.ts != null ? claim.ts : claim.ol != null ? claim.ol : null; claimMs = cs == null ? null : cs * 1000;
+      det = detectAll(a, names, fs, mode === "self" ? plan : null, cs, tStart);
+    }
+    const marks = []; const colors = { sweep120: "#ffd166", sweep400: "#06d6a0", noise500: "#ef476f" };
+    det.forEach((d, i) => { if (d.status === "FOUND") marks.push({ sec: d.lagSec, color: colors[d.name], label: d.name, row: i }); });
+    if (mode === "self" && plan) plan.segs.forEach((s, i) => { const sec = tStart + s.offsetSec - a.t0; if (sec > 0) marks.push({ sec: sec + (claimMs || 0) / 1000, color: "#ffffff80", label: "claim " + s.name, row: 3 + i }); });
+    const now = new Date(), R = Object.assign({ no: ++runNo, mode, title, when: now.toString(), stamp: now.toISOString().replace(/[:.]/g, "-").slice(0, 19), stats, det, cap, capLines: [], fs, samples: a.samples, settings: S.settings, caps: S.caps, strict: S.strict, strictInfo: S.info, label: S.label, outs: S.outs, recKind: S.rec.kind, workletError: S.rec.workletError || null, gaps: a.gaps, maxGapMs: a.maxGapMs, marks, claim, claimMs, btNote: btNote(S.outs) }, extra || {});
+    R.capLines = !cap ? [] : cap.available ? ["capture times    " + cap.chunks + " chunks @ " + cap.rate + " Hz"].concat(cap.per.map((c) => "capture " + c.name.padEnd(9) + (c.ok ? "FOUND  " + c.nBursts + "/8 beeps, max jump " + f1(c.maxJumpMs) + " ms" + (c.loopMs != null ? ", loop by capture time " + f1(c.loopMs, 0) + " ms" : "") : "not found: " + c.why))) : ["capture times    unavailable: " + cap.why];
+    R.wav = AS.wavUrl(a.samples, fs); R.report = reportText(R);
+    S.close(); showEnv(); present(R);
+    return R;
+  }
+  function capAnalysisSafe(S, names, mode, tStart, plan) { try { return mode === "voice" ? capAnalysis(S, [], mode) : capAnalysis(S, names, mode, tStart, plan); } catch (e) { return { available: false, why: "error: " + e, per: [] }; } }
+  const btNote = (outs) => (outs.some((l) => /blue|a2dp|airpods|buds|car|headset/i.test(l)) ? "an output that looks like Bluetooth is listed: " + outs.join(" | ") : "no Bluetooth-looking output is listed (Chrome on Android often lists none; trust what YOU switched)");
+  function setBusy(b, which) { busy = b; for (const id of ["bVoice", "bListen", "bSelf", "bPlay"]) $(id).disabled = b; $("bListenStop").disabled = which !== "listen"; $("bPlayStop").disabled = which !== "play"; }
+  async function guard(which, fn) {
+    if (busy) return; stopFlag = false; setBusy(true, which);
+    try { await fn(); } catch (e) {
+      const n = e && e.name, msg = n === "NotAllowedError" ? "The microphone was refused (permission). Allow it in the browser's site settings and try again." : n === "NotFoundError" ? "No microphone was found." : n === "NotReadableError" ? "The microphone is in use by another app or could not be opened." : "Failed: " + (e && e.message || e);
+      say(msg + (n ? " [" + n + "]" : ""), "bad");
+    } finally { setBusy(false); }
+  }
+
+  $("bVoice").onclick = () => guard("voice", async () => {
+    say("Opening the microphone...");
+    const S = await openSession(); const stopM = meterLoop(S); say("Recording 6 s: say one two three and clap...");
+    for (let i = 0; i < 60 && !stopFlag; i++) await sleep(100);
+    stopM(); const R = await finish(S, "voice", "voice, level meter", [], null, 0); say("Done: " + (R.stats.live ? "the microphone delivers samples." : "no usable samples: stage 1 failed."), R.stats.live ? "good" : "bad");
+  });
+  $("bListen").onclick = () => guard("listen", async () => {
+    const names = namesFor(); say("Opening the microphone...");
+    const S = await openSession(), stopM = meterLoop(S), maxS = Math.max(10, Math.min(120, +$("lsec").value || 60)), t0 = perfNow();
+    if (SIM && SIM.playDuringListen) { const plan = buildPlan(S.c, names), p = startPlayback(S.c, plan, 1.0); setTimeout(() => { stopFlag = true; }, (plan.totalSec + 1 + 3) * 1000); }   // tests only: a "second phone" inside the simulated room
+    for (;;) { const el = (perfNow() - t0) / 1000; say("Listening (" + f1(el, 0) + " / " + maxS + " s). Play the signal on the other phone now; Stop when it is finished.", ""); if (stopFlag || el >= maxS) break; await sleep(200); }
+    stopM(); say("Analysing...");
+    const R = await finish(S, "listen", "listen for external chirps (" + names.join(", ") + ")", names, null, 0);
+    say("Done: " + R.det.map((d) => d.name + " " + d.status).join(", "), R.det.some((d) => d.status === "FOUND") ? "good" : "warn");
+  });
+  $("bListenStop").onclick = () => { stopFlag = true; };
+  $("bSelf").onclick = () => guard("self", async () => {
+    const names = namesFor(); say("Opening the microphone...");
+    const S = await openSession(), stopM = meterLoop(S), c = S.c, plan = buildPlan(c, names);
+    await sleep(400); const p = startPlayback(c, plan, 0.5);
+    const t0 = perfNow(), dur = plan.totalSec + 0.5 + 3;
+    while ((perfNow() - t0) / 1000 < dur) { say("Playing and recording " + f1((perfNow() - t0) / 1000, 0) + " / " + f1(dur, 0) + " s ...", ""); await sleep(250); }
+    stopM(); say("Analysing...");
+    const R = await finish(S, "self", "self-play (" + names.join(", ") + ")", names, plan, p.at);
+    say("Done: " + R.det.map((d) => d.name + " " + d.status).join(", "), R.det.some((d) => d.status === "FOUND") ? "good" : "warn");
+  });
+  $("bPlay").onclick = () => guard("play", async () => {
+    const c = getCtx(), names = namesFor(), plan = buildPlan(c, names), p = startPlayback(c, plan, 0.3); playing = p.src;
+    const t0 = perfNow(); let ended = false; p.src.onended = () => { ended = true; };
+    while (!ended && !stopFlag) { say("Playing " + names.join(" + ") + " (" + f1((perfNow() - t0) / 1000, 0) + " / " + f1(plan.totalSec, 0) + " s). Point this phone's speaker at the listening phone.", ""); await sleep(250); }
+    try { p.src.stop(); } catch (e) {} playing = null; say(stopFlag ? "Stopped." : "Played.", "good");
+  });
+  $("bPlayStop").onclick = () => { stopFlag = true; };
+
+  $("outinfo").textContent = "Current output: whatever this phone is playing to right now (speaker, or Bluetooth if connected). The result card shows what the browser claims about its delay.";
+  window.__xlMicTest = { feat, getCtx, buildPlan, detectAll, classify };
+})();
+</script>
+</body>
+</html>

@@ -129,6 +129,15 @@ Minus (−) means the phone plays later (the sound is early).
   phones tend to run ahead of a Pi sound card or FM chain). Every phone gets it automatically; per-phone Bluetooth tuning is on top of it.
 - *Auto-sync (Beta)* under the Timing box is an extra: on a Bluetooth speaker it only advises (see `docs/20`).
 
+## 6. Microphone test (does this phone hear its own beeps?)
+Open `/mic-test.html` on the same address as the player (use the **https** one, port 8443, otherwise the browser refuses the microphone). It is also linked under *Details* in the Auto-sync box. It does not use the show, the sync engine or any offset, and nothing is uploaded or applied. Run in this order and press **Copy report** / **Download WAV** on each result:
+1. **Record my voice** (6 s): the level bar must move. If the card says stage 1 FAIL the phone is not giving the browser microphone samples at all.
+2. **Self-play with Bluetooth OFF** (phone speaker): the phone plays the chirps and listens. Stage 2 says whether each of the three test signals was recognised. **The most useful thing to send back is the WAV and report of a self-play run with Bluetooth OFF where the chirps were NOT found** (stage 1 PASS, stage 2 FAIL): it shows whether Android's voice processing is removing them.
+3. **Self-play with Bluetooth ON** (audio going to the speaker/car): same, and send it too.
+4. **Strict microphone request** (setting at the top) and then the normal one, same test: the report shows whether the browser accepted or refused `{exact:false}` and which echo-cancellation / noise-suppression / auto-gain flags were granted.
+5. Optional: **listen for external chirps** on this phone while a second phone presses **Play test signal**; and the same page in Firefox on the same phone (Firefox has no capture-timestamp reader, the rest works).
+Test signals: the short sweep Auto-sync uses today, a longer low sweep and a coded-noise burst; "compare all three" runs them in one go (about 30 s). Auto-sync itself can be told to use another one by adding `&signal=sweep400` or `&signal=noise500` (and `&mic=strict`) to the player address.
+
 ## Options
 | Option | Default | Meaning |
 |---|---|---|
