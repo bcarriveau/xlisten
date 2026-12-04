@@ -112,9 +112,10 @@ repository.
 ## 5. Timing: match your speakers (two settings, set once)
 Plus (+) always means **the phone plays EARLIER**. Use it when the sound is **late** (it comes after the lights, the radio or the speakers).
 Minus (−) means the phone plays later (the sound is early).
-- **Per phone (visitors, by ear):** *Timing* on the player page. Phone speaker: 0. **Bluetooth speaker / car:** tap the button (+260 ms), then
-  +5 / +50 until a drum hit sounds like **one** hit (a double hit = still off). The phone remembers it for each speaker (phone speaker vs
-  Bluetooth) and restores it when the output changes. Reason: browsers under-report Bluetooth delay (on Android Chrome by about a quarter of a second).
+- **Per phone (visitors, by ear):** *Timing* on the player page. **Start at 0** on every output: the phone already corrects for its own
+  speaker and, in tests on Android Chrome, for a Bluetooth speaker too. Only if it still sounds off, use +5 / +50 (sound late) or −5 / −50
+  (sound early) until a drum hit sounds like **one** hit (a double hit = still off). The phone remembers it for each speaker (phone speaker vs
+  Bluetooth) and restores it when the output changes.
 - **Whole show (you, the host): `global_offset_ms`** (add-on option below, also shown on `status.html`). Use it **only** if your FM radio or
   street speakers are not in time with the lights/show. To measure it: put a phone on its **own speaker** at timing 0 right next to the radio.
   If the phone is **ahead** of the radio (the radio sounds later), enter a **negative** number (phones play later); if the phone is **behind**,

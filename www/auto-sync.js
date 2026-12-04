@@ -71,6 +71,51 @@
   // Chunks -> one Float32Array on a continuous time base; t0 = context time of sample 0.
   // Overlapping chunks are TRIMMED (the first copy wins); gaps become silence and are counted (0.6.2: the 0.6.0 version copied an
   // overlapping chunk whole at the wrong place and threw "offset is out of bounds" / shifted the audio).
+  // 0.6.6: Chrome's estimated CAPTURE time of each microphone buffer (MediaStreamTrackProcessor -> AudioData.timestamp, page-relative
+  // like performance.now() where Chrome exposes it).  Read on a clone of the same mic track, beside the Web Audio recorder.
+  function startCaptureTap(stream) {
+    const P = root.MediaStreamTrackProcessor;
+    if (typeof P !== "function") return { available: false, why: "MediaStreamTrackProcessor not supported" };
+    const tr0 = stream && stream.getAudioTracks && stream.getAudioTracks()[0];
+    if (!tr0) return { available: false, why: "no microphone track" };
+    const T = { available: true, chunks: [], firstLagMs: null, stop: null, err: null };
+    let clone = null, reader = null, stopped = false;
+    try { clone = tr0.clone(); reader = new P({ track: clone }).readable.getReader(); } catch (e) { try { clone && clone.stop(); } catch (x) {} return { available: false, why: "processor failed: " + e }; }
+    (async () => {
+      try {
+        while (!stopped) {
+          const r = await reader.read(); if (r.done) break; const ad = r.value;
+          try {
+            const n = ad.numberOfFrames, buf = new Float32Array(n);
+            ad.copyTo(buf, { planeIndex: 0, format: "f32-planar" });
+            if (T.firstLagMs == null) T.firstLagMs = perfNow() - ad.timestamp / 1000;   // page-relative timestamps are within ~0.5 s of now
+            if (T.chunks.length < 4000) T.chunks.push({ ts: ad.timestamp / 1000, sr: ad.sampleRate, data: buf });
+          } finally { ad.close(); }
+        }
+      } catch (e) { T.err = String(e); }
+    })();
+    T.stop = () => { stopped = true; try { reader.cancel(); } catch (e) {} try { clone.stop(); } catch (e) {} };
+    return T;
+  }
+  // Where the beeps start in the capture-timestamped audio: returns the estimated capture time (performance.now() ms) of the first beep.
+  function captureArrival(T, train, fs, expectPerf) {
+    if (!T || !T.available) return { ok: false, why: (T && T.why) || "not available" };
+    if (T.err) return { ok: false, why: "reader error: " + T.err };
+    if (!T.chunks.length) return { ok: false, why: "no audio from the processor" };
+    if (!(Math.abs(T.firstLagMs) < 3000)) return { ok: false, why: "timestamps are not page-relative (" + Math.round(T.firstLagMs) + " ms off)" };
+    const sr = T.chunks[0].sr; if (sr !== fs) return { ok: false, why: "processor rate " + sr + " Hz differs from " + fs + " Hz" };
+    let n = 0; for (const c of T.chunks) n += c.data.length;
+    const all = new Float32Array(n), starts = []; let o = 0, maxJumpMs = 0;
+    for (let i = 0; i < T.chunks.length; i++) {
+      const c = T.chunks[i]; starts.push(o); all.set(c.data, o); o += c.data.length;
+      if (i) { const want = T.chunks[i - 1].ts + T.chunks[i - 1].data.length / sr * 1000; maxJumpMs = Math.max(maxJumpMs, Math.abs(c.ts - want)); }
+    }
+    const idx0 = (expectPerf - T.chunks[0].ts) / 1000 * sr;
+    const m = XL.locateTrain(all, sr, train, { searchLo: Math.max(0, idx0 - 0.3 * sr), searchHi: idx0 + 2.0 * sr });
+    if (!m.ok) return { ok: false, why: "beeps not found in the capture-timestamped audio (" + ((m.reasons && m.reasons[0]) || "?") + ")" };
+    let k = 0; while (k + 1 < starts.length && starts[k + 1] <= m.lagSamples) k++;
+    return { ok: true, perf: T.chunks[k].ts + (m.lagSamples - starts[k]) / sr * 1000, maxJumpMs, nBursts: m.nBursts, chunks: T.chunks.length };
+  }
   function assemble(rec) {
     const ch = rec.chunks.slice().sort((a, b) => a.t - b.t), fs = rec.fs;
     if (!ch.length) return { samples: new Float32Array(0), t0: 0, fs, gaps: 0, maxGapMs: 0, gapMs: 0, overlaps: 0, maxOverlapMs: 0 };
@@ -116,8 +161,17 @@
     async _openMic() {
       if (this.d.simRoom) { const st = this.d.simRoom.micSettings || {}; return { stream: null, note: "simulated room", settings: st, requested: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: { ideal: 0 } }, retried: st.echoCancellation === true ? "still on" : false, label: "", outLabels: [], processing: st.echoCancellation === true || st.noiseSuppression === true || st.autoGainControl === true }; }
       const base = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: { ideal: 0 } };
-      let stream = await navigator.mediaDevices.getUserMedia({ audio: base });
-      let note = "", pick = null, btOut = false, outLabels = [];
+      // 0.6.6: on Android below 12, Chrome selects a "communication device" whenever a mic opens, and the default choice prefers a
+      // Bluetooth headset (it starts Bluetooth SCO = call mode).  When the phone's own microphone is already known (permission given
+      // before), open it directly instead of opening the default first.
+      let stream = null, direct = false;
+      try {
+        const d0 = await navigator.mediaDevices.enumerateDevices();
+        const p0 = d0.some((x) => x.kind === "audioinput" && x.label) ? XL.pickMic(d0) : null;
+        if (p0 && p0.deviceId && !p0.btOnly) { stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ deviceId: { exact: p0.deviceId } }, base) }); direct = true; }
+      } catch (e) { stream = null; }
+      if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: base });
+      let note = direct ? "opened the phone's own microphone directly" : "", pick = null, btOut = false, outLabels = [];
       try {
         const devs = await navigator.mediaDevices.enumerateDevices();
         pick = XL.pickMic(devs);
@@ -219,7 +273,7 @@
       const cls = latMs == null ? "?" : latMs < 90 ? "local" : "bt";   // two classes only: Chrome's claim for one Bluetooth speaker varies 190-310 ms between runs
       return (outLabels && outLabels.length ? outLabels.slice().sort().join("|") : "unnamed") + "#" + cls;
     }
-    static routeKey() { return "phonesync.offByRoute.v2"; }
+    static routeKey() { return "phonesync.offByRoute.v3"; }   // 0.6.6: v2 held the +260 Bluetooth preset, which was wrong (0 is right): dropped
     static saveRouteOffset(engine, sig, ms) { try { const o = JSON.parse(root.localStorage.getItem(AutoSync.routeKey()) || "{}"); o[engine + "@" + sig] = { ms, t: Date.now() }; root.localStorage.setItem(AutoSync.routeKey(), JSON.stringify(o)); } catch (e) {} }
     static loadRouteOffset(engine, sig) { try { const o = JSON.parse(root.localStorage.getItem(AutoSync.routeKey()) || "{}"); return o[engine + "@" + sig] || null; } catch (e) { return null; } }
     // state of the microphone track right now (call BEFORE _closeMic)
@@ -421,7 +475,11 @@
         micReportedMs: mic && mic.settings && typeof mic.settings.latency === "number" ? rnd(mic.settings.latency * 1000) : null, mic: (mic && mic.label) || "", echoCancel: mic && mic.settings ? mic.settings.echoCancellation : null, micSettings: AutoSync.settingsLine(mic && mic.settings), micRequested: mic && mic.requested ? AutoSync.settingsLine(Object.assign({}, mic.requested, { latency: mic.requested.latency && mic.requested.latency.ideal })) : null, micRetried: mic ? String(mic.retried || false) : null, micProcessing: !!(mic && mic.processing), spreadMs: rnd(R.spreadMs), claimSource: b.claim || null,
         route: rt.before ? { beforeMs: rnd(rt.before.med), openMs: rnd(rt.open && rt.open.med), duringMs: results.map((r) => rnd(r.latMedMs)), afterMs: rnd(rt.after && rt.after.med), deltaMs: rnd(rt.deltaMs), stepMs: rnd(rt.stepMs), eventsBefore: rt.eventsBefore, eventsDuring: rt.eventsDuring, verifiable: rt.verifiable, changed: rt.changed, state: rt.changed ? "changed" : rt.verifiable ? "stable" : "unverified" } : null,
         recorder: b.recKind || null, overlaps: results.reduce((a, r) => a + (r.overlaps || 0), 0), gaps: results.reduce((a, r) => a + (r.gaps || 0), 0), maxGapMs: rnd(Math.max.apply(null, [0].concat(results.map((r) => r.maxGapMs || 0)))),
-        confidence: R.confidence || null, rivalRatio: rnd(b.measure && b.measure.rivalRatio), alts: b.measure && b.measure.alts ? b.measure.alts.map((x) => (x.dMs > 0 ? "+" : "") + x.dMs + " ms (" + x.n + "/8, " + x.pw + ")").join("; ") : null, readings: R.readings ? R.readings.map(rnd) : null };
+        confidence: R.confidence || null, capTs: (() => { const cs = results.map((r) => r.capTs).filter(Boolean); if (!cs.length) return null; const ok = cs.filter((c) => c.available);
+          return ok.length ? { available: true, loops: cs.map((c) => (c.available ? rnd(c.captureLoopMs) : "x")), deltas: cs.map((c) => (c.available ? rnd(c.graphMinusCaptureMs) : "x")), maxJumpMs: rnd(Math.max.apply(null, ok.map((c) => c.maxJumpMs || 0))) } : { available: false, why: cs[0].why }; })(),
+        callShift: (() => { const dur = results.map((r) => r.latMedMs).filter((x) => x != null).sort((x, y) => x - y); if (!rt.before || rt.before.med == null || !dur.length) return null;
+          const sh = rt.before.med - dur[dur.length >> 1]; return { shiftMs: rnd(sh), correctedResidualMs: rnd(avg("rawMs") - sh) }; })(),
+        rivalRatio: rnd(b.measure && b.measure.rivalRatio), alts: b.measure && b.measure.alts ? b.measure.alts.map((x) => (x.dMs > 0 ? "+" : "") + x.dMs + " ms (" + x.n + "/8, " + x.pw + ")").join("; ") : null, readings: R.readings ? R.readings.map(rnd) : null };
     }
 
     // ---- own chirps -----------------------------------------------------------------------------------------------------
@@ -434,6 +492,9 @@
       // simulated acoustic path (tests): speaker -> delay -> noise -> microphone
       if (d.simRoom) { simTap = this._simMicStream(ctx, d.simRoom); stream = simTap.stream; }
       rec = await startRecorder(ctx, stream, simTap && simTap.out);
+      let capStream = stream;
+      if (d.simRoom && d.simRoom.capTs && simTap && simTap.out) { try { const dst = ctx.createMediaStreamDestination(); simTap.out.connect(dst); capStream = dst.stream; } catch (e) {} }
+      const capTap = (!d.simRoom || d.simRoom.capTs) ? startCaptureTap(capStream) : { available: false, why: "simulated room" };
       try {
         this._say("Hold the phone near the speaker you listen on. Beeps are playing...", 0.15);
         await sleep(350); this._check();
@@ -483,6 +544,15 @@
         if (!m.ok) { A.level = "low"; A.reasons = m.reasons.length ? m.reasons : ["could not find the beeps"]; return A; }
         const raw = (a.t0 + m.lagSamples / fs - claimArrival) * 1000;   // mic arrival minus when the engine believed it audible
         A.engineClaimMs = A.outLatMs || 0; A.loopMs = raw + A.engineClaimMs;   // loop = scheduled start -> heard by the microphone
+        try {   // 0.6.6, informational only: the same beeps timed with Chrome's capture timestamps instead of the Web Audio graph's clock
+          if (capTap.stop) capTap.stop();
+          const offs = maps.ctx.map((c, i) => maps.perf[i] - c * 1000).sort((x, y) => x - y);
+          const gw = (t) => t * 1000 + offs[offs.length >> 1];   // wall time (performance.now) at which the graph processes ctx time t
+          const E = gw(claimArrival);                            // when the engine believes the first beep was audible
+          const ca = offs.length ? captureArrival(capTap, train, fs, E) : { ok: false, why: "no clock map" };
+          A.capTs = ca.ok ? { available: true, captureLoopMs: ca.perf - E, graphMinusCaptureMs: gw(a.t0 + m.lagSamples / fs) - ca.perf, maxJumpMs: ca.maxJumpMs, chunks: ca.chunks, nBursts: ca.nBursts }
+            : { available: false, why: ca.why };
+        } catch (e) { A.capTs = { available: false, why: "error: " + e }; }
         A.btLikely = (A.outLatMs || 0) >= 90 || !!(mic && mic.btOut) || !!(d.simRoom && d.simRoom.btOut);
         const lat = this._micLatency(mic.settings, ctx, mic.label); const lIn = lat.ms;
         const dec = XL.decideOwn(Object.assign({ rawMs: raw }, m), micMode ? { lInMs: 0, lInSource: "measured", btLikely: true, minMs: -50, maxMs: 700 }
@@ -491,7 +561,7 @@
         if (mic.settings && mic.settings.echoCancellation === true) { dec.reasons.push("this phone keeps echo cancellation on, which can hide its own beeps"); }
         Object.assign(A, dec, { rawMs: raw, claim: claimNote, lInMs: micMode ? 0 : lIn, lInSource: micMode ? "-" : lat.source });
         return A;
-      } finally { if (sampler) clearInterval(sampler); if (latT) clearInterval(latT); if (probeT) clearInterval(probeT); try { rec.stop(); } catch (e) {} this._mute(false); if (simTap) simTap.close(); }
+      } finally { if (capTap && capTap.stop) capTap.stop(); if (sampler) clearInterval(sampler); if (latT) clearInterval(latT); if (probeT) clearInterval(probeT); try { rec.stop(); } catch (e) {} this._mute(false); if (simTap) simTap.close(); }
     }
 
     // ---- listen to the radio / show speakers ----------------------------------------------------------------------------------

@@ -44,11 +44,7 @@
 
   <div class="card" id="timing">
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
-    <p class="hint" id="offhelp" style="margin:6px 0 10px">Sound <b>late</b> (behind the lights or the radio)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. Listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. The phone remembers the setting for each speaker.</p>
-    <div class="row" id="offpresets">
-      <button type="button" id="offphone">Phone speaker<br><small>0 ms</small></button>
-      <button type="button" id="offbt" style="background:#2b5fd9">Bluetooth speaker / car<br><small>+260 ms, then fine-tune</small></button>
-    </div>
+    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>: the phone already corrects for its own speaker and for Bluetooth speakers or a car. Only if it still sounds off: sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. Listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. The phone remembers the setting for each speaker.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
     <div id="offpanel">
       <div id="offbar" aria-hidden="true"><i id="offtick"></i><i id="offdot"></i></div>
@@ -411,6 +407,8 @@
       "residual         " + fmt(D.residualMs) + "   (raw loop - engine claim)",
       "mic delay used   " + fmt(D.inMs) + "   (" + (D.inSource || "n/a") + ")" + (D.micReportedMs != null ? "   track reports " + fmt(D.micReportedMs) : ""),
       "measured         " + fmt(D.measuredMs) + "   (residual - " + (D.btLikely ? "this phone's own speaker, measured with Bluetooth off" : "mic delay") + ")",
+      "capture times    " + (!D.capTs ? "n/a" : D.capTs.available ? "yes: loop by capture time " + D.capTs.loops.join(" / ") + " ms, graph minus capture " + D.capTs.deltas.join(" / ") + " ms (max jump " + fmt(D.capTs.maxJumpMs) + ")" : "no (" + D.capTs.why + ")") + "   (informational, not applied)",
+      "call-mode shift  " + (D.callShift ? "output delay fell " + fmt(D.callShift.shiftMs) + " when the mic opened; residual corrected for it " + fmt(D.callShift.correctedResidualMs) + "   (informational, not applied)" : "n/a"),
       "other peaks      " + (D.alts || "n/a") + "   (candidate alignments relative to the chosen one: beeps matched, strength)",
       "applied          " + (D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
       "bluetooth guess  " + (D.btLikely ? "yes" : "no") + "   ctx " + D.ctxRate + " Hz  base " + fmt(D.baseLatMs) + "  out " + fmt(D.ctxOutLatMs),
@@ -469,7 +467,13 @@
   $("calagain").addEventListener("click", () => startCal("auto"));
   $("calundo").addEventListener("click", () => { if (calPrev != null) { setOff(calPrev); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
   // ---- timing per output (0.6.5): by-ear settings are remembered for each speaker (phone speaker vs Bluetooth / car) ----------------------
-  const BT_PRESET_MS = 260;   // Bluetooth speakers/cars: Chrome under-reports their delay; real phone + BT speaker needed about +265 beyond the engine's own compensation (by ear). Fine-tune with +5/+50.
+  // 0.6.6: no Bluetooth preset.  0.6.5 had a one-tap +260 (from a 0.6.4 by-ear reading); on the same phone and speaker 0 turned out right.
+  try {   // one time: an offset of exactly +260 can only have come from that button; put it back to 0
+    if (!localStorage.getItem("phonesync.btPresetCleared")) {
+      localStorage.setItem("phonesync.btPresetCleared", "1"); localStorage.removeItem("phonesync.offByRoute.v2");
+      if (localStorage.getItem(OFF_KEY + "." + offEngine()) === "260") { setOff(0); routeMsg("Timing reset to 0 (the old +260 Bluetooth button was wrong: 0 is right on Bluetooth too)."); }
+    }
+  } catch (e) {}
   const routeLatMs = () => (window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null));
   let curRoute = null, routePoll = null, routeCand = null;
   function routeMsg(text, undoMs) {
@@ -494,7 +498,7 @@
     const saved = XLAutoSync.AutoSync.loadRouteOffset(offEngine(), r.sig);
     if (saved) { if (saved.ms !== curOff()) { const was = curOff(); setOff(saved.ms); routeMsg("Using the timing you set for this speaker: " + sgn(saved.ms) + " ms.", was); } return; }
     if (r.cls === "local" && prev && prev.cls === "bt" && curOff() !== 0) { const was = curOff(); setOff(0); routeMsg("Back on the phone speaker: timing set to 0.", was); }
-    else if (r.cls === "bt" && curOff() === 0) routeMsg("Bluetooth speaker or car detected. Tap \u201cBluetooth speaker / car\u201d (+260) for a starting point, then fine-tune with +5 / +50 by ear.");
+    else if (r.cls === "bt" && curOff() === 0) routeMsg("Bluetooth speaker or car detected. Start at 0; fine-tune with +5 / +50 by ear only if the drum hits sound doubled.");
   }
   function startRouteWatch() {
     curRoute = null; routeCand = null; clearInterval(routePoll);
@@ -508,8 +512,6 @@
   }
   function stopRouteWatch() { clearInterval(routePoll); routePoll = null; }
   try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => { setTimeout(() => { if (on) routeChanged(); }, 1500); }); } catch (e) {}
-  $("offphone").addEventListener("click", () => userSet(0));
-  $("offbt").addEventListener("click", () => userSet(BT_PRESET_MS));
   window.__xlRouteChanged = routeChanged;
 
   function setOff(v) {

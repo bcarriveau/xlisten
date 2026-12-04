@@ -213,7 +213,7 @@ const runCal = async (page, mode, waitMs) => {
     o = await open(browser, ANDROID, { extraDelayMs: 150, noise: 0.01, gain: 0.5 });
     await o.page.click("#go"); await o.page.waitForTimeout(6000);
     r = await runCal(o.page, "own");
-    const trace = await o.page.evaluate(() => window.__xlTraceLog), saved = await o.page.evaluate(() => localStorage.getItem("phonesync.offByRoute.v2"));
+    const trace = await o.page.evaluate(() => window.__xlTraceLog), saved = await o.page.evaluate(() => localStorage.getItem("phonesync.offByRoute.v3"));
     console.log(`0.6.2 normal run: ok=${r.ok} level=${r.level} attempts=${r.attempts} offset=${r.offsetMs} confidence=${JSON.stringify(r.confidence)} trace=${trace.join(">")} saved=${saved}`);
     check(r.ok && r.offsetMs > 100 && r.offsetMs < 180, "a sensible +150 ms is applied (" + r.offsetMs + ")");
     check(r.attempts >= 2, "at least two independent readings were taken (" + r.attempts + ")");
@@ -305,16 +305,18 @@ const runCal = async (page, mode, waitMs) => {
   // ---- 0.6.5: by-ear tuning is remembered per output (phone speaker vs Bluetooth/car), restored when the output changes ---------------
   if (only === "byear") {
     const { ctx, page } = await open(browser, ANDROID, null, null);
-    await page.addInitScript(() => { window.__xlSimOutLat = 40; });
+    await page.addInitScript(() => { window.__xlSimOutLat = 40; if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); localStorage.setItem("phonesync.offsetMs.webaudio", "260"); localStorage.setItem("phonesync.offByRoute.v2", "{}"); localStorage.removeItem("phonesync.btPresetCleared"); } });
     await page.goto(`http://127.0.0.1:${PORT}/`);
     await page.click("#go"); await page.waitForTimeout(4500);
     const off = () => page.evaluate(() => document.getElementById("offv").dataset.ms | 0), msg = () => page.evaluate(() => document.getElementById("routemsg").textContent);
     const lat = async (ms) => { await page.evaluate((m) => { window.__xlSimOutLat = m; }, ms); await page.waitForTimeout(6500); };
-    check((await off()) === 0, "starts at 0 on the phone speaker");
+    check((await off()) === 0, "starts at 0 on the phone speaker (an old +260 preset value is reset once)");
+    check(await page.evaluate(() => localStorage.getItem("phonesync.offByRoute.v2") === null), "old per-speaker values (v2, held the +260 preset) are removed");
     await lat(200);
     check((await off()) === 0 && /Bluetooth/.test(await msg()), "Bluetooth detected (no saved timing): hint shown, nothing changed: \"" + (await msg()) + "\"");
-    await page.click("#offbt"); const p50 = await off(); await page.click("[data-d='50']"); await page.click("[data-d='50']"); await page.click("[data-d='5']");
-    check(p50 === 260 && (await off()) === 365, "Bluetooth button = one-tap +" + p50 + ", then +5/+50 fine-tune -> " + (await off()));
+    check(await page.evaluate(() => !document.getElementById("offbt")), "no big Bluetooth preset any more (0.6.6: 0 is right on Bluetooth too)");
+    for (const d of ["50", "50", "50", "50", "50", "50", "50", "5", "5", "5"]) await page.click(`[data-d='${d}']`);
+    check((await off()) === 365, "+5/+50 fine-tune -> " + (await off()));
     await lat(40);
     check((await off()) === 0 && /phone speaker/.test(await msg()), "back on the phone speaker: timing returns to 0 (\"" + (await msg()) + "\")");
     await lat(200);
@@ -337,6 +339,19 @@ const runCal = async (page, mode, waitMs) => {
     }
     check(Math.abs((raws[600] - raws[230]) - 370) < 30, `600 ms route is 370 ms later than 230 ms (${(raws[600] - raws[230]).toFixed(1)})`);
     check(Math.abs((raws[900] - raws[230]) - 670) < 30, `900 ms route is 670 ms later than 230 ms (${(raws[900] - raws[230]).toFixed(1)})`);
+  }
+  // ---- 0.6.6: capture timestamps (MediaStreamTrackProcessor) on the same mic stream: feature-detected, informational only -----------------
+  if (only === "capts") {
+    const { ctx, page } = await open(browser, ANDROID, { extraDelayMs: 230, noise: 0.01, gain: 0.5, capTs: true }, `http://127.0.0.1:${PORT}/`);
+    const has = await page.evaluate(() => typeof MediaStreamTrackProcessor);
+    const r = await runCal(page, "auto", 150000);
+    const dbg = await page.evaluate(() => document.getElementById("caldbg").textContent);
+    console.log(`MediaStreamTrackProcessor: ${has}; raw=${r.rawMs && r.rawMs.toFixed(1)} capTs=${JSON.stringify(r.debug && r.debug.capTs)} callShift=${JSON.stringify(r.debug && r.debug.callShift)}`);
+    console.log("  " + (dbg.split("\n").filter((l) => /capture times|call-mode/.test(l)).join("\n  ")));
+    check(r.rawMs != null && r.error == null, "the beep measurement still works with the capture tap running");
+    check(/capture times/.test(dbg), "Details shows the capture-time line");
+    if (has === "function") check(r.debug && r.debug.capTs && (r.debug.capTs.available || r.debug.capTs.why), "capture path reports a result or a reason");
+    await ctx.close();
   }
   // ---- listen to a radio: the phone mutes itself for the second half ---------------------------------------------------------------------------
   if (only === "listen") {   // needs non-periodic music (made automatically): run with --only listen
