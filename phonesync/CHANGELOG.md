@@ -1,3 +1,7 @@
+## Documentation refresh — 0.6.29 preview (no runtime change)
+
+- Refresh install, importer, cellular access, session-only calibration and field verification. Label historical captures and illustrative UI references.
+
 ## 0.6.29 — preview: explicit acoustic timing trial when Chrome disagrees
 
 - Offer a reversible session-only timing trial on strong independent acoustic readings when conflicting Chrome latency estimates prevent automatic application. Never auto-apply the uncertain result.

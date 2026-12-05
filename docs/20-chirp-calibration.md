@@ -1,4 +1,26 @@
-# 20. One-tap Auto-sync (chirp + microphone): design and what was tested
+# 20. Auto-sync: current behavior and development history
+
+## Current behavior — 0.6.29
+
+The historical sections below document past designs, not current instructions. Use trusted HTTPS; park, disconnect the vehicle/speaker, and measure Step 1 using the phone speaker. Reconnect and listen, then run Step 2. Capture-based total = mean of two independent capture loops − saved speaker loop + speaker claim. Do not add network ping or subtract Chrome's current estimate again.
+
+When acoustic measurements agree closely but browser claims conflict, a reversible **Try measured timing** option may appear. Requires strong two-signal readings (≤5 ms spread), valid baseline, steady pre/post probes, corroborating post-mic claim, and no detected device changes. Tap within 60 seconds; wait four seconds and confirm only when audio matches the lights. Undo is available. Weak measurements remain rejected. A reported “call mode” latency drop does not establish a physical Bluetooth profile change.
+
+Step 1 stays saved; Step 2 is session-only. Refresh, stop/restart or reconnect audio requires Step 2 again. No saved vehicle timing restore. Standard element playback may advise rather than apply. Microphone samples are processed locally; WAV export is optional and user initiated.
+
+![Illustrative current trial interface](images/autosync-trial-reference.svg)
+
+### Field evidence — December 5, 2026
+
+| Capture loops | Total | Outcome |
+|---|---:|---|
+| 483.5 / 487.4 ms | 486.5 ms | Claim comparison rejected |
+| 479.4 / 480.8 ms | 481.2 ms | Cellular; no automatic application |
+| 484.4 / 479.7 ms | 483.2 ms | Cellular, phone wired to PC; 483 ms trial offered, audible sync confirmed |
+
+Baseline 23.2 ms; speaker claim 24.3 ms. Latest test: no device-change events, 4.6 ms spread. Totals span 5.3 ms, which measures repeatability, not absolute sync error. Wireless Android Auto, iPhone/CarPlay and long-run cellular playback remain unverified. See [release validation](22-release-validation.md).
+
+## Historical design notes (0.6.0 onward)
 
 **Short version.** *Adjust timing -> Auto-sync timing* plays 8 short beeps through the **same output the show uses**
 (phone speaker, Bluetooth, car), records them with the microphone, finds them and sets the timing offset. It needs the

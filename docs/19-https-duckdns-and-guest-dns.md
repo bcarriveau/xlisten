@@ -1,10 +1,10 @@
-# 19. HTTPS with DuckDNS, and the guest-Wi-Fi DNS record (the one path)
+# 19. HTTPS with DuckDNS, and the guest-Wi-Fi DNS record
 
 Why: a phone only lets a web page use its **microphone** on a secure page (`https://`). Auto-sync (the one-tap chirp
 calibration, `docs/20`) needs the mic, so the player must be reachable over https with a certificate the phone trusts.
 Plain `http://<HA-IP>:8099/` keeps working for listening; it just says "Auto-sync needs the secure link".
 
-No port forwarding, no open ports on the UDM Pro: the certificate is proved over DNS (Let's Encrypt DNS-01), and the
+For local-only use, no port forwarding or open WAN ports are needed: the certificate is proved over DNS (Let's Encrypt DNS-01), and the
 guest Wi-Fi's DNS points the name at the Home Assistant box's *private* address.
 
 Placeholders used below: `<yourname>.duckdns.org` is your DuckDNS name, `<HA-IP>` is the Home Assistant box's LAN IP.
@@ -67,12 +67,15 @@ the plain-http fallback). Nothing else, and nothing to the FPP Pi. If the Pi is 
 Phones that ignore the gateway's DNS (Android *Private DNS* set to a hostname, a VPN, iCloud Private Relay) cannot resolve
 the name. For them either turn that off, or additionally publish the same name at DuckDNS with the HA **private** IP
 (DuckDNS app option `ipv4: <HA-IP>`); some routers drop such public answers ("DNS rebinding protection"), which is why the
-local record above is the main path.
+local record above is the main path. **Never publish the private IP in public DNS for cellular mode.** See doc 21.
 
 ## Step 5: check it, from a phone on the guest Wi-Fi
 1. Open `https://<yourname>.duckdns.org:8443/`. A padlock and no warning means the certificate and DNS are right.
-2. Tap the big button, then **Adjust timing → Auto-sync timing**. If it says "needs the secure link" you are on plain http.
+2. Tap the big button, then **Timing → Auto-sync (Beta)**. If it says "needs the secure link" you are on plain http.
 3. QR code: print `https://<yourname>.duckdns.org:8443/` (`/qr.html` on the add-on makes one).
+
+## Optional cellular access
+Keep the local DNS record, set public DuckDNS to your WAN IP, enable `cellular_enabled: true` and `public_https_port: 8444`. Forward only WAN TCP 8443 → HA TCP 8444 after verifying the restricted listener. See [full setup and acceptance checklist](21-cellular-access.md).
 
 ## What does not need HTTPS
 Listening, Adjust timing, status and the show itself. Only the microphone (and the screen Wake Lock) need the secure link.

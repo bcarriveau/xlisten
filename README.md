@@ -1,61 +1,49 @@
-# fpp-phone-sync
+# xListen (FPP Phone Sync)
 
-Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
-A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
+Show audio on visitors' phones, synchronized with Falcon Player (FPP) 9.5 and newer. Scan a QR code and listen in a browser — no visitor app, account, cloud audio service or subscription. Local Wi-Fi is the default; optional cellular access uses the Home Assistant add-on, a trusted HTTPS certificate and a restricted port forward.
 
-## Where we are (v0.6.14 diagnostic)
+## Current development preview — 0.6.29
 
-**Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
-run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.14** (the FPP plugin stays 0.5.0).
+FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.29. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
 
-| Area | State |
+| Feature | Status |
 |---|---|
-| FPP plugin (9.5+), MultiSync timing, `ForwardTo` relay | works in the real-fppd Docker demo; **not yet run on a real Pi or a UniFi guest network** |
-| Home Assistant add-on (player, audio, WebSocket, optional HTTPS) | installs and runs on Bill's HA; plain HTTP today (so no Screen Wake Lock) |
-| **Android Chrome** | Web Audio engine (measures what is at the speaker, `getOutputTimestamp`) is the default, with a playing keep-alive `<audio>` element + Media Session so it should keep playing with the **screen off**; falls back to the standard player. Drift on the standard player was fixed in 0.4.0 (`preservesPitch=false`). **Screen-off behaviour is built from documented Chrome behaviour and tests, but still needs a real-phone check** (`docs/13-android-screen-off.md`) |
-| **iPhone / iPad** | standard `<audio>` player, `audioSession='playback'`, rare rate changes with automatic fallback to seek-only. **No real iPhone has been tried**; choices are documented-behaviour guesses (`docs/14-ios.md`) |
-| Visitor controls | one big button; a collapsed **Adjust timing** panel (default 0 ms, tap -50/-5/+5/+50, Reset to 0) saved separately for each engine |
-| Diagnostics | `/status.html`: per-phone card with engine, clock source, output latency, rates, stalls/recoveries, an iOS badge, and the **watchdog re-anchor counter with reasons** |
-| Pi -> add-on timing (0.5.0) | relay protocol v2: FPP send time + two-way clock sync, so Wi-Fi delay/bursts/holds no longer move the show timeline; out-of-order/duplicate/stale packets dropped. In a **simulated** bad Wi-Fi link the server timeline error went from p95 112-167 ms (over 120 needless re-anchors a minute) to p95 3.5-7 ms (none); see `docs/16-psyn-v2.md`. Not yet measured on Bill's network (status page shows it live) |
-| Position jitter / rate (0.5.1) | FPP's own position reports are a 46 ms audio-buffer staircase (~13.4 ms rms, source-documented and measured); the add-on fits a 30 s line so phones get a near-jitter-free target, and the phone rate loop is filtered (simulated: rate std 774 -> 233 ppm). Song change with the screen locked is event-driven (best guess, needs a real-phone check). `docs/17`, `docs/18` |
-| **Auto-sync (Beta, guided since 0.6.12)** | two steps under *Auto-sync (Beta)*: step 1 measures the phone's own speaker once, step 2 measures the Bluetooth speaker or car by the microphone's capture timestamps (0.6.11), compares with Chrome's own estimate and either leaves it (already right) or holds the measured delay, with Undo and "Sounds right? Remember this". **Needs the https link** (`docs/19`). Tried on Bill's Android 10 / Chrome phone with a JBL speaker and Android Auto (see *Real-world results*); not yet on iPhone or CarPlay. `docs/20` |
-| HTTPS (0.6.0) | the add-on serves https from the Duck DNS app's certificate (`domain` option), checks the name/expiry, falls back to http; UniFi guest DNS record in `docs/19`. Tested with a self-signed certificate for a placeholder name; **not yet with a real DuckDNS certificate or UniFi** |
-| Self-healing (0.4.2, budget 0.5.0) | a watchdog re-anchors the player (what a page reload used to fix) when it detects stuck/biased error, a clock step, a context clock jump, a latency step or a stuck element, at most 3 audible times per 5 min; see `docs/15-self-healing.md` |
+| FPP relay / HA player | Used on the maintainer's show network; PSYN v2 carries timing, not audio. |
+| HA music import | First full import copied 14 files, including MP3/M4A and names with spaces. Repeat imports and nested/dynamic playlists need further field validation. |
+| Android Chrome | Web Audio default, standard-player fallback; real phone/Bluetooth and wired Android Auto tests. |
+| Auto-sync | Saved phone baseline, session-only car timing, explicit reversible trial if browser readings conflict. |
+| Cellular | Playback and audible synchronization confirmed in a wired phone-to-PC test. Wireless Android Auto, CarPlay, long-run drift and WAN security acceptance checks remain open. |
+| iPhone/iPad | Standard player by default; physical iPhone testing pending. Microphone fallback may advise rather than auto-apply. |
+| HTTPS | Trusted DuckDNS certificate used in field testing. Local-only needs no WAN port forward; optional public listener is separate. |
+| Diagnostics | Local status page, timing log, per-phone telemetry, calibration Details and optional WAV export. |
 
-Not done yet: real-phone/Bluetooth/car tests of Auto-sync, a real DuckDNS certificate and UniFi DNS check, the experimental listen-to-radio mode (fails in the real-loop test), presets/QR landing page.
+### Start here
 
-### Screenshots
-These are from the **simulated** show (`harness/fpp-sim`, short test tracks, headless Chrome standing in for phones; regenerate with
-`demo/readme-shots.js`). The page code is the real code.
+- [Installation and music import](phonesync/DOCS.md)
+- [HTTPS and guest DNS](docs/19-https-duckdns-and-guest-dns.md)
+- [Optional cellular access](docs/21-cellular-access.md)
+- [Auto-sync instructions and technical history](docs/20-chirp-calibration.md)
+- [Field results and merge checklist](docs/22-release-validation.md)
 
-| Android Chrome (Web Audio) | iPhone (standard player) | Adjust timing opened |
+### Screenshots and interface
+
+These original player/status screenshots are **historical simulated Chromium captures**, not physical Android or iPhone screenshots. The older guided calibration screenshots in `docs/images/` predate the session-only confirmation flow. Current UI reference illustrations below are not screenshots. Regenerate actual browser captures using `demo/readme-shots.js` and `demo/import-shots.js`.
+
+| Android-style player (historical) | iPhone user agent (historical) | Timing panel (historical) |
 |---|---|---|
-| ![Android player](docs/images/player-android-webaudio.png) | ![iPhone player](docs/images/player-iphone-element.png) | ![Timing panel](docs/images/player-timing-panel.png) |
+| ![Android player](docs/images/player-android-webaudio.png) | ![iPhone user-agent player](docs/images/player-iphone-element.png) | ![Timing panel](docs/images/player-timing-panel.png) |
 
-`/status.html` with four phones: two simulated, one Android Chrome on Web Audio, one iPhone user agent (flagged, standard player).
-The small jumps in a phone's graph are seeks when it joined.
+![Historical simulated status page](docs/images/status-page.png)
 
-![Status page](docs/images/status-page.png)
-
-**Guided Auto-sync (0.6.12).** Under *Auto-sync (Beta)* in the Timing box. Same simulated show; for the second and third picture the
-page's own Auto-sync code ran in a simulated room (headless Chrome has no real speaker or microphone), so the 383 ms is the simulated
-room's delay, not a real speaker.
-
-| First visit: step 1 to do, step 2 locked | Step 1 done (once per phone), step 2 ready | After step 2: result, Undo, "Sounds right? Remember this" |
-|---|---|---|
-| ![Auto-sync first visit](docs/images/autosync-steps-first-visit.png) | ![Auto-sync step 1 done](docs/images/autosync-step1-done.png) | ![Auto-sync step 2 result](docs/images/autosync-step2-result.png) |
+| Music import — UI reference | Auto-sync — trial flow reference |
+|---|---|
+| ![Illustrative importer](docs/images/music-import-reference.svg) | ![Illustrative timing trial](docs/images/autosync-trial-reference.svg) |
 
 ### Real-world results
-From Bill's tests on an **Android 10 phone with Chrome** (the only real phone tested so far):
 
-| Output | Measured by Auto-sync | Chrome's own estimate | |
-|---|---|---|---|
-| JBL portable Bluetooth speaker | about **294 ms** | about 300 ms | Chrome's estimate was accurate |
-| Android Auto (car) | **223 ms**, verified by ear against the lights | about 150 ms | Chrome was about 70 ms short; Auto-sync caught it |
+Earlier Android tests included a JBL speaker (~294 ms) and Android Auto (~223 ms); these values are setup-specific. On December 5, 2026, successive acoustic totals were 486.5, 481.2 and 483.2 ms (5.3 ms span). The latter two tests were reported on cellular in a phone wired to a PC setup. The 0.6.29 trial offered 483 ms and the maintainer confirmed audible synchronization. This is not an instrumented end-to-end error measurement or proof of wireless Android Auto/CarPlay compatibility.
 
-- After the 0.6.11 smoothing of Chrome's estimate, sync stayed within about **10 ms** of the lights.
-- Not tested yet: any iPhone, and CarPlay.
+Step 1 stays saved for its audio configuration. Step 2 is **session-only**: repeat after refreshing, stopping/restarting listening or reconnecting audio. A confirmed Web Audio total is held independently of changing browser claims; the standard player's manual offset has separate behavior.
 
 ## How it works
 - An FPP C++ plugin registers as a **MultiSyncPlugin**, the same pattern as fpp-LoRa. It gets every media and sequence
@@ -68,12 +56,15 @@ From Bill's tests on an **Android 10 phone with Chrome** (the only real phone te
 - Visitors scan a **QR code** (printable sign at `http://<fpp>:8099/qr.html`).
 
 ## Install the Home Assistant app from this repository
+Install the FPP plugin first (instructions below). To test before the merge, add `https://github.com/bcarriveau/xlisten#playlist-import-preview`; the unqualified URL follows the default branch. Stop the other add-on before starting a second copy (ports conflict).
+
 1. **Settings → Apps → Install app** (older HA: *Add-ons → Add-on Store*) **→ ⋮ → Repositories**.
 2. Add `https://github.com/bcarriveau/xlisten` and close the dialog; reload the page.
 3. Open **FPP Phone Sync** under *FPP Phone Sync add-ons* → **Install** (it builds on your box) → set the options
    (`ssl: true`, `domain: yourname.duckdns.org`; see `docs/19-https-duckdns-and-guest-dns.md`) → **Start**.
 4. **Updates arrive through HA's own Update button** (⋮ → Check for updates to look now), like FPP's Plugin Manager does for
    the plugin. The music stays in `/media/phonesync`. Moving from a local copy in `/addons/phonesync`: see docs/19.
+5. Open the app's **Web UI (xListen setup)**, enter the FPP LAN IPv4, Load playlists, select playlists and Import while FPP is idle. Existing manual music is preserved.
 
 ## Two ways to run it
 | Setup | Who serves phones | When |
@@ -82,7 +73,7 @@ From Bill's tests on an **Android 10 phone with Chrome** (the only real phone te
 | **Plugin only** | The plugin on the FPP itself (port 8099) | Wired FPP, small crowds, quick start |
 
 Add-on setup, HTTPS (Let's Encrypt/DuckDNS via DNS-01) and name-based guest access are in
-`phonesync/DOCS.md` and **`docs/08-ha-addon-https-dns.md`**. The add-on can also run without the plugin, from
+[HA guide](phonesync/DOCS.md), [HTTPS guide](docs/19-https-duckdns-and-guest-dns.md) and [cellular guide](docs/21-cellular-access.md). The add-on can also run without the plugin, from
 plain FPP MultiSync, but with coarser timing.
 
 ## Install (on FPP)
@@ -139,7 +130,7 @@ test/addon-sources-in-sync.sh                                   # HA add-on's ve
 ```
 
 ## Music licensing
-Playing music to the public on phones is a public performance, like FM. You are responsible for any licences.
+Making audio available to the public, especially over the internet, may require performance, streaming or other rights. Obtain the applicable permissions. Public audio URLs are not authenticated or DRM-protected.
 
 ## License
 TODO (Bill to choose; all code here is original apart from `www/qrcode.js`, which is MIT).
@@ -148,4 +139,4 @@ TODO (Bill to choose; all code here is original apart from `www/qrcode.js`, whic
 
 ## 0.6.14 diagnostic: AudioContext latency hint A/B/C
 
-Use the secure player URL with `?engine=webaudio&latency=interactive&debug=1`, then repeat with `balanced` and `playback`. Each reload creates a new context. Switch Bluetooth off, keep the same volume/position, start the player and run Step 1. Copy Details and the timing log; repeat three times per mode. Run the matching standalone mic-test page with `?latency=interactive`, `balanced`, and `playback` (self-test), without running the player in another tab. Compare base/output latency, capture-loop and graph-loop times, and audible show sync at zero. The hint is requested, not a guaranteed hardware buffer setting. A different round trip alone cannot distinguish output buffering from capture/timestamp bias. Baselines and verified profiles are isolated by hint; use `?latency=default` to return to playback. One-button calibration remains experimental and is not enabled by this change.
+Use the secure player URL with `?engine=webaudio&latency=interactive&debug=1`, then repeat with `balanced` and `playback`. Each reload creates a new context. Switch Bluetooth off, keep the same volume/position, start the player and run Step 1. Copy Details and the timing log; repeat three times per mode. Run the matching standalone mic-test page with `?latency=interactive`, `balanced`, and `playback` (self-test), without running the player in another tab. Compare base/output latency, capture-loop and graph-loop times, and audible show sync at zero. The hint is requested, not a guaranteed hardware buffer setting. A different round trip alone cannot distinguish output buffering from capture/timestamp bias. Baselines are isolated by hint; vehicle timing is session-only. Use `?latency=default` to return to playback. These are diagnostic options, not normal visitor instructions.
