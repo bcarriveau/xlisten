@@ -44,6 +44,7 @@
   #calgo.confirm { background:#087b3d; color:white; font-weight:800; }
   #calgo.settling { background:#37466e; color:#fff; opacity:1; cursor:wait; }
   #offverify:disabled { opacity:.5; cursor:wait; }
+  #offreset:disabled { background:#343842; color:#a5a9b4; cursor:default; }
   .sessionwarning { background:#35290e; color:#ffe49a; border:2px solid #e8b84c; border-radius:12px; padding:12px; font-size:1rem; font-weight:750; line-height:1.4; }
   #syncdialog { width:min(360px,calc(100% - 48px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:2px solid #47e07a; border-radius:20px; background:#151c33; color:#fff; padding:22px; text-align:center; }
   #syncdialog::backdrop { background:rgba(0,0,0,.78); }
@@ -83,7 +84,8 @@
         <button type="button" data-d="-50">&minus;50</button><button type="button" data-d="-5">&minus;5</button>
         <button type="button" data-d="5">+5</button><button type="button" data-d="50">+50</button>
       </div>
-      <div class="row" style="margin-top:8px"><button type="button" id="offreset">Reset to 0</button><button type="button" id="offverify">Sounds right, confirm</button></div>
+      <div class="row" style="margin-top:8px"><button type="button" id="offreset" disabled aria-describedby="offresethelp">Reset to 0</button><button type="button" id="offverify">Sounds right, confirm</button></div>
+      <p id="offresethelp" class="hint" style="margin:6px 0 0">No manual timing adjustment to undo.</p>
     </div>
     <details id="calbeta" open style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Auto-sync</summary>
     <div id="cal">
@@ -222,8 +224,9 @@
     const cal = !!(wap && wap.mode === "calibrated"), sv = shownResidual(v);
     $("offv").textContent = (sv > 0 ? "+" : sv < 0 ? "\u2212" : "") + Math.abs(sv) + " ms";
     $("offdef").textContent = cal ? " \u00B7 verified total " + Math.round(wap.verifiedMs + v) + " ms held (browser says " + (wap.claimLatency == null ? "?" : Math.round(wap.claimLatency * 1000)) + " ms)" : (v === 0 ? " \u00B7 default" : "");
-    $("offreset").textContent = "Reset to 0";
-    $("offreset").disabled = v === 0 && !cal;
+    $("offreset").textContent = cal ? "Back to verified" : "Reset to 0";
+    $("offreset").disabled = v === 0;
+    $("offresethelp").textContent = cal ? (v === 0 ? "Verified timing is active. No manual adjustment to undo." : "Undo manual adjustments; keep the measured timing.") : (v === 0 ? "No manual timing adjustment to undo." : "Clear manual timing adjustments.");
     const pos = (x) => (Math.max(0, Math.min(100, (x - OFF_MIN) / (OFF_MAX - OFF_MIN) * 100))) + "%";
     $("offtick").style.left = pos(0); $("offdot").style.left = pos(sv);
   }
@@ -987,15 +990,9 @@
   const curOff = () => parseInt($("offv").dataset.ms || "0", 10) || 0;
   function resetUserTiming() {
     if (cal && cal.busy) { calMsg("Cancel calibration before resetting timing.", "warn"); return; }
-    if (wap) invalidateSessionCalibration("Reset to 0 (user)");
-    else {
-      setOff(0, "reset");
-      calUndoFn = null; calPrev = null;
-      step2ConfirmButton(false); closeSyncPopup(); $("calact").hidden = true;
-      stepSt(2, "todo", "Run Step 2 again if needed."); calMsg("", "");
-    }
-    routeMsg("Timing reset to 0 — automatic playback timing. Step 1 stays saved.");
-    if (client) client.resync();
+    if (curOff() === 0) return;
+    userSet(0, "reset");
+    routeMsg(wap && wap.mode === "calibrated" ? "Manual adjustment cleared — verified timing kept." : "Manual timing reset to 0.");
   }
   $("offreset").addEventListener("click", resetUserTiming);
   document.querySelectorAll("[data-d]").forEach((b) =>
