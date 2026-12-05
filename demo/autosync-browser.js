@@ -389,7 +389,7 @@ const runCal = async (page, mode, waitMs) => {
   // ---- 0.6.11: capture-timestamp Auto-sync: one-time phone-speaker baseline, then one tap on "Bluetooth" ------------------------------------------
   // Bill's real numbers: speaker capture loop 38 ms, Bluetooth 332 ms -> differential 294 ms; while the mic was open Chrome's claim fell (call mode).
   if (only === "capflow") {
-    const room = { extraDelayMs: 38, micDelayMs: 0, noise: 0.01, gain: 0.5, capTs: true, routeJumpMs: -280 };
+    const room = { extraDelayMs: 332, micDelayMs: 0, noise: 0.01, gain: 0.5, capTs: true, routeJumpMs: -280 };
     const { ctx, page } = await open(browser, ANDROID, room, `http://127.0.0.1:${PORT}/?debug=1`);
     const has = await page.evaluate(() => typeof MediaStreamTrackProcessor);
     if (has !== "function") { console.log("  MediaStreamTrackProcessor missing in this Chrome: skipped"); await ctx.close(); }
@@ -397,49 +397,60 @@ const runCal = async (page, mode, waitMs) => {
       await page.click("#go"); await page.waitForTimeout(7000);
       const runCap = async (which) => {
         if (!(await page.evaluate(() => document.getElementById("calbeta").open))) await page.click("#calbeta > summary");
-        if (which === "own") { if (!(await page.evaluate(() => document.getElementById("calmore").open))) { await page.evaluate(() => { document.getElementById("caldetails").open = true; }); await page.click("#calmore summary"); } await page.click("#calbeeps"); } else await page.click("#calmicbtn");
+        if (which === "mic") {
+          if (!(await page.evaluate(() => document.getElementById("calfine").open))) await page.evaluate(() => { document.getElementById("calfine").open = true; });
+          await page.click("#calmicbtn");
+        } else {
+          await page.click("#calgo");
+        }
         await page.waitForFunction(() => window.__xlLastCal, null, { timeout: 150000 });
         return page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; const w = window.phonesync.wap, d = r.debug || {};
           return { ok: r.ok, level: r.level, capFlow: r.capFlow, dec: r.capDecision || null, base: r.capBase || null, confirmed: !!r.confirmed, applied: !!r.applied, appliedTotal: r.appliedTotalMs, routeChanged: !!r.routeChanged, needBaseline: !!r.needBaseline, reasons: r.reasons, signals: Array.isArray(r.attempts) ? r.attempts.map((a) => a.signal) : [],
-            mode: w.mode, verified: w.verifiedMs, applWap: w.audibleLatency, msg: document.getElementById("calmsg").textContent, dbg: document.getElementById("caldbg").textContent, undoShown: !document.getElementById("calundo").hidden, st2: document.getElementById("cal2st").textContent, cal3: !document.getElementById("cal3").hidden, cf: d.capFlow, saved: localStorage.getItem("phonesync.capBase.v1"), callShift: r.route && r.route.callShiftMs }; });
+            mode: w.mode, verified: w.verifiedMs, applWap: w.audibleLatency, msg: document.getElementById("calmsg").textContent, dbg: document.getElementById("caldbg").textContent, undoShown: !document.getElementById("calundo").hidden, st2: document.getElementById("cal2st").textContent, cal3: !document.getElementById("cal3").hidden, cf: d.capFlow, saved: localStorage.getItem("phonesync.capBase.v1"), callShift: r.route && r.route.callShiftMs, twoStep: r.twoStepMs, method: r.method || (r.capDecision && r.capDecision.method) };
+        });
       };
-      console.log("no speaker baseline yet");
+      console.log("direct Auto-sync, no speaker baseline, loop set to 332 ms");
+      await page.evaluate(() => { window.phonesync.wap.preMicClaim = () => ({ ms: 150, n: 60, rangeMs: 4, stable: true, src: "playback" }); window.phonesync.wap.freshClaim = () => ({ ms: 152, n: 30, rangeMs: 5 }); });
       let r = await runCap("own");
-      check(r.capFlow && r.needBaseline && r.mode === "automatic" && /Step 1/.test(r.msg), "Bluetooth tap without a baseline: asks for the one-time speaker step, changes nothing (" + r.msg.slice(0, 90) + ")");
-      console.log("one-time speaker baseline (38 ms)");
-      r = await runCap("mic");
-      console.log("  " + JSON.stringify({ ok: r.ok, base: r.base, signals: r.signals, reasons: r.reasons }));
-      check(r.ok && r.base && r.base.loopMs > 90 && r.base.loopMs < 130 && r.base.signals.length === 2 && r.base.signals[0] !== r.base.signals[1], "baseline saved from two different signals: loop " + (r.base && r.base.loopMs) + " ms (38 ms of room delay + ~72 ms of the simulated player/capture path)");
-      check(r.saved && JSON.parse(r.saved).label !== undefined && /two signals|capture/.test(r.dbg) , "stored with its strict capture setup; Details shows the capture method");
-      const ui1 = await page.evaluate(() => ({ c: document.getElementById("cal1st").className, t: document.getElementById("cal1st").textContent, redo: !document.getElementById("calredo1").hidden }));
-      check(/ok/.test(ui1.c) && /Done on this phone/.test(ui1.t) && ui1.redo, "Step 1 card shows the done checkmark and 'Redo step 1' (" + ui1.t.trim() + ")");
-      const claimSpeaker = r.base && r.base.claimMs;
-      console.log("Bluetooth tap, loop 332 ms, the claim falls while the mic is open");
-      await page.evaluate(() => { window.__xlSimRoom.extraDelayMs = 332; window.__xlSimRoom.routeJumpMs = -280; window.__realPre = window.phonesync.wap.preMicClaim.bind(window.phonesync.wap); window.phonesync.wap.preMicClaim = () => ({ ms: 135, n: 60, rangeMs: 4, stable: true, src: "playback" }); window.phonesync.wap.freshClaim = () => ({ ms: 140, n: 30, rangeMs: 5 }); });   // Chrome claimed 135 before the mic: wrong (true ~324)
-      r = await runCap("own");
-      console.log("  " + JSON.stringify({ ok: r.ok, level: r.level, diff: r.dec && r.dec.differentialMs, total: r.dec && r.dec.totalMs, claimDiff: r.dec && r.dec.claimDiffMs, action: r.dec && r.dec.action, mode: r.mode, verified: r.verified, signals: r.signals, route: r.routeChanged, callShift: r.callShift, reasons: r.reasons, loops: r.dec && r.dec.readings }));
-      check(r.ok && !r.routeChanged, "the call-mode drop of Chrome's claim (" + r.callShift + " ms) does not refuse the measurement");
-      check(r.dec && Math.abs(r.dec.differentialMs - 294) < 30, "differential Bluetooth - speaker = " + (r.dec && r.dec.differentialMs.toFixed(1)) + " ms (294; the simulated room's capture path varies by up to ~25 ms between a baseline run and a later run, within one run the two signals agree within a few ms)");
-      check(r.dec && Math.abs(r.dec.totalMs - (r.dec.differentialMs + (claimSpeaker || 0))) < 0.5, "total = differential + the speaker's own claim " + claimSpeaker + " = " + (r.dec && r.dec.totalMs.toFixed(1)));
-      check(r.dec && r.dec.action === "apply" && r.applied && r.mode === "calibrated" && Math.abs(r.verified - r.appliedTotal) < 0.6 && Math.abs(r.applWap * 1000 - r.verified) < 1, "Chrome said 135 ms before the mic: the measured total " + r.appliedTotal + " ms is the verified total (calibrated mode, player holds " + (r.verified && r.verified.toFixed(0)) + ")");
-      check(r.dec.signals && r.dec.signals[0] !== r.dec.signals[1] && r.undoShown, "two different signals agreed (" + (r.dec.signals || []).join(" + ") + "), Undo is offered");
-      check(/capture timestamps/.test(r.dbg) && /decision         APPLIED/.test(r.dbg) && /claim before mic/.test(r.dbg), "Details shows the capture method, the claim before the mic and the decision");
-      check(/Measured \d+ ms of delay; Chrome said 135 ms/.test(r.msg) && /Car: re-measure/.test(r.msg), "the message says measured / Chrome said / difference and the car note: " + r.msg.slice(0, 120));
+      console.log("  " + JSON.stringify({ ok: r.ok, total: r.dec && r.dec.totalMs, action: r.dec && r.dec.action, method: r.method, needBaseline: r.needBaseline, mode: r.mode, applied: r.applied, reasons: r.reasons }));
+      check(r.capFlow && !r.needBaseline && r.ok && r.dec && r.dec.method === "direct", "without a baseline: direct Auto-sync still runs (method " + (r.dec && r.dec.method) + ", needBaseline " + r.needBaseline + ")");
+      check(r.dec && r.dec.action === "apply" && r.applied && r.mode === "calibrated" && r.undoShown && r.cal3, "Chrome 150 vs measured " + (r.dec && r.dec.totalMs) + ": applied, calibrated, Undo and Remember this shown");
+      check(r.dec && r.dec.signals && r.dec.signals[0] !== r.dec.signals[1], "two different signals agreed (" + ((r.dec && r.dec.signals) || []).join(" + ") + ")");
+      check(/direct capture timestamps/.test(r.dbg) && /the capture loop/.test(r.dbg), "Details calls it a direct capture-timestamp measurement");
+      const directTotal = r.dec.totalMs;
       await page.click("#calundo"); const afterUndo = await page.evaluate(() => ({ mode: window.phonesync.wap.mode, msg: document.getElementById("calmsg").textContent }));
-      check(/behind; fixed/.test(r.st2 || ""), "Step 2 card: " + r.st2);
       check(afterUndo.mode === "automatic" && /Back to what you had/.test(afterUndo.msg), "Undo returns to automatic mode");
-      console.log("Bluetooth tap again, Chrome's pre-mic claim 305 ms (the real one): confirmed, nothing changes");
-      await page.evaluate(() => { window.phonesync.wap.preMicClaim = () => ({ ms: 305, n: 60, rangeMs: 4, stable: true, src: "playback" }); window.phonesync.wap.freshClaim = () => ({ ms: 308, n: 30, rangeMs: 5 }); });
-      const claimBase = claimSpeaker || 0;
-      await page.evaluate((c) => { window.__xlSimRoom.extraDelayMs = Math.max(0, 305 - c + 38 + 8); }, claimBase);   // total = loop - 38 + speaker claim = 305 + 8 -> 8 ms from Chrome's claim
+
+      console.log("optional fine-tune (phone speaker)");
+      await page.evaluate(() => { window.__xlSimRoom.extraDelayMs = 38; window.__xlSimRoom.routeJumpMs = 0; });
+      r = await runCap("mic");
+      console.log("  " + JSON.stringify({ ok: r.ok, base: r.base, reasons: r.reasons }));
+      check(r.ok && r.base && r.base.signals && r.base.signals[0] !== r.base.signals[1], "fine-tune baseline saved from two signals: loop " + (r.base && r.base.loopMs) + " ms");
+      const ui1 = await page.evaluate(() => ({ c: document.getElementById("cal1st").className, t: document.getElementById("cal1st").textContent, redo: !document.getElementById("calredo1").hidden }));
+      check(/ok/.test(ui1.c) && /Fine-tune saved/.test(ui1.t) && ui1.redo, "fine-tune card shows saved + Redo (" + ui1.t.trim() + ")");
+
+      console.log("direct Auto-sync again, now with a baseline: both answers are logged, the direct number is applied");
+      await page.evaluate(() => { window.__xlSimRoom.extraDelayMs = 332; window.__xlSimRoom.routeJumpMs = -280; window.phonesync.wap.preMicClaim = () => ({ ms: 150, n: 60, rangeMs: 4, stable: true, src: "playback" }); window.phonesync.wap.freshClaim = () => ({ ms: 152, n: 30, rangeMs: 5 }); });
+      r = await runCap("own");
+      console.log("  " + JSON.stringify({ ok: r.ok, total: r.dec && r.dec.totalMs, twoStep: r.dec && r.dec.twoStepMs, vs: r.dec && r.dec.directVsTwoStepMs, action: r.dec && r.dec.action }));
+      check(r.ok && r.applied && r.dec.method === "direct" && r.dec.twoStepMs != null && Math.abs(r.dec.totalMs - r.dec.twoStepMs) === Math.abs(r.dec.directVsTwoStepMs), "both answers logged: direct " + (r.dec && r.dec.totalMs) + " vs two-step " + (r.dec && r.dec.twoStepMs));
+      check(/two-step/.test(r.dbg) || (r.reasons && r.reasons.some((x) => /two-step/.test(x))), "the page records the comparison");
+      await page.click("#calremember"); await page.waitForTimeout(1000);
+      const stored = await page.evaluate(() => ({ mode: window.phonesync.wap.mode, ver: window.phonesync.wap.verifiedMs, prof: localStorage.getItem("phonesync.unnamedVer.v1") }));
+      check(stored.mode === "calibrated" && stored.prof && JSON.parse(stored.prof).length >= 1 && JSON.parse(stored.prof)[0].totalMs === Math.round(stored.ver), "Remember this stores the unnamed fingerprint (total " + stored.ver + " ms)");
+
+
+      console.log("Chrome's claim close to the direct loop: confirmed, nothing changes");
+      await page.evaluate((loop) => { window.phonesync.wap.preMicClaim = () => ({ ms: loop, n: 60, rangeMs: 4, stable: true, src: "playback" }); window.phonesync.wap.freshClaim = () => ({ ms: loop, n: 30, rangeMs: 5 }); }, Math.round(directTotal));
       r = await runCap("own");
       console.log("  " + JSON.stringify({ ok: r.ok, total: r.dec && r.dec.totalMs, claimDiff: r.dec && r.dec.claimDiffMs, action: r.dec && r.dec.action, mode: r.mode }));
-      check(r.ok && r.dec.action === "confirmed" && r.confirmed && !r.applied && r.mode === "automatic" && !r.undoShown, "within 25 ms of Chrome's claim: confirmed, automatic mode kept, nothing applied");
-      check(/Chrome\u2019s estimate is already right, nothing changed/.test(r.msg) || /already right, nothing changed/.test(r.msg), "message: " + r.msg.slice(0, 100));
-      console.log("output changed after the test (pre 305, post 135): not applied");
-      await page.evaluate(() => { window.phonesync.wap.freshClaim = () => ({ ms: 135, n: 30, rangeMs: 5 }); });
+      check(r.ok && r.dec.action === "confirmed" && r.confirmed && !r.applied && r.mode === "automatic", "within 25 ms of Chrome's claim: confirmed, automatic mode kept");
+      check(/already right, nothing changed/.test(r.msg), "message: " + r.msg.slice(0, 100));
+
+      console.log("output changed after the test: not applied");
+      await page.evaluate(() => { window.phonesync.wap.freshClaim = () => ({ ms: 40, n: 30, rangeMs: 5 }); });
       r = await runCap("own");
-      check(!r.ok && !r.applied && r.mode === "automatic" && /Output changed after the test, run Step 2 again/.test(r.msg) && /run Step 2 again/.test(r.st2), "post-mic claim 135 vs pre-mic 305: not applied, 'Output changed after the test, run Step 2 again' (" + r.msg.slice(0, 90) + ")");
+      check(!r.ok && !r.applied && r.mode === "automatic" && /Output changed after the test, run Auto-sync again/.test(r.msg), "post-mic claim 40 vs a Bluetooth measurement: not applied (" + r.msg.slice(0, 100) + ")");
       await ctx.close();
     }
   }

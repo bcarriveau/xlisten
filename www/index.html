@@ -58,26 +58,25 @@
     </div>
     <details id="calbeta" style="margin-top:12px"><summary style="cursor:pointer;opacity:.8">Auto-sync (Beta)</summary>
     <div id="cal">
-      <p class="hint" style="margin:8px 0">Lets the phone measure how late your Bluetooth speaker or car plays, so the music lines up with the lights. Two steps; step 1 only once per phone.</p>
-      <div class="calstep" id="calstep1">
-        <div class="calhead"><span class="calnum">1</span><b>Phone speaker</b><span class="calonce">once per phone</span></div>
-        <p class="calinstr">Turn your phone&rsquo;s Bluetooth off (or unplug from the car) and turn the car radio down. This test uses your phone&rsquo;s own speaker and takes about 20 seconds. You only do it once on this phone.</p>
-        <button type="button" id="calmicbtn" class="calbig">Step 1: measure this phone</button>
-        <p class="calst" id="cal1st"><span class="calico">○</span> <span id="calmicnow">Not done yet.</span></p>
-        <a href="#" id="calredo1" class="calredo" hidden>Redo step 1</a>
-      </div>
+      <p class="hint" style="margin:8px 0">One tap measures how late your speaker or car plays, so the music lines up with the lights. The phone plays two kinds of beeps through whatever you are listening on now and times them with the microphone&rsquo;s own capture clock. If Chrome&rsquo;s estimate is already right, nothing changes; otherwise the measured delay is held for this visit until you tap Remember this. Always check the result by ear against the lights.</p>
       <div class="calstep" id="calstep2">
-        <div class="calhead"><span class="calnum">2</span><b>Bluetooth / car</b></div>
-        <p class="calinstr">Turn Bluetooth back on or reconnect Android Auto / CarPlay, start the show, then tap Step 2.</p>
-        <button id="calgo" type="button" class="calbig">Step 2: Auto-sync Bluetooth / car</button>
+        <button id="calgo" type="button" class="calbig">Auto-sync this speaker / car</button>
         <div id="calprog"><i></i></div>
-        <p class="calst" id="cal2st"><span class="calico">○</span> <span id="cal2txt">Do step 1 first.</span></p>
+        <p class="calst" id="cal2st"><span class="calico">○</span> <span id="cal2txt">Ready when you are.</span></p>
         <p id="calmsg" class="hint"></p>
         <div class="row" id="calact" hidden><button type="button" id="calagain">Try again</button><button type="button" id="calundo">Undo</button></div>
       </div>
       <div id="cal3" class="calst" hidden>Listen to the lights. Sounds right? <button type="button" id="calremember">Remember this</button> <a href="#" id="calundo3">Undo</a></div>
+      <details id="calfine" style="margin:8px 0"><summary class="calredo" style="cursor:pointer">Fine-tune this phone (optional)</summary>
+        <div class="calstep" id="calstep1" style="margin-top:8px">
+          <p class="calinstr">Only if you want a second measurement to compare. Turn your phone&rsquo;s Bluetooth off (or unplug from the car) and turn the car radio down. This uses your phone&rsquo;s own speaker and takes about 20 seconds.</p>
+          <button type="button" id="calmicbtn" class="calbig">Fine-tune this phone</button>
+          <p class="calst" id="cal1st"><span class="calico">○</span> <span id="calmicnow">Not done. Auto-sync works without this.</span></p>
+          <a href="#" id="calredo1" class="calredo" hidden>Redo fine-tune</a>
+        </div>
+      </details>
       <details id="caldetails"><summary>Details (numbers, method, recording)</summary>
-        <p class="hint" style="margin:8px 0;font-size:.8rem">Plays two kinds of beeps and times them with the microphone&rsquo;s own capture clock; Bluetooth is compared with this phone&rsquo;s own speaker (step 1). If Chrome&rsquo;s own estimate is already right nothing changes; otherwise the measured delay is held for this visit until you tap Remember this. <b>Car:</b> works on Bluetooth and Android Auto; measure again on each drive. The microphone is used for about 20&ndash;40 seconds; nothing is recorded or sent anywhere.</p>
+        <p class="hint" style="margin:8px 0;font-size:.8rem">Plays two kinds of beeps through the current output and times them with the microphone&rsquo;s own capture clock (the measured delay is that round trip). If Chrome&rsquo;s own estimate is already right nothing changes; otherwise the measured delay is held for this visit until you tap Remember this. Optional <b>Fine-tune this phone</b> records a speaker baseline so both answers can be compared. <b>Car:</b> works on Bluetooth and Android Auto; measure again on each drive. Android may switch to the car&rsquo;s hands-free microphone; a phone with sloppy microphone timestamps would be off. Watching the lights is the final check. The microphone is used for about 20&ndash;40 seconds; nothing is recorded or sent anywhere.</p>
         <pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre><div class="row" style="margin-top:8px"><button type="button" id="calwav" disabled>Save last mic recording (WAV)</button> <a href="mic-test.html" id="miclink" style="margin-left:10px;font-size:.85rem">Open the microphone test page</a></div><p class="hint" id="calwavmsg" style="margin:4px 0 0;font-size:.75rem">Saves the raw microphone recording of the last Auto-sync run to this phone&rsquo;s Downloads so it can be analyzed. Nothing is uploaded.</p>
         <details id="calmore" hidden><summary>Host/debug: choose the method yourself</summary>
           <p class="hint" style="margin:8px 0">Other test signals / strict mic for Auto-sync: add <code>&amp;signal=sweep400</code>, <code>&amp;signal=noise500</code>, <code>&amp;mic=strict</code> to this address.</p>
@@ -353,7 +352,7 @@
       const no = document.createElement("button"); no.type = "button"; no.id = "unnamedno"; no.textContent = "No"; no.style.marginLeft = "8px";
       yes.addEventListener("click", () => { useUnnamed(m.profile, fp, "you said same speaker"); const l2 = XLAutoSync.AutoSync.addUnnamed(XLAutoSync.AutoSync.loadUnnamed(), fp, m.profile.totalMs); XLAutoSync.AutoSync.saveUnnamed(l2); unnamedProfileT = l2[0].t;
         tlog.event("unnamed output: you confirmed the same speaker; verified total " + m.profile.totalMs + " ms applied, fingerprint updated to claim " + Math.round(fp.claimMs) + " ms"); routeMsg("Using " + m.profile.totalMs + " ms (remembered for Chrome’s estimate " + Math.round(fp.claimMs) + " ms too)."); });
-      no.addEventListener("click", () => { tlog.event("unnamed output: you said it is a different speaker; nothing applied"); routeMsg("OK, automatic timing. Use Auto-sync step 2 or + / − and Remember this for this speaker."); });
+      no.addEventListener("click", () => { tlog.event("unnamed output: you said it is a different speaker; nothing applied"); routeMsg("OK, automatic timing. Use Auto-sync or + / − and Remember this for this speaker."); });
       el.appendChild(yes); el.appendChild(no);
     }
   }
@@ -563,7 +562,7 @@
   function calMsg(text, cls) { const m = $("calmsg"); m.textContent = text || ""; m.className = "hint" + (cls ? " " + cls : ""); }
   function calBusy(on) {
     calQuietUntil = Date.now() + 15000;   // opening/closing the microphone fires device events: not a real output change
-    $("calgo").classList.toggle("busy", on); $("calgo").textContent = on ? "Cancel" : "Step 2: Auto-sync Bluetooth / car"; $("calmicbtn").textContent = on && calMode === "mic" ? "Measuring…" : "Step 1: measure this phone"; if (on) stepSt(calMode === "mic" ? 1 : 2, "run", "Measuring… keep the phone still and quiet (about 20–40 s).");
+    $("calgo").classList.toggle("busy", on); $("calgo").textContent = on ? "Cancel" : "Auto-sync this speaker / car"; $("calmicbtn").textContent = on && calMode === "mic" ? "Measuring…" : "Fine-tune this phone"; if (on) stepSt(calMode === "mic" ? 1 : 2, "run", "Measuring… keep the phone still and quiet (about 20–40 s).");
     $("callisten").disabled = on; $("calbeeps").disabled = on; $("calmicbtn").disabled = on; $("calprog").style.display = on ? "block" : "none"; if (on) $("calact").hidden = true;
   }
   function calProgress(text, frac) { if (text) calMsg(text); if (frac != null) $("calprog").firstElementChild.style.width = Math.round(frac * 100) + "%"; }
@@ -581,11 +580,11 @@
     const why = (R.reasons && R.reasons[0]) || R.error || "no clear answer";
     if (R.error === "cancelled") { $("calact").hidden = true; return calMsg("Cancelled."); }
     if (R.error === "insecure") { $("calact").hidden = true; return showInsecure(); }
-    if (R.outputChanged) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Output changed after the test, run Step 2 again. Nothing was changed (" + ((R.reasons && R.reasons[0]) || "") + ")."; return; }
+    if (R.outputChanged) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Output changed after the test, run Auto-sync again. Nothing was changed (" + ((R.reasons && R.reasons[0]) || "") + ")."; return; }
     if (R.routeChanged) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Nothing was changed: " + why + ". Connect the speaker, wait a few seconds, and try again. (If it keeps happening, set the timing by hand.)"; return; }
     if (R.capFlow && R.mode !== "mic") {
       calUndoFn = null; const dec = R.capDecision;
-      if (R.needBaseline) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Nothing was changed. " + why + ". Turn Bluetooth off for 5 seconds and tap Step 1 once (this phone only; you do not repeat it)."; return; }
+      if (R.needBaseline) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Nothing was changed. " + why; return; }
       if (!R.ok || !dec) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure it reliably (" + why + "). Nothing was changed."; return; }
       const dm = (v) => (v > 0 ? "+" : "") + Math.round(v), call = dec.callMode ? " The phone switched to call mode while the microphone was open, so check it by ear." : "";
       if (R.confirmed) { $("calact").hidden = true; $("calmsg").className = "hint ok"; $("calmsg").textContent = "Chrome\u2019s estimate is already right, nothing changed. Measured " + Math.round(dec.totalMs) + " ms; Chrome said " + Math.round(dec.compareClaimMs != null ? dec.compareClaimMs : dec.preClaimMs) + (dec.compareClaimMs != null ? " ms after the microphone closed (" : " ms before the microphone opened (") + dm(dec.claimDiffMs) + " ms apart)." + call; return; }
@@ -651,13 +650,13 @@
       "spread           " + (D.spreadMs != null ? fmt(D.spreadMs) + " between independent readings" : "n/a") + "   claim used " + fmt(D.engineClaimMs),
       "result           " + (R.ok ? R.level : "none") + (R.reasons && R.reasons[0] ? "  - " + R.reasons[0] : "")];
     const C = D.capFlow, capLines = !C ? [] : [
-      "METHOD           capture timestamps (0.6.11): two signals (" + (C.twoSignals ? "sweep400 + noise500" : D.signal) + "), loop = scheduled start -> heard, timed by the capture clock; Chrome's own claim is NOT used while the mic is open",
+      "METHOD           direct capture timestamps (0.6.14): two signals (" + (C.twoSignals ? "sweep400 + noise500" : D.signal) + "), measured total = capture loop (scheduled start -> heard); no speaker baseline required; Chrome's own claim is NOT used while the mic is open",
       "loops            " + C.loops.join("\n                 "),
       "graph-clock loops " + C.graphLoops.map(fmt).join(" / ") + "   (cross-check only)",
       "claim before mic " + (C.preClaim ? fmt(C.preClaim.ms) + "   (" + C.preClaim.src + ", " + C.preClaim.n + " reads, range " + fmt(C.preClaim.rangeMs) + (C.preClaim.stable ? "" : ", NOT steady") + ")" : "n/a"),
-      "speaker baseline " + (C.base ? "loop " + fmt(C.base.loopMs) + ", its own claim " + fmt(C.base.claimMs) : "none saved"),
-      "differential     " + fmt(C.differentialMs) + "   (loop - speaker baseline loop)",
-      "measured total   " + fmt(C.totalMs) + "   (differential + the speaker's own claim)   vs Chrome before the mic: " + fmt(C.claimDiffMs),
+      "speaker baseline " + (C.base ? "loop " + fmt(C.base.loopMs) + ", its own claim " + fmt(C.base.claimMs) + " (optional fine-tune)" : "none (not required)"),
+      "two-step would be " + (C.twoStepMs != null ? fmt(C.twoStepMs) + "   (direct vs two-step " + fmt(C.directVsTwoStepMs) + ")" : "n/a"),
+      "measured total   " + fmt(C.totalMs) + "   (the capture loop)   vs Chrome before the mic: " + fmt(C.claimDiffMs),
       "decision         " + (C.action === "confirmed" ? "CONFIRMED: Chrome's estimate is already right, nothing changed" : C.action === "apply" ? (C.applied != null ? "APPLIED as the verified total " + C.applied + " ms (calibrated mode, this session)" : "apply (advisory: nothing applied)") : "none") + (C.callMode ? "   [call mode: the claim fell " + fmt(C.callShiftMs) + " while the mic was open]" : "") + (C.cross ? "   graph cross-check " + (C.cross.consistent == null ? "n/a" : C.cross.consistent ? "consistent" : "NOT consistent") : "")];
     $("caldbg").textContent = capLines.concat(lines).join("\n"); try { $("calwav").disabled = !XLAutoSync.AutoSync.lastRecording; } catch (e) {}
     try { client.extraDiag = { calMode: D.mode, calEngine: D.engine || "", calSrc: D.inSource || "", calLevel: R.ok ? R.level : "none", calRawMs: D.rawLoopMs, calClaimMs: D.engineClaimMs, calResidualMs: D.residualMs, calInMs: D.inMs, calAppliedMs: D.appliedMs == null ? 0 : D.appliedMs, calRoute: D.route ? D.route.state : "", calRouteDeltaMs: D.route ? D.route.deltaMs : null, calRecorder: D.recorder || "", calConf: D.confidence ? D.confidence.signal + "/" + D.confidence.route + "/" + D.confidence.mic : "", calSettings: (D.micSettings || "") + (D.micProcessing ? " PROCESSING" : ""), calSpreadMs: D.spreadMs == null ? null : D.spreadMs, calGaps: D.gaps, calOverlaps: D.overlaps, calHeld: D.held || "" }; client._maybeTel && client._maybeTel(); } catch (e) {}
@@ -681,8 +680,8 @@
     if (R.error === "cancelled") return calMsg("Cancelled.");
     if (R.error === "insecure") return showInsecure();
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure the microphone (" + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + "). Nothing was saved."; return; }
-    if (R.capBase) { $("calmsg").className = "hint ok"; $("calmsg").textContent = "Phone speaker baseline saved: loop " + R.capBase.loopMs + " ms (" + R.capBase.signals.join(" + ") + ", the two readings " + Math.round(R.capBase.spreadMs) + " ms apart). You only do this once per phone. Now connect Bluetooth / the car and tap Step 2."; micNow(); return; }
-    $("calmsg").className = "hint ok"; $("calmsg").textContent = "Microphone delay measured: " + R.micMs + " ms (saved on this phone). Phone measured and saved. Now connect Bluetooth / the car and tap Step 2."; micNow();
+    if (R.capBase) { $("calmsg").className = "hint ok"; $("calmsg").textContent = "Phone speaker baseline saved: loop " + R.capBase.loopMs + " ms (" + R.capBase.signals.join(" + ") + ", the two readings " + Math.round(R.capBase.spreadMs) + " ms apart). You only do this once per phone. Saved. Auto-sync will log both the direct measurement and this fine-tune next time."; micNow(); return; }
+    $("calmsg").className = "hint ok"; $("calmsg").textContent = "Microphone delay measured: " + R.micMs + " ms (saved on this phone). Phone measured and saved. Saved. Auto-sync will log both the direct measurement and this fine-tune next time."; micNow();
   }
   // "auto" = the one button: show-relative first when the show is audibly playing on this phone, beeps as the fallback.
   const DEBUG = /[?&]debug=1/.test(location.search); $("calmore").hidden = !DEBUG;
@@ -707,51 +706,42 @@
   }
   // ---- 0.6.12: the guided two-step Auto-sync UI.  Each step: instruction, one button, a status line (not done / running / done / problem).
   const STEP1_TEXT = "Turn your phone\u2019s Bluetooth off (or unplug from the car) and turn the car radio down. This test uses your phone\u2019s own speaker and takes about 20 seconds. You only do it once on this phone.";
-  const STEP2_TEXT = "Turn Bluetooth back on or reconnect Android Auto / CarPlay, start the show, then tap Step 2.";
   function stepSt(n, kind, text) {   // kind: todo | run | ok | bad
     const el = $("cal" + n + "st"); el.className = "calst " + kind;
     el.querySelector(".calico").textContent = { todo: "\u25CB", run: "\u25D4", ok: "\u2714", bad: "\u26A0" }[kind] || "\u25CB";
     el.lastElementChild.textContent = text;
   }
-  const step1Needed = () => capSupported() && !capBaseReady() && !window.__xlSimRoom;
   function calUi(R, mode) {
     const base = capBaseReady() || (!capSupported() && btBaselineReady());
-    $("calstep2").classList.toggle("locked", step1Needed());
+    $("calstep2").classList.remove("locked");
     $("calredo1").hidden = !base;
     if (R && mode === "mic") {
-      if (R.error === "cancelled") stepSt(1, base ? "ok" : "todo", base ? "Done on this phone." : "Not done yet.");
-      else if (R.ok) stepSt(1, "ok", "Done on this phone. Now do step 2.");
-      else stepSt(1, "bad", (R.btOutput ? STEP1_TEXT : "Didn\u2019t work: " + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + ". Quieter room, car radio down, then tap Step 1 again."));
-    } else if (base) { if (!R || mode !== "mic") { const t = $("calmicnow").textContent; stepSt(1, "ok", /saved/i.test(t) ? "Done on this phone." : t || "Done on this phone."); } }
-    else stepSt(1, "todo", "Not done yet.");
-    if (!R || mode === "mic") { if (!$("cal2st").classList.contains("ok")) stepSt(2, step1Needed() ? "todo" : "todo", step1Needed() ? "Do step 1 first." : "Ready when you are."); return; }
+      if (R.error === "cancelled") stepSt(1, base ? "ok" : "todo", base ? "Fine-tune saved on this phone." : "Not done. Auto-sync works without this.");
+      else if (R.ok) stepSt(1, "ok", "Fine-tune saved on this phone. Auto-sync will log both answers next time.");
+      else stepSt(1, "bad", (R.btOutput ? STEP1_TEXT : "Didn\u2019t work: " + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + ". Quieter room, car radio down, then try again."));
+    } else if (base) { if (!R || mode !== "mic") stepSt(1, "ok", "Fine-tune saved on this phone."); }
+    else stepSt(1, "todo", "Not done. Auto-sync works without this.");
+    if (!R || mode === "mic") { if (!$("cal2st").classList.contains("ok") && !$("cal2st").classList.contains("bad")) stepSt(2, "todo", "Ready when you are."); return; }
     $("cal3").hidden = true;
     if (R.error === "cancelled") return stepSt(2, "todo", "Cancelled.");
     const dec = R.capDecision;
     if (R.applied && dec) { stepSt(2, "ok", "Your speaker is " + Math.round(R.appliedTotalMs) + " ms behind; fixed."); $("cal3").hidden = false; return; }
     if (R.confirmed) { stepSt(2, "ok", "Chrome was already right; nothing changed."); $("cal3").hidden = false; return; }
     if (R.applied) { stepSt(2, "ok", "Timing adjusted."); $("cal3").hidden = false; return; }
-    if (R.outputChanged) return stepSt(2, "bad", "Output changed after the test, run Step 2 again.");
-    if (R.needBaseline) return stepSt(2, "bad", "Do step 1 first (once on this phone).");
-    stepSt(2, "bad", "Didn\u2019t work: " + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + ". Tap Step 2 again.");
+    if (R.outputChanged) return stepSt(2, "bad", "Output changed after the test, run Auto-sync again.");
+    if (R.needBaseline) return stepSt(2, "bad", "Couldn\u2019t measure it. Try Auto-sync again.");
+    stepSt(2, "bad", "Didn\u2019t work: " + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + ". Tap Auto-sync again.");
   }
   $("calredo1").addEventListener("click", (e) => { e.preventDefault(); startCal("mic"); });
   $("calremember").addEventListener("click", () => { verifyNow().then(() => { $("cal3").hidden = true; stepSt(2, "ok", $("cal2txt").textContent + " Remembered."); }).catch(() => {}); });
-  $("calundo3").addEventListener("click", (e) => { e.preventDefault(); $("calundo").click(); $("cal3").hidden = true; stepSt(2, "todo", "Undone. Tap Step 2 to measure again."); });
+  $("calundo3").addEventListener("click", (e) => { e.preventDefault(); $("calundo").click(); $("cal3").hidden = true; stepSt(2, "todo", "Undone. Tap Auto-sync to measure again."); });
   function startCal(mode, fell) {
     if (cal && cal.busy) { cal.abort(); return; }
     const asked = mode;
     // Visitors never hear the show speakers or the FM, their reference is the lights: beeps only.  The show-relative method is host/debug (?debug=1).
     if (mode === "auto") mode = DEBUG && on && client.state && client.state.playing && client.showPosition() !== null ? "listen" : "own";
     if (!secureOk() && !window.__xlSimRoom) { $("calact").hidden = true; return showInsecure(); }
-    // 0.6.12: guided steps.  Step 2 needs step 1 and a Bluetooth / car route; step 1 needs the phone speaker.
-    if (!window.__xlSimRoom && capSupported() && secureOk()) {
-      const rl = routeLatMs();
-      if (mode === "own" && !capBaseReady()) { $("calact").hidden = true; stepSt(2, "bad", "Do step 1 first (once on this phone)."); calMsg(STEP1_TEXT, "warn"); return; }
-      if (mode === "own" && rl != null && rl < 90) { $("calact").hidden = true; stepSt(2, "bad", "This phone is playing through its own speaker. " + STEP2_TEXT); calMsg("", ""); return; }
-      // 0.6.13: do not refuse Step 1 here from the smoothed 25 s claim (it can still be Bluetooth after you just turned it off). Auto-sync waits, re-checks a fresh reading, and refuses only if that is still >= 130 ms.
-    }
-    if (mode === "own" && !window.__xlSimRoom && !btBaselineReady()) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = (capSupported() ? "One-time setup for this phone first: " : "This looks like a Bluetooth or car output. Step 1 first: ") + " turn Bluetooth off for 5 seconds, tap \u201cStep 1\u201d to measure this phone, then reconnect and tap Step 2. Or just use the big + button."; return; }
+    // 0.6.14: the main Auto-sync button does not need a speaker baseline or a Bluetooth-only route. Fine-tune (mode "mic") still must be the phone speaker; AutoSync waits and re-checks a fresh reading.
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
     cal = new XLAutoSync.AutoSync({ AC, actx, wap, el, client, platform, audioBase: base + "audio/",
       getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), captureFlow: !/[?&]capflow=0/.test(location.search), log: (t) => tlog.event(t), applyVerified: applyMeasuredTotal, signal: (location.search.match(/[?&]signal=(sweep120|sweep400|noise500)/) || [])[1] || "auto", micStrict: /[?&]mic=strict/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });

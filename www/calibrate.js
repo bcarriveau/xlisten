@@ -410,6 +410,51 @@
     return R;
   }
 
+
+  // 0.6.14: Direct Auto-sync.  The measured total IS the capture-timestamp loop (heard - scheduled start), no speaker baseline required.
+  // Bill's JBL: loop ~332 ms vs Chrome ~300; two-step was ~324 (loop 332 - speaker 38 + speaker claim 30).  When a baseline exists both answers are logged.
+  function decideDirect(inp, o) {
+    o = Object.assign({}, CAP_LIMITS, o || {});
+    const R = { ok: false, level: "low", action: "none", reasons: [], method: "direct", needBaseline: false, loopMs: null, spreadMs: null, totalMs: null, claimDiffMs: null, preClaimMs: null, crossCheck: null };
+    const good = capGood(inp.readings, o);
+    R.nGood = good.length;
+    if (good.length < 2) { R.reasons.push(good.length ? "only one clean capture-timestamp reading (" + Math.round(good[0].loopMs) + " ms): two are needed" : "no clean capture-timestamp reading"); return R; }
+    const pair = capPair(good, !!inp.needTwoSignals);
+    if (!pair) { R.reasons.push("two readings from two DIFFERENT test signals are needed and only one signal was heard cleanly"); return R; }
+    R.spreadMs = pair.d; R.readings = good.map((r) => ({ signal: r.signal, loopMs: Math.round(r.loopMs * 10) / 10 }));
+    if (pair.d > o.agreeMs) { R.reasons.push("the readings disagree (" + good.map((r) => (r.signal ? r.signal + " " : "") + Math.round(r.loopMs) + " ms").join(", ") + "): noise, movement or an unsteady link. Nothing was changed"); return R; }
+    R.loopMs = (pair.a.loopMs + pair.b.loopMs) / 2; R.signals = [pair.a.signal, pair.b.signal];
+    R.totalMs = R.loopMs;   // the absolute round-trip, no baseline subtracted
+    if (R.totalMs < o.minTotalMs || R.totalMs > o.maxTotalMs) { R.reasons.push("the measured delay (" + Math.round(R.totalMs) + " ms) is outside what is plausible"); return R; }
+    const base = inp.base;
+    if (base && isFinite(base.loopMs) && base.loopMs >= 0 && base.loopMs <= o.baseMaxLoopMs) {
+      R.baseLoopMs = base.loopMs; R.baseClaimKnown = isFinite(base.claimMs);
+      R.differentialMs = R.loopMs - base.loopMs;
+      R.twoStepMs = R.differentialMs + (R.baseClaimKnown ? base.claimMs : 0);
+      R.directVsTwoStepMs = R.totalMs - R.twoStepMs;
+      R.reasons.push("fine-tune baseline present: direct " + Math.round(R.totalMs) + " ms vs two-step " + Math.round(R.twoStepMs) + " ms (difference " + (R.directVsTwoStepMs > 0 ? "+" : "") + Math.round(R.directVsTwoStepMs) + " ms); Auto-sync used the direct number");
+    }
+    if (pair.a.graphLoopMs != null && pair.b.graphLoopMs != null) {
+      const g = (pair.a.graphLoopMs + pair.b.graphLoopMs) / 2;
+      R.crossCheck = { graphLoopMs: g, diffMs: g - R.loopMs, consistent: Math.abs(g - R.loopMs) <= o.crossMs };
+      if (!R.crossCheck.consistent) R.reasons.push("the Web Audio graph detector reads " + Math.round(g) + " ms for the same loop (" + Math.round(Math.abs(g - R.loopMs)) + " ms apart from the capture timestamps)");
+    } else R.crossCheck = { graphLoopMs: null, diffMs: null, consistent: null };
+    const pc = inp.preClaim, clsOf = (ms) => (ms >= 90 ? "bt" : "local"), mCls = R.totalMs >= 90 ? "bt" : "local";
+    R.measuredClass = mCls;
+    if (pc && isFinite(pc.ms) && clsOf(pc.ms) !== mCls) { R.preClaimOtherClassMs = pc.ms; R.noCompare = "no Chrome " + (mCls === "bt" ? "Bluetooth" : "speaker") + " reading to compare yet (the reading before the mic, " + Math.round(pc.ms) + " ms, was from the " + (clsOf(pc.ms) === "bt" ? "Bluetooth" : "phone speaker") + " route)"; R.reasons.push(R.noCompare); }
+    else if (pc && isFinite(pc.ms)) { R.preClaimMs = pc.ms; R.preClaimStable = pc.stable !== false; R.preClaimSrc = pc.src || null; R.claimDiffMs = R.totalMs - pc.ms; }
+    const tidy = Math.round(R.totalMs);
+    R.ok = true;
+    R.action = R.claimDiffMs != null && Math.abs(R.claimDiffMs) < o.confirmMs ? "confirmed" : "apply";
+    if (R.action === "apply") R.applyTotalMs = tidy;
+    const strong = pair.d <= o.closeMs && (pair.a.nBursts == null || (pair.a.nBursts >= 7 && pair.b.nBursts >= 7)) && !(R.crossCheck && R.crossCheck.consistent === false) && R.preClaimMs != null && R.preClaimStable;
+    R.level = strong ? "high" : "ok";
+    if (!pc) R.reasons.push("no claim from normal playback was available before the microphone opened (start listening first for a better comparison)");
+    else if (R.preClaimMs != null && !R.preClaimStable) R.reasons.push("the claim before the microphone opened was not steady (range " + (pc.rangeMs != null ? pc.rangeMs + " ms" : "?") + ")");
+    if (inp.callShiftMs != null && Math.abs(inp.callShiftMs) > 40) R.callMode = true;
+    return R;
+  }
+
   // ---- 0.6.10: what did the microphone actually deliver?  (stage 1 of the mic test) ---------------------------------------------------------
   // Block RMS in dBFS over 50 ms blocks: the loudest block, the median ("typical") and the 10th percentile ("noise floor"), the peak,
   // the share of all-zero blocks (a muted / dead input) and of clipped samples.
@@ -616,6 +661,6 @@
   }
 
   const api = { fft, nextPow2, DEFAULTS, makeChirp, makeTrain, makeMarker, xcorr, robustSigma, peakIn, locateTrain, locateDualAB, decimate,
-                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs, SIGNALS, makeSignal, makeCodedNoise, recStats, spectrogram, decideCapture, pickCapturePair, CAP_LIMITS };
+                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs, SIGNALS, makeSignal, makeCodedNoise, recStats, spectrogram, decideCapture, decideDirect, pickCapturePair, CAP_LIMITS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLCal = api;
 })(typeof self !== "undefined" ? self : this);

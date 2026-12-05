@@ -3,11 +3,11 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-## Where we are (v0.6.13)
+## Where we are (v0.6.14)
 
 **Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
 run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.13** (the FPP plugin stays 0.5.0).
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.14** (the FPP plugin stays 0.5.0).
 
 | Area | State |
 |---|---|
@@ -19,7 +19,7 @@ of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.13** (th
 | Diagnostics | `/status.html`: per-phone card with engine, clock source, output latency, rates, stalls/recoveries, an iOS badge, and the **watchdog re-anchor counter with reasons** |
 | Pi -> add-on timing (0.5.0) | relay protocol v2: FPP send time + two-way clock sync, so Wi-Fi delay/bursts/holds no longer move the show timeline; out-of-order/duplicate/stale packets dropped. In a **simulated** bad Wi-Fi link the server timeline error went from p95 112-167 ms (over 120 needless re-anchors a minute) to p95 3.5-7 ms (none); see `docs/16-psyn-v2.md`. Not yet measured on Bill's network (status page shows it live) |
 | Position jitter / rate (0.5.1) | FPP's own position reports are a 46 ms audio-buffer staircase (~13.4 ms rms, source-documented and measured); the add-on fits a 30 s line so phones get a near-jitter-free target, and the phone rate loop is filtered (simulated: rate std 774 -> 233 ppm). Song change with the screen locked is event-driven (best guess, needs a real-phone check). `docs/17`, `docs/18` |
-| **Auto-sync (Beta, guided since 0.6.12)** | two steps under *Auto-sync (Beta)*: step 1 measures the phone's own speaker once, step 2 measures the Bluetooth speaker or car by the microphone's capture timestamps (0.6.11), compares with Chrome's own estimate and either leaves it (already right) or holds the measured delay, with Undo and "Sounds right? Remember this". **Needs the https link** (`docs/19`). Tried on Bill's Android 10 / Chrome phone with a JBL speaker and Android Auto (see *Real-world results*); not yet on iPhone or CarPlay. `docs/20` |
+| **Auto-sync (Beta, one button since 0.6.14)** | one tap under *Auto-sync (Beta)* measures the current speaker or car by the microphone's capture-timestamp loop (the full round trip; no Step 1 required), compares with Chrome's own estimate and either leaves it (already right) or holds the measured delay, with Undo and "Sounds right? Remember this". Optional *Fine-tune this phone* still records a speaker baseline so both answers can be compared. **Needs the https link** (`docs/19`). Tried on Bill's Android 10 / Chrome phone with a JBL speaker and Android Auto (see *Real-world results*; those numbers were from the earlier two-step method); not yet on iPhone or CarPlay. `docs/20` |
 | HTTPS (0.6.0) | the add-on serves https from the Duck DNS app's certificate (`domain` option), checks the name/expiry, falls back to http; UniFi guest DNS record in `docs/19`. Tested with a self-signed certificate for a placeholder name; **not yet with a real DuckDNS certificate or UniFi** |
 | Self-healing (0.4.2, budget 0.5.0) | a watchdog re-anchors the player (what a page reload used to fix) when it detects stuck/biased error, a clock step, a context clock jump, a latency step or a stuck element, at most 3 audible times per 5 min; see `docs/15-self-healing.md` |
 
@@ -38,24 +38,23 @@ The small jumps in a phone's graph are seeks when it joined.
 
 ![Status page](docs/images/status-page.png)
 
-**Guided Auto-sync (0.6.12).** Under *Auto-sync (Beta)* in the Timing box. Same simulated show; for the second and third picture the
-page's own Auto-sync code ran in a simulated room (headless Chrome has no real speaker or microphone), so the 383 ms is the simulated
-room's delay, not a real speaker.
+**Auto-sync.** Under *Auto-sync (Beta)* in the Timing box. Since 0.6.14 the first-visit path is one **Auto-sync this speaker / car** button; *Fine-tune this phone* is optional and collapsed. The pictures below are from the 0.6.12 two-step cards (same simulated show; for the second and third picture the page's own Auto-sync code ran in a simulated room, so the 383 ms is the simulated room's delay, not a real speaker). The result / Undo / "Sounds right? Remember this" screen is unchanged.
 
-| First visit: step 1 to do, step 2 locked | Step 1 done (once per phone), step 2 ready | After step 2: result, Undo, "Sounds right? Remember this" |
+| 0.6.12 first visit (two cards; now one button) | 0.6.12 after Step 1 | Result, Undo, "Sounds right? Remember this" |
 |---|---|---|
 | ![Auto-sync first visit](docs/images/autosync-steps-first-visit.png) | ![Auto-sync step 1 done](docs/images/autosync-step1-done.png) | ![Auto-sync step 2 result](docs/images/autosync-step2-result.png) |
 
 ### Real-world results
 From Bill's tests on an **Android 10 phone with Chrome** (the only real phone tested so far):
 
-| Output | Measured by Auto-sync | Chrome's own estimate | |
-|---|---|---|---|
-| JBL portable Bluetooth speaker | about **294 ms** | about 300 ms | Chrome's estimate was accurate |
-| Android Auto (car) | **223 ms**, verified by ear against the lights | about 150 ms | Chrome was about 70 ms short; Auto-sync caught it |
+| Output | Two-step total (0.6.11–0.6.13) | Direct capture loop (what 0.6.14 applies) | Chrome's own estimate | |
+|---|---|---|---|---|
+| Phone speaker | — | **38 ms** | — | The loop is about the speaker delay alone, so the microphone timestamps look close to exact on this phone |
+| JBL portable Bluetooth speaker | about **294 ms** (loop 332 − speaker 38, plus the speaker's own claim, about 324 as a full two-step total) | **332 ms** | about 300 ms | Chrome was close; direct and two-step differ by about 8 ms |
+| Android Auto (car) | **223 ms**, verified by ear against the lights (loop 457 − a 282 ms baseline + a 48 ms claim) | the absolute loop on that run was **457 ms** | about 150 ms | Chrome was about 70 ms short of the two-step / by-ear number. 0.6.14 will apply the direct loop and log both when a fine-tune baseline exists; watch the lights to see which is right |
 
-- After the 0.6.11 smoothing of Chrome's estimate, sync stayed within about **10 ms** of the lights.
-- Not tested yet: any iPhone, and CarPlay.
+- After the 0.6.11 smoothing of Chrome's estimate, sync stayed within about **10 ms** of the lights (on the two-step / by-ear total).
+- Not tested yet: any iPhone, and CarPlay. 0.6.14's one-button path has not been tried on a real phone yet.
 
 ## How it works
 - An FPP C++ plugin registers as a **MultiSyncPlugin**, the same pattern as fpp-LoRa. It gets every media and sequence

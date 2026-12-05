@@ -197,3 +197,15 @@ Run the rig: `XL_RIG_DIR=/tmp/xl-rig demo/pulse-rig.sh start; eval "$(XL_RIG_DIR
 - `WebAudioPlayer.noteRouteChange(why)` clears the 20 s claim ring and the 25 s smoother (`_routeAt`); `preMicClaim` only uses later reads. Called on `devicechange` (even when the latency lock is off) and when the output class flips.
 - `AutoSync.freshSpeakerClaim` / `_ensureSpeakerRoute`: Step 1 waits ~4 s if the output just changed ("Checking the speaker..."), then decides from the route probe taken just before the mic. Refuses only if that fresh reading is still >= 130 ms; the value is in the message and the timing log. `_finishMic` no longer uses `outLatMs` for this check.
 
+
+## 0.6.14: one-button Direct Auto-sync
+A ChatGPT review of the 0.6.11/0.6.12 capture path (treated as a requirement): `loopStartMs` / `capLoopMs` (`ca.perf - gw(startedCtx)`) is already the full round trip, so visitors should not have to disconnect Bluetooth, run Step 1, reconnect, and run Step 2 if those timestamps are accurate enough. On Bill's Android 10 / Chrome phone the phone-speaker loop was 38 ms, which is about the speaker delay alone.
+
+`decideDirect` in `www/calibrate.js` is the new decision path. The measured total is the mean capture loop of two different signals that must agree within `CAP_LIMITS.agreeMs` (10 ms). Chrome's claim is compared, not trusted: within `confirmMs` (25 ms) the page confirms and changes nothing; otherwise it applies the loop as the verified total. After the mic closes, the 0.6.12/0.6.13 post-mic check still waits for a settled same-route-class claim and refuses a class change or a move of more than about 40 ms. Undo and "Sounds right? Remember this" (unnamed fingerprint, post-mic claim) are unchanged.
+
+Step 1 remains as optional **Fine-tune this phone**. When a valid speaker baseline exists, both answers are logged (`twoStepMs` = (loop − baseline loop) + the speaker's own claim, plus `directVsTwoStepMs`) and Auto-sync still uses the direct number. Wrong-route refusals stay on fine-tune only.
+
+Bill's supporting numbers, not invented: phone speaker loop 38 ms; JBL loop 332 ms (two-step about 324; Chrome about 300); Android Auto two-step 223 ms, verified by ear, Chrome about 150. The absolute loop on that Android Auto run was 457 ms, so direct and two-step are not always close; the log will show both when a baseline exists, and the lights remain the final check. Other caveats: Android may switch to the car's hands-free mic; a phone with sloppy mic timestamps would be off.
+
+Start Show / Next song is not in this release.
+

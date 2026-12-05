@@ -686,10 +686,12 @@
       const stAny = AutoSync.loadCapBase(mic.label, rate), sig = AutoSync.micSig(mic.settings, rate, "webaudio", "any"), base = stAny && stAny.sig === sig ? stAny : null;
       if (stAny && !base) R.reasons.push("the saved speaker baseline was measured with a different capture setup (" + (stAny.sig || "unknown") + ", now " + sig + "): do the speaker step again");
       const readings = results.filter((r) => r.capLoopMs != null && r.capBursts != null).map((r) => ({ signal: r.signal, loopMs: r.capLoopMs, nBursts: r.capBursts, graphLoopMs: r.graphLoopMs }));
-      const dec = XL.decideCapture({ readings, base, preClaim: R.preClaim, needTwoSignals: this._needTwoSignals(), callShiftMs: rt.callShiftMs });
-      R.capDecision = dec; R.ok = dec.ok; R.level = dec.level; R.needBaseline = dec.needBaseline; R.baseUsed = base;
+      // 0.6.14: the measured total is the capture-timestamp loop itself (no Step 1 required).  If a fine-tune baseline exists, both answers are logged.
+      const dec = XL.decideDirect({ readings, base, preClaim: R.preClaim, needTwoSignals: this._needTwoSignals(), callShiftMs: rt.callShiftMs });
+      R.capDecision = dec; R.ok = dec.ok; R.level = dec.level; R.needBaseline = false; R.baseUsed = base; R.method = "direct";
       R.reasons = (dec.ok ? [] : R.reasons).concat(dec.reasons);
-      if (!dec.ok) { if (!dec.needBaseline && !R.reasons.length) R.reasons.push(results.map((r) => r.reasons && r.reasons[0]).filter(Boolean)[0] || "no clean reading"); return R; }
+      if (dec.twoStepMs != null) { R.twoStepMs = dec.twoStepMs; R.directVsTwoStepMs = dec.directVsTwoStepMs; this._log("Auto-sync comparison: direct capture loop " + Math.round(dec.totalMs) + " ms vs two-step (loop " + Math.round(dec.loopMs) + " - speaker " + Math.round(dec.baseLoopMs) + " + speaker claim " + Math.round(base && base.claimMs) + ") " + Math.round(dec.twoStepMs) + " ms, difference " + (dec.directVsTwoStepMs > 0 ? "+" : "") + Math.round(dec.directVsTwoStepMs) + " ms; using the direct number"); }
+      if (!dec.ok) { if (!R.reasons.length) R.reasons.push(results.map((r) => r.reasons && r.reasons[0]).filter(Boolean)[0] || "no clean reading"); return R; }
       R.measuredMs = dec.totalMs; R.differentialMs = dec.differentialMs; R.action = dec.action; R.spreadMs = dec.spreadMs; R.readings = [dec.loopMs]; R.uncMs = Math.max(5, Math.round(dec.spreadMs));
       if (mic.processing) { R.reasons.push("this phone kept voice processing on (" + AutoSync.settingsLine(mic.settings) + ")"); if (R.level === "high") R.level = "ok"; }
       return R;
@@ -723,9 +725,10 @@
     }
     _commitCap(R, mic) {
       const dec = R.capDecision, d = this.d, st = (x) => (x == null || !isFinite(x) ? "?" : Math.round(x));
-      const line = "Auto-sync (capture timestamps, " + dec.signals.join(" + ") + "): Bluetooth/car loop " + st(dec.loopMs) + " ms, speaker baseline loop " + st(dec.baseLoopMs) + " ms -> differential " + st(dec.differentialMs) + " ms; + the speaker's own claim " + (dec.baseClaimKnown ? st(R.baseUsed.claimMs) : "unknown") + " = measured total " + st(dec.totalMs) +
-        " ms; Chrome's claim before the mic opened " + (dec.preClaimMs == null ? "n/a" : st(dec.preClaimMs) + " ms (" + dec.preClaimSrc + ")") + "; Chrome's claim after the mic closed " + (dec.postClaimMs == null ? "n/a" : st(dec.postClaimMs) + " ms") + (dec.compareSrc ? " (used for the comparison: no same-route reading before the mic)" : "") + "; difference " + (dec.claimDiffMs == null ? "n/a" : (dec.claimDiffMs > 0 ? "+" : "") + st(dec.claimDiffMs) + " ms") +
-        (dec.crossCheck && dec.crossCheck.graphDifferentialMs != null ? "; graph-clock cross-check differential " + st(dec.crossCheck.graphDifferentialMs) + " ms (" + (dec.crossCheck.consistent ? "consistent" : "NOT consistent") + ")" : "") + (dec.callMode ? "; the phone switched to call mode while the mic was open (claim fell " + st(R.route && R.route.callShiftMs) + " ms)" : "");
+      const line = "Auto-sync (direct capture timestamps, " + (dec.signals || []).join(" + ") + "): measured total = capture loop " + st(dec.totalMs) + " ms (the two signals agreed within " + st(dec.spreadMs) + " ms)" +
+        (dec.twoStepMs != null ? "; two-step with the optional speaker baseline would have been " + st(dec.twoStepMs) + " ms (difference " + (dec.directVsTwoStepMs > 0 ? "+" : "") + st(dec.directVsTwoStepMs) + " ms); used the direct number" : "") +
+        "; Chrome's claim before the mic opened " + (dec.preClaimMs == null ? "n/a" : st(dec.preClaimMs) + " ms (" + dec.preClaimSrc + ")") + "; Chrome's claim after the mic closed " + (dec.postClaimMs == null ? "n/a" : st(dec.postClaimMs) + " ms") + (dec.compareSrc ? " (used for the comparison: no same-route reading before the mic)" : "") + "; difference " + (dec.claimDiffMs == null ? "n/a" : (dec.claimDiffMs > 0 ? "+" : "") + st(dec.claimDiffMs) + " ms") +
+        (dec.crossCheck && dec.crossCheck.graphLoopMs != null ? "; graph-clock loop " + st(dec.crossCheck.graphLoopMs) + " ms (" + (dec.crossCheck.consistent ? "consistent" : "NOT consistent") + ")" : "") + (dec.callMode ? "; the phone switched to call mode while the mic was open (claim fell " + st(R.route && R.route.callShiftMs) + " ms)" : "");
       if (dec.action === "confirmed") {
         R.confirmed = true; R.applied = false; R.noChange = true; this._log(line + " -> CONFIRMED: Chrome's estimate is already right, nothing changed (automatic mode kept)");
         AutoSync.lastConfirmed = { t: Date.now(), totalMs: dec.totalMs, claimMs: dec.preClaimMs, postClaimMs: dec.postClaimMs, diffMs: dec.claimDiffMs };
@@ -743,7 +746,7 @@
       return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/8, snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
         graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable } : null,
         base: R.capBase ? { loopMs: R.capBase.loopMs, claimMs: rnd(R.capBase.claimMs) } : R.baseUsed ? { loopMs: R.baseUsed.loopMs, claimMs: rnd(R.baseUsed.claimMs), graphLoopMs: R.baseUsed.graphLoopMs, savedAt: R.baseUsed.t } : null,
-        differentialMs: dec ? rnd(dec.differentialMs) : null, totalMs: dec ? rnd(dec.totalMs) : null, claimDiffMs: dec ? rnd(dec.claimDiffMs) : null, action: dec ? dec.action : null, applied: R.applied ? R.appliedTotalMs : null,
+        method: (dec && dec.method) || "direct", twoStepMs: dec ? rnd(dec.twoStepMs) : null, directVsTwoStepMs: dec ? rnd(dec.directVsTwoStepMs) : null, differentialMs: dec ? rnd(dec.differentialMs) : null, totalMs: dec ? rnd(dec.totalMs) : null, claimDiffMs: dec ? rnd(dec.claimDiffMs) : null, action: dec ? dec.action : null, applied: R.applied ? R.appliedTotalMs : null,
         cross: dec && dec.crossCheck ? { graphDifferentialMs: rnd(dec.crossCheck.graphDifferentialMs), consistent: dec.crossCheck.consistent } : null, callMode: !!(dec && dec.callMode), callShiftMs: rnd(R.route && R.route.callShiftMs), twoSignals: this._needTwoSignals() };
     }
     _debug(R, results, mic) {
