@@ -1,3 +1,7 @@
+## Unreleased — playback buffering indicator
+
+- Visitor player uses simple Loading audio, Buffering and Playing labels, with separate connection, idle and error messages only when needed. Shows actual HTML audio buffered ranges and track position; Web Audio shows full buffer only once decoded. No timing or transport changes.
+
 ## Unreleased — verified timing button clarity
 
 - Restore Back to verified after Auto-sync: it clears only the manual adjustment, retaining the measured session total. In automatic mode Reset to 0 clears only the manual offset. Both are visibly gray and disabled when there is no manual adjustment to undo. No timing math, Step 1, or global offset changes.
