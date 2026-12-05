@@ -1,3 +1,9 @@
+## 0.6.29 — preview: explicit acoustic timing trial when Chrome disagrees
+
+- Offer a reversible session-only timing trial on strong independent acoustic readings when conflicting Chrome latency estimates prevent automatic application. Never auto-apply the uncertain result.
+- Require two signals, close agreement, valid baseline, steady pre/post probes, corroborating post-mic reading and no detected device changes; weak measurements stay rejected.
+- Trial requires an explicit tap, expires after 60 seconds, then uses the existing settling/confirmation and undo flow. Preserve Step 1 and measurement math.
+
 ## 0.6.28 — preview: opt-in restricted cellular visitor listener
 
 - Separate HTTPS port (8444 by default), disabled unless enabled; forward WAN 8443 to 8444 rather than the local admin-capable listener.

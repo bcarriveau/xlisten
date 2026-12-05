@@ -742,13 +742,24 @@
       dec.postClaimMs = pc ? pc.ms : null;
       const rt = R.route || {};
       if (rt.eventsBefore || rt.eventsDuring || rt.trackLost || rt.changed) { R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons.unshift("Audio device changed during calibration; repeat Step 2."); return; }
+      // A browser-only discrepancy is not proof of a physical route change.
+      // Offer a manual, reversible trial ONLY when two independent acoustic
+      // measurements agree closely and the current post-mic readings agree.
+      const trial = () => {
+        const steady = p => p && p.n >= 8 && Number.isFinite(p.med) && Number.isFinite(p.max - p.min) && p.max - p.min <= 20;
+        if (R.level === "high" && dec.baseClaimKnown && R.baseUsed && Number.isFinite(R.baseUsed.claimMs) && !R.baseUsed.processing && dec.signals && new Set(dec.signals).size >= 2 && Number.isFinite(dec.totalMs) && dec.totalMs >= 0 && dec.totalMs <= XL.CAP_LIMITS.maxTotalMs && dec.spreadMs <= XL.CAP_LIMITS.closeMs && !(dec.crossCheck && dec.crossCheck.consistent === false) && steady(rt.before) && steady(rt.after) && pc && Number.isFinite(pc.ms) && Math.abs(pc.ms - rt.after.med) <= 40) {
+          R.trialTotalMs = Math.round(dec.totalMs);
+          R.routeUncertain = true;
+          this._log("Acoustic timing candidate " + R.trialTotalMs + " ms; Chrome readings disagree. Nothing applied; offer explicit listening trial.");
+        }
+      };
       // A stale-history exception needs a fresh post-mic claim AND the immediate
       // post-mic probe to agree with the current pre-mic probe. Do not relax the guard.
-      if (R.preClaim && R.preClaim.historicalMs != null && (!pc || !rt.after || !Number.isFinite(rt.after.med) || !Number.isFinite(rt.after.max - rt.after.min) || rt.after.n < 8 || rt.after.max - rt.after.min > 20 || Math.abs(rt.after.med - dec.preClaimMs) > 40 || !Number.isFinite(pc.ms))) { R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons.unshift("Current output could not be verified after calibration; repeat Step 2."); return; }
+      if (R.preClaim && R.preClaim.historicalMs != null && (!pc || !rt.after || !Number.isFinite(rt.after.med) || !Number.isFinite(rt.after.max - rt.after.min) || rt.after.n < 8 || rt.after.max - rt.after.min > 20 || Math.abs(rt.after.med - dec.preClaimMs) > 40 || !Number.isFinite(pc.ms))) { trial(); R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons.unshift(R.routeUncertain ? "Chrome latency readings disagree; physical output not verified." : "Current output could not be verified after calibration; repeat Step 2."); return; }
       if (!pc) { R.reasons.push("no fresh Chrome reading after the microphone closed"); return; }
       // Compare actual claims, not a guessed physical output class.
       const why = dec.preClaimMs != null && Math.abs(pc.ms - dec.preClaimMs) > 40 ? "Chrome's reading changed from " + Math.round(dec.preClaimMs) + " ms before the test to " + Math.round(pc.ms) + " ms after it" : null;
-      if (why) { R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons = [why].concat(R.reasons || []); this._log("Auto-sync NOT applied: output changed after the test (" + why + "); measured total " + Math.round(dec.totalMs) + " ms; pre-mic claim " + (dec.preClaimMs == null ? "n/a" : Math.round(dec.preClaimMs)) + " ms, post-mic claim " + Math.round(pc.ms) + " ms"); return; }
+      if (why) { trial(); R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons = [why].concat(R.reasons || []); this._log("Auto-sync NOT applied: output changed after the test (" + why + "); measured total " + Math.round(dec.totalMs) + " ms; pre-mic claim " + (dec.preClaimMs == null ? "n/a" : Math.round(dec.preClaimMs)) + " ms, post-mic claim " + Math.round(pc.ms) + " ms"); return; }
       if (dec.noCompare || dec.preClaimMs == null) {   // the comparison the pre-mic reading could not give (Bill: 53 ms speaker reading), now from the same route
         dec.compareClaimMs = pc.ms; dec.compareSrc = "after the mic"; dec.claimDiffMs = dec.totalMs - pc.ms;
         if (Math.abs(dec.claimDiffMs) < XL.CAP_LIMITS.confirmMs) { dec.action = "confirmed"; dec.applyTotalMs = null; } else { dec.action = "apply"; dec.applyTotalMs = dec.applyTotalMs || Math.round(dec.totalMs); }

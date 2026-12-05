@@ -20,3 +20,6 @@ offset=0;f.calUi({ok:true,advisory:true,noCorrection:false,offsetMs:100,measured
 f.calUi({ok:false,noCorrection:true,offsetMs:0,routeChanged:true},"own");assert.strictEqual(step2.k,"bad");assert(!pending);
 f.calUi({ok:true,applied:true,offsetMs:25},"own");assert.strictEqual(step2.k,"ok");assert(pending);
 console.log("Step 2 standard-player measurement outcomes: PASS");
+
+f.calUi({ok:false,outputChanged:true,routeUncertain:true,trialTotalMs:481,capDecision:{preClaimMs:95.2,postClaimMs:8.1}},"own");assert.strictEqual(step2.k,"todo");assert(!pending);assert($("calgo").textContent.includes("Try measured timing"));assert.strictEqual($("calgo")._trialPending.total,481);
+console.log("Step 2 explicit trial UI: PASS");
