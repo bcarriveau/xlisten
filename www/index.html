@@ -74,9 +74,9 @@
     <div id="cal">
       <p class="hint" style="margin:8px 0">Lets the phone measure how late your Bluetooth speaker or car plays, so the music lines up with the lights. Two steps; step 1 once per audio configuration.</p>
       <div class="calstep" id="calstep1">
-        <div class="calhead"><span class="calnum">1</span><b>Phone speaker</b><span class="calonce">once per phone</span></div>
+        <div class="calhead"><span class="calnum">1</span><b id="cal1title">Phone speaker</b><span class="calonce">once per device</span></div>
         <p class="calinstr">Turn your phone&rsquo;s Bluetooth off (or unplug from the car) and turn the car radio down. This test uses your phone&rsquo;s own speaker and takes about 20 seconds. Repeat only if the audio configuration changes.</p>
-        <button type="button" id="calmicbtn" class="calbig">Step 1: measure this phone</button>
+        <button type="button" id="calmicbtn" class="calbig">Step 1: measure this device</button>
         <p class="calst" id="cal1st"><span class="calico">○</span> <span id="calmicnow">Not done yet.</span></p>
         <a href="#" id="calredo1" class="calredo" hidden>Redo step 1</a>
       </div>
@@ -607,7 +607,7 @@
   function calBusy(on) {
     calQuietUntil = Date.now() + 15000;
     const isMic = calMode === "mic";
-    $("calmicbtn").textContent = on && isMic ? "Cancel Step 1" : "Step 1: measure this phone";
+    $("calmicbtn").textContent = on && isMic ? "Cancel Step 1" : "Step 1: measure this device";
     step2ConfirmButton(false);
     $("calgo").textContent = on && !isMic ? "Cancel Step 2" : "Step 2: Auto-sync Bluetooth / car";
     $("calmicbtn").classList.toggle("busy", on && isMic);
@@ -621,7 +621,7 @@
       if (isMic) stepSt(2, "todo", "Finish step 1 first.");
       stepSt(isMic ? 1 : 2, "run", "Measuring… keep the phone still and quiet (about 20–40 s).");
     } else {
-      $("calredo1").hidden = !(capBaseReady() || (!capSupported() && btBaselineReady()));
+      $("calredo1").hidden = !step1Saved();
     }
   }
   function calProgress(text, frac) { if (text) calMsg(text); if (frac != null) $("calprog").firstElementChild.style.width = Math.round(frac * 100) + "%"; }
@@ -747,6 +747,11 @@
   const DEBUG = /[?&]debug=1/.test(location.search); $("calmore").hidden = !DEBUG;
   const capSupported = () => !!(wap && typeof window.MediaStreamTrackProcessor === "function") || !!(window.__xlSimRoom && window.__xlSimRoom.capTs && wap);
   function capBaseReady() { try { const b = JSON.parse(localStorage.getItem(XLAutoSync.AutoSync.capKey()) || "null"); return !!(b && typeof b.loopMs === "number" && b.loopMs < 400); } catch (e) { return false; } }
+  // Completion is a stored measurement, not permission to skip the baseline.
+  function step1Saved() {
+    if (capSupported()) return capBaseReady();
+    try { const st = JSON.parse(localStorage.getItem(XLAutoSync.AutoSync.micKey()) || "null"); return !!(st && typeof st.ms === "number" && Number.isFinite(st.ms) && st.ms >= 0 && st.ms <= 700); } catch (e) { return false; }
+  }
   function btBaselineReady() {
     if (capSupported()) return capBaseReady();   // 0.6.11: the capture-timestamp method always compares with the speaker baseline
     const rl = routeLatMs(); if (rl == null || rl < 130) return true;   // phone speaker / wire: no baseline needed
@@ -773,15 +778,18 @@
   }
   const step1Needed = () => capSupported() && !capBaseReady() && !window.__xlSimRoom;
   function calUi(R, mode) {
-    const base = capBaseReady() || (!capSupported() && btBaselineReady());
+    $("cal1title").textContent = platform === "desktop" ? "Computer speaker" : "Phone speaker";
+    const base = step1Saved();
+    const optional = !capSupported() && btBaselineReady();
+    const notDone = optional ? "Not measured — optional for this playback mode." : "Not done yet.";
     $("calstep2").classList.toggle("locked", step1Needed());
     $("calredo1").hidden = !base;
     if (R && mode === "mic") {
-      if (R.error === "cancelled") stepSt(1, base ? "ok" : "todo", base ? "Done on this phone." : "Not done yet.");
-      else if (R.ok) stepSt(1, "ok", "Done on this phone. Now do step 2.");
+      if (R.error === "cancelled") stepSt(1, base ? "ok" : "todo", base ? "Saved on this device." : notDone);
+      else if (R.ok) stepSt(1, base ? "ok" : "todo", base ? "Saved on this device. Now do Step 2." : "Measured, but not saved in this browser.");
       else stepSt(1, "bad", (R.btOutput ? STEP1_TEXT : "Didn\u2019t work: " + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + ". Quieter room, car radio down, then tap Step 1 again."));
-    } else if (base) { if (!R || mode !== "mic") { const t = $("calmicnow").textContent; stepSt(1, "ok", /saved/i.test(t) ? "Done on this phone." : t || "Done on this phone."); } }
-    else stepSt(1, "todo", "Not done yet.");
+    } else if (base) stepSt(1, "ok", "Saved on this device.");
+    else stepSt(1, "todo", notDone);
     if (!R || mode === "mic") { if (!$("cal2st").classList.contains("ok")) stepSt(2, step1Needed() ? "todo" : "todo", step1Needed() ? "Do step 1 first." : "Run Step 2 for this listening session."); return; }
     step2ConfirmButton(false);
     if (R.error === "cancelled") return stepSt(2, "todo", "Cancelled.");

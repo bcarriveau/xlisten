@@ -1,0 +1,15 @@
+const assert=require("assert"),fs=require("fs");
+const h=fs.readFileSync(__dirname+"/../www/index.html","utf8");
+const data=new Map(),storage={getItem:k=>data.get(k)||null};
+const nodes={};const $=id=>nodes[id]||(nodes[id]={hidden:false,textContent:"",classList:{toggle(){},contains(){return false;}}});
+let cap=false,lat=null,status=null;
+const helpers=h.slice(h.indexOf("  function capBaseReady()"),h.indexOf("  // 0.6.11: Auto-sync's capture-timestamp measurement"));
+const ui=h.slice(h.indexOf("  const step1Needed ="),h.indexOf('  $("calredo1").addEventListener'));
+const f=new Function("$","localStorage","XLAutoSync","capSupported","routeLatMs","stepSt","step2ConfirmButton","window","platform",helpers+ui+";return {calUi,step1Saved,btBaselineReady};")($,storage,{AutoSync:{capKey:()=>"cap",micKey:()=>"mic"}},()=>cap,()=>lat,(n,k,t)=>{if(n===1)status={k,t};},()=>{},{}, "desktop");
+f.calUi();assert.strictEqual(status.k,"todo");assert(status.t.includes("optional"));assert($("calredo1").hidden);assert(f.btBaselineReady());assert(!f.step1Saved());
+data.set("mic",JSON.stringify({ms:40,claimMs:20}));f.calUi();assert.strictEqual(status.k,"ok");assert(!$("calredo1").hidden);
+cap=true;f.calUi();assert.strictEqual(status.k,"todo");assert(!status.t.includes("optional"));assert($("calredo1").hidden);
+data.set("cap",JSON.stringify({loopMs:23.2}));f.calUi();assert.strictEqual(status.k,"ok");assert(!$("calredo1").hidden);
+cap=false;data.clear();lat=180;f.calUi();assert.strictEqual(status.k,"todo");assert(!status.t.includes("optional"));assert(!f.btBaselineReady());
+assert.strictEqual($("cal1title").textContent,"Computer speaker");
+console.log("Step 1 saved vs optional UI: PASS");

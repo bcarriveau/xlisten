@@ -1,3 +1,9 @@
+## 0.6.20 — truthful Step 1 status on desktop and fallback engines
+
+- Distinguish actual saved baseline from the legacy permission to proceed without one. An unmeasured optional baseline displays "Not measured — optional for this playback mode", never a completed check mark or Redo link.
+- Capture-timestamp mode still requires its own stored speaker baseline. Saved fallback microphone measurements are recognized only for the fallback mode.
+- Use device-neutral completion labels and "Computer speaker" on desktop. No change to calibration algorithms, engine selection, Step 2 eligibility, or stored baseline keys.
+
 ## 0.6.19 — let the audio settle before confirmation
 
 - After successful Step 2, display a four-second settling countdown in the existing Step 2 button before enabling green confirmation. Both confirmation buttons are disabled during settling; the confirmation handler also guards against early clicks.

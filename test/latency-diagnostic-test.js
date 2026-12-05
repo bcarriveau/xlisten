@@ -26,7 +26,7 @@ assert(!html.includes('getItem("phonesync.micLat.v2")'));
 const nodes={};
 const node=id=>nodes[id]||(nodes[id]={id,hidden:false,disabled:false,textContent:"",style:{},classList:{toggle(){}},appendChild(c){c.parent=id;}});
 const uiCode=html.slice(html.indexOf("  function placeCalProgress("),html.indexOf("  function calProgress("));
-const ui=new Function("$","stepSt","capBaseReady","capSupported","btBaselineReady","step2ConfirmButton",'let calMode="mic",calQuietUntil=0;'+uiCode+';return {setMode:x=>calMode=x,busy:calBusy}')(node,()=>{},()=>true,()=>true,()=>true,()=>{node("calgo")._confirmPending=false;node("calgo").disabled=false;node("offverify").disabled=false;});
+const ui=new Function("$","stepSt","capBaseReady","capSupported","btBaselineReady","step2ConfirmButton","step1Saved",'let calMode="mic",calQuietUntil=0;'+uiCode+';return {setMode:x=>calMode=x,busy:calBusy}')(node,()=>{},()=>true,()=>true,()=>true,()=>{node("calgo")._confirmPending=false;node("calgo").disabled=false;node("offverify").disabled=false;},()=>true);
 ui.busy(true);
 assert.strictEqual(node("calprog").parent,"calstep1");
 assert.strictEqual(node("calmsg").parent,"calstep1");
