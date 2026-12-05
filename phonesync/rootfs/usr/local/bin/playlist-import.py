@@ -42,6 +42,7 @@ def filename(value):
 class FPP:
     def __init__(self, host):
         self.host = host_ip(host)
+        self.file_sizes = {}
     def get(self, path, headers=None):
         return OPENER.open(Request("http://" + self.host + path, headers=headers or {}), timeout=8)
     def json(self, path):
@@ -63,17 +64,26 @@ class FPP:
         # Fail closed: do not transfer when status is unavailable or ambiguous.
         return isinstance(s, dict) and str(s.get("status")) == "0" and str(s.get("status_name", "")).lower() == "idle"
     def library(self):
-        data = self.json("/api/files/Music?nameOnly=1")
+        # FPP download responses may be chunked (Apache strips Content-Length).
+        # Read authoritative byte sizes from the full file listing instead.
+        data = self.json("/api/files/Music")
         if isinstance(data, dict):
             data = data.get("files", data.get("Files"))
         if not isinstance(data, list):
             raise ValueError("Unrecognized FPP music listing")
-        names = set()
+        self.file_sizes = {}
         for item in data:
-            n = item if isinstance(item, str) else item.get("name") if isinstance(item, dict) else None
+            if not isinstance(item, dict) or item.get("isDirectory"):
+                continue
+            n = item.get("name")
             if isinstance(n, str) and "/" not in n and "\\" not in n:
-                names.add(filename(n))
-        return names
+                n = filename(n)
+                size = item.get("sizeBytes")
+                if type(size) is int or (isinstance(size, str) and size.isdecimal()):
+                    self.file_sizes[n] = int(size)
+                else:
+                    self.file_sizes[n] = None
+        return set(self.file_sizes)
     def plan(self, playlists):
         available = set(self.playlists())
         if not playlists or not set(playlists) <= available:
@@ -132,8 +142,11 @@ def copy_one(fpp, music, name, previous):
         return "Already on HA — existing file kept (not compared with FPP)", previous
     if not fpp.idle():
         raise RuntimeError("FPP is not idle; import paused. Use Sync playlists again when idle.")
-    headers = {}
-    if owned and previous.get("source") == fpp.host:
+    expected = fpp.file_sizes.get(name)
+    if expected is None or not 0 < expected <= MAX_FILE:
+        raise ValueError("FPP music listing has no valid byte size for: " + name)
+    headers = {"Accept-Encoding": "identity"}
+    if owned and previous.get("source") == fpp.host and previous.get("size") == expected:
         if previous.get("etag"):
             headers["If-None-Match"] = previous["etag"]
         if previous.get("modified"):
@@ -141,7 +154,7 @@ def copy_one(fpp, music, name, previous):
     try:
         r = fpp.get("/api/file/Music/" + quote(name, safe=""), headers)
     except HTTPError as e:
-        if e.code == 304 and owned and headers:
+        if e.code == 304 and owned and previous.get("size") == expected and ("If-None-Match" in headers or "If-Modified-Since" in headers):
             return "Unchanged", previous
         raise
     tmp = None
@@ -149,9 +162,11 @@ def copy_one(fpp, music, name, previous):
         with r:
             if r.status != 200 or r.headers.get_content_type() in ("text/html", "application/json", "text/plain"):
                 raise ValueError("FPP did not return an audio file: " + name)
-            expected = r.headers.get("Content-Length")
-            if expected is None or not 0 < int(expected) <= MAX_FILE:
-                raise ValueError("Missing or invalid file size: " + name)
+            advertised = r.headers.get("Content-Length")
+            if advertised is not None and int(advertised) != expected:
+                raise ValueError("FPP file size changed since playlist scan: " + name + ". Sync again.")
+            if r.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise ValueError("Unexpected encoded audio response: " + name)
             h = hashlib.sha256()
             count = 0
             last_check = time.monotonic()
@@ -163,7 +178,7 @@ def copy_one(fpp, music, name, previous):
                     if not b:
                         break
                     count += len(b)
-                    if count > int(expected):
+                    if count > expected:
                         raise ValueError("File exceeds advertised size")
                     h.update(b)
                     out.write(b)
@@ -174,8 +189,8 @@ def copy_one(fpp, music, name, previous):
                         last_check = time.monotonic()
                 out.flush()
                 os.fsync(out.fileno())
-            if count != int(expected) or digest(tmp) != h.hexdigest():
-                raise ValueError("Incomplete or corrupt transfer: " + name)
+            if count != expected or digest(tmp) != h.hexdigest():
+                raise ValueError(f"Incomplete or corrupt transfer: {name} (received {count:,} of {expected:,} bytes)")
             if not fpp.idle():
                 raise RuntimeError("Show started; transfer stopped. Retry while idle.")
             if dest.is_symlink() or (dest.exists() and digest(dest) != old) or (old and not dest.exists()):

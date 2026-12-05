@@ -1,3 +1,8 @@
+## 0.6.24 — preview: support FPP chunked audio downloads
+
+- Use FPP `/api/files/Music` `sizeBytes` as the expected download length; FPP's normal download route can omit Content-Length. If the header exists, require it to agree with the listing.
+- Keep bounded downloads, byte count, local SHA-256, temporary files and idle checks. Reject truncated transfers and conflicting sizes without publishing partial audio.
+
 ## 0.6.23 — preview: live playlist import status
 
 - Poll the authenticated ingress status endpoint every second; no manual refresh or form resubmission needed.

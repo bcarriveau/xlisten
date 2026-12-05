@@ -15,7 +15,8 @@ class Reply(io.BytesIO):
         super().__init__(b)
         self.headers = Message()
         self.headers["Content-Type"] = "audio/mpeg"
-        self.headers["Content-Length"] = str(len(b) if size is None else size)
+        if size is not None:
+            self.headers["Content-Length"] = str(size)
 
 class Fake(m.FPP):
     def __init__(self):
@@ -23,11 +24,12 @@ class Fake(m.FPP):
         self.data = b"audio test"
         self.active = False
         self.size = None
+        self.file_sizes = {"a.mp3": len(self.data), "b.mp3": len(self.data)}
     def json(self, path):
         return {
             "/api/plugin/xlisten": {"repoName": "xlisten"},
             "/api/playlists": ["Show"],
-            "/api/files/Music?nameOnly=1": ["a.mp3", "b.mp3", "c.mp3"],
+            "/api/files/Music": {"files": [{"name":n,"sizeBytes":len(self.data)} for n in ("a.mp3","b.mp3","c.mp3")]},
             "/api/playlist/Show?mergeSubs=1": {"leadIn": [{"mediaName":"a.mp3"}],
                 "mainPlaylist": [{"mediaName":"a.mp3"}, {"type":"sequence","sequenceName":"b.fseq"},
                     {"mediaName":"c.mp3","enabled":0}], "leadOut":[]},
@@ -59,6 +61,7 @@ class Tests(unittest.TestCase):
             self.assertEqual((p/"a.mp3").read_bytes(),f.data)
             self.assertEqual(m.copy_one(f,p,"a.mp3",record)[0],"Unchanged")
             f.data = b"new audio"
+            f.file_sizes["a.mp3"] = len(f.data)
             self.assertEqual(m.copy_one(f,p,"a.mp3",record)[0],"Updated")
             self.assertEqual((p/"a.mp3").read_bytes(),f.data)
             (p/"manual.mp3").write_bytes(b"manual")
@@ -68,10 +71,18 @@ class Tests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 m.copy_one(f,p,"b.mp3",None)
             f.active = False
+            # Missing Content-Length is normal; listing size must still match.
+            f.file_sizes["b.mp3"] = len(f.data) + 10
+            with self.assertRaisesRegex(ValueError,"Incomplete"):
+                m.copy_one(f,p,"b.mp3",None)
+            f.file_sizes["b.mp3"] = len(f.data)
             f.size = 100
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError,"size changed"):
                 m.copy_one(f,p,"b.mp3",None)
             self.assertFalse((p/"b.mp3").exists())
             self.assertFalse(list(p.glob("*.part")))
+            f.size = None
+            self.assertEqual(m.copy_one(f,p,"b.mp3",None)[0],"Imported")
+            self.assertEqual((p/"b.mp3").read_bytes(),f.data)
 if __name__ == "__main__":
     unittest.main()
