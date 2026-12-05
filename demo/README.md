@@ -1,5 +1,7 @@
 # Demo: real FPP 9.5.3 fppd in Docker
 
+> **0.6.29 context:** Historical Docker/headless demonstration. The current preview's real-device evidence and outstanding tests are in [release validation](../docs/22-release-validation.md). For current UI capture generation, see [screenshot provenance](../docs/images/README.md). Existing demo screenshots and measured data are not from the current preview.
+
 This is a real `fppd` 9.5.3 (not the `harness/fpp-sim` stand-in) running the installable plugin, playing a generated
 click-track playlist with Send MultiSync on, with headless Chrome "phones" locked to it.
 

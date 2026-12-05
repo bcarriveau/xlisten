@@ -1,4 +1,11 @@
-# 6. Next steps, blockers and open questions
+# 6. Current next steps, blockers and open questions — 0.6.29
+
+The live release checklist is [doc 22](22-release-validation.md); the following original roadmap is retained for historical context.
+
+Priorities: real iPhone/Safari and CarPlay, wireless Android Auto, sustained cellular/locked-screen playback, repeat and changed-file playlist imports, full HA packaging checks, and verification of the restricted WAN listener. Keep FPP-only mode supported. Automatic FPP discovery, scheduled importer and relay auto-configuration are not implemented. Avoid assuming browser latency readings identify a physical audio route. License and public audio access remain operator responsibilities.
+
+## Historical roadmap
+
 
 ## Immediate next prototype steps
 0. **v0.3 (Home Assistant add-on) on Bill's hardware:**

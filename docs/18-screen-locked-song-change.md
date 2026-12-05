@@ -1,5 +1,7 @@
 # 18. Song changes with the screen locked (0.5.1)
 
+> **0.6.29 context:** Historical screen-lock design and evidence. Physical locked-screen playback and track transitions over cellular, plus iOS, remain open. See [doc 22](22-release-validation.md).
+
 Bill, 0.5.0: screen off kept playing, but when the song changed the phone only restarted after he unlocked it.
 
 ## What is documented, what is inferred

@@ -350,9 +350,15 @@
     static saveCapBase(b) { try { root.localStorage.setItem(AutoSync.capKey(), JSON.stringify(Object.assign({}, b, { t: Date.now() }))); } catch (e) {} }
     static forgetCapBase() { try { root.localStorage.removeItem(AutoSync.capKey()); } catch (e) {} }
     // The claim from normal playback BEFORE the microphone opened (the player keeps a ring of recent claims), else the route probe taken just before.
-    _preClaim(before) {
+    _preClaim(before, preferCurrent) {
       const w = this.d.wap; let pc = w && w.preMicClaim ? w.preMicClaim() : null;
       if (!pc && before && before.med != null && isFinite(before.med)) pc = { ms: Math.round(before.med * 10) / 10, n: before.n, rangeMs: Math.round((before.max - before.min) * 10) / 10, stable: before.max - before.min < 40, src: "route probe just before the mic (the player was not playing)" };
+      // The playback history is smoothed and can remain stale even when a current
+      // probe is steady. For Step 2 compare like with like; retain the old value for diagnostics.
+      if (preferCurrent && pc && before && Number.isFinite(before.med) && before.n >= 8 && Number.isFinite(before.max - before.min) && before.max - before.min <= 20 && Math.abs(pc.ms - before.med) > 40) {
+        this._log("Step 2: historical playback claim " + Math.round(pc.ms) + " ms disagrees with steady current pre-mic probe " + Math.round(before.med) + " ms; using current probe for route comparison only");
+        pc = { ms: before.med, n: before.n, rangeMs: before.max - before.min, stable: true, src: "current pre-mic probe (historical playback estimate differs)", historicalMs: pc.ms };
+      }
       return pc;
     }
     // 0.6.13: for "is this the phone speaker?" use the CURRENT output reading, never the 20 s median (that can still be Bluetooth after you just turned it off).
@@ -505,7 +511,7 @@
         }
         // 0.6.11: the claim from normal playback, taken BEFORE the microphone opens (Chrome's claim while it is open is call-mode nonsense on Bluetooth)
         this._capFlowActive = (mode === "own" || mode === "mic") && this._capFlowAvailable(); R.capFlow = this._capFlowActive;
-        if (this._capFlowActive) { R.preClaim = this._preClaim(rt.before); try { this.d.wap.holdForMic(true); micHeld = true; } catch (e) {} }
+        if (this._capFlowActive) { R.preClaim = this._preClaim(rt.before, mode === "own"); try { this.d.wap.holdForMic(true); micHeld = true; } catch (e) {} }
         this._say("Allow the microphone when your phone asks", 0.05);
         this._audioSnapshot("calibration before mic");
         mic = await this._openMic(); this._check(); this._simMicOpen = true;
@@ -546,7 +552,7 @@
         if (this._capFlowActive) {
           if (mode === "mic") this._finishCapBase(R, results, mic); else this._finishCapOwn(R, results, mic);
           R.debug = this._debug(R, results, mic);
-          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._checkPostClaim(R); }
+          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._check(); this._checkPostClaim(R); }
           if (mode !== "mic" && R.ok) this._commitCap(R, mic);
           R.debug = this._debug(R, results, mic);
           this._say("", 1); return R;
@@ -734,10 +740,26 @@
     _checkPostClaim(R) {
       const dec = R.capDecision, pc = R.postClaim; if (!dec) return;
       dec.postClaimMs = pc ? pc.ms : null;
+      const rt = R.route || {};
+      if (rt.eventsBefore || rt.eventsDuring || rt.trackLost || rt.changed) { R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons.unshift("Audio device changed during calibration; repeat Step 2."); return; }
+      // A browser-only discrepancy is not proof of a physical route change.
+      // Offer a manual, reversible trial ONLY when two independent acoustic
+      // measurements agree closely and the current post-mic readings agree.
+      const trial = () => {
+        const steady = p => p && p.n >= 8 && Number.isFinite(p.med) && Number.isFinite(p.max - p.min) && p.max - p.min <= 20;
+        if (R.level === "high" && dec.baseClaimKnown && R.baseUsed && Number.isFinite(R.baseUsed.claimMs) && !R.baseUsed.processing && dec.signals && new Set(dec.signals).size >= 2 && Number.isFinite(dec.totalMs) && dec.totalMs >= 0 && dec.totalMs <= XL.CAP_LIMITS.maxTotalMs && dec.spreadMs <= XL.CAP_LIMITS.closeMs && !(dec.crossCheck && dec.crossCheck.consistent === false) && steady(rt.before) && steady(rt.after) && pc && Number.isFinite(pc.ms) && Math.abs(pc.ms - rt.after.med) <= 40) {
+          R.trialTotalMs = Math.round(dec.totalMs);
+          R.routeUncertain = true;
+          this._log("Acoustic timing candidate " + R.trialTotalMs + " ms; Chrome readings disagree. Nothing applied; offer explicit listening trial.");
+        }
+      };
+      // A stale-history exception needs a fresh post-mic claim AND the immediate
+      // post-mic probe to agree with the current pre-mic probe. Do not relax the guard.
+      if (R.preClaim && R.preClaim.historicalMs != null && (!pc || !rt.after || !Number.isFinite(rt.after.med) || !Number.isFinite(rt.after.max - rt.after.min) || rt.after.n < 8 || rt.after.max - rt.after.min > 20 || Math.abs(rt.after.med - dec.preClaimMs) > 40 || !Number.isFinite(pc.ms))) { trial(); R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons.unshift(R.routeUncertain ? "Chrome latency readings disagree; physical output not verified." : "Current output could not be verified after calibration; repeat Step 2."); return; }
       if (!pc) { R.reasons.push("no fresh Chrome reading after the microphone closed"); return; }
       // Compare actual claims, not a guessed physical output class.
       const why = dec.preClaimMs != null && Math.abs(pc.ms - dec.preClaimMs) > 40 ? "Chrome's reading changed from " + Math.round(dec.preClaimMs) + " ms before the test to " + Math.round(pc.ms) + " ms after it" : null;
-      if (why) { R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons = [why].concat(R.reasons || []); this._log("Auto-sync NOT applied: output changed after the test (" + why + "); measured total " + Math.round(dec.totalMs) + " ms; pre-mic claim " + (dec.preClaimMs == null ? "n/a" : Math.round(dec.preClaimMs)) + " ms, post-mic claim " + Math.round(pc.ms) + " ms"); return; }
+      if (why) { trial(); R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons = [why].concat(R.reasons || []); this._log("Auto-sync NOT applied: output changed after the test (" + why + "); measured total " + Math.round(dec.totalMs) + " ms; pre-mic claim " + (dec.preClaimMs == null ? "n/a" : Math.round(dec.preClaimMs)) + " ms, post-mic claim " + Math.round(pc.ms) + " ms"); return; }
       if (dec.noCompare || dec.preClaimMs == null) {   // the comparison the pre-mic reading could not give (Bill: 53 ms speaker reading), now from the same route
         dec.compareClaimMs = pc.ms; dec.compareSrc = "after the mic"; dec.claimDiffMs = dec.totalMs - pc.ms;
         if (Math.abs(dec.claimDiffMs) < XL.CAP_LIMITS.confirmMs) { dec.action = "confirmed"; dec.applyTotalMs = null; } else { dec.action = "apply"; dec.applyTotalMs = dec.applyTotalMs || Math.round(dec.totalMs); }
@@ -764,7 +786,7 @@
     _capDebug(R, results) {
       const rnd = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10), dec = R.capDecision || null, pc = R.preClaim || null;
       return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/8, snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
-        graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable } : null,
+        graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable, historicalMs: rnd(pc.historicalMs) } : null, postClaimMs: dec ? rnd(dec.postClaimMs) : null,
         base: R.capBase ? { loopMs: R.capBase.loopMs, claimMs: rnd(R.capBase.claimMs) } : R.baseUsed ? { loopMs: R.baseUsed.loopMs, claimMs: rnd(R.baseUsed.claimMs), graphLoopMs: R.baseUsed.graphLoopMs, savedAt: R.baseUsed.t } : null,
         differentialMs: dec ? rnd(dec.differentialMs) : null, totalMs: dec ? rnd(dec.totalMs) : null, claimDiffMs: dec ? rnd(dec.claimDiffMs) : null, action: dec ? dec.action : null, applied: R.applied ? R.appliedTotalMs : null,
         cross: dec && dec.crossCheck ? { graphDifferentialMs: rnd(dec.crossCheck.graphDifferentialMs), consistent: dec.crossCheck.consistent } : null, callMode: !!(dec && dec.callMode), callShiftMs: rnd(R.route && R.route.callShiftMs), twoSignals: this._needTwoSignals() };

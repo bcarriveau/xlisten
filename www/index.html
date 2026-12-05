@@ -331,7 +331,7 @@
   let confirmTimer = null, confirmUntil = 0;
   function step2ConfirmButton(pending) {
     clearTimeout(confirmTimer); confirmTimer = null; confirmUntil = 0;
-    const b = $("calgo"); b._confirmPending = !!pending;
+    const b = $("calgo"); b._confirmPending = !!pending; b._trialPending = null;
     b.classList.toggle("confirm", false); b.classList.toggle("settling", false);
     b.disabled = false; $("offverify").disabled = false;
     if (!pending) { b.textContent = "Step 2: Auto-sync Bluetooth / car"; return; }
@@ -643,6 +643,7 @@
     const why = (R.reasons && R.reasons[0]) || R.error || "no clear answer";
     if (R.error === "cancelled") { $("calact").hidden = true; return calMsg("Cancelled."); }
     if (R.error === "insecure") { $("calact").hidden = true; return showInsecure(); }
+    if (R.routeUncertain && Number.isFinite(R.trialTotalMs)) { calMsg("Measured " + R.trialTotalMs + " ms consistently, but Chrome reports conflicting output latency. Nothing has been changed. Try the measured timing, then check against the lights.", "warn"); return; }
     if (R.outputChanged) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Output changed after the test, run Step 2 again. Nothing was changed (" + ((R.reasons && R.reasons[0]) || "") + ")."; return; }
     if (R.routeChanged) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Nothing was changed: " + why + ". Connect the speaker, wait a few seconds, and try again. (If it keeps happening, set the timing by hand.)"; return; }
     if (R.capFlow && R.mode !== "mic") {
@@ -719,10 +720,11 @@
       "loops            " + C.loops.join("\n                 "),
       "graph-clock loops " + C.graphLoops.map(fmt).join(" / ") + "   (cross-check only)",
       "claim before mic " + (C.preClaim ? fmt(C.preClaim.ms) + "   (" + C.preClaim.src + ", " + C.preClaim.n + " reads, range " + fmt(C.preClaim.rangeMs) + (C.preClaim.stable ? "" : ", NOT steady") + ")" : "n/a"),
+      "historical playback claim " + (C.preClaim && C.preClaim.historicalMs != null ? fmt(C.preClaim.historicalMs) + " (not used for route comparison)" : "n/a") + "; fresh post-mic claim " + fmt(C.postClaimMs),
       "speaker baseline " + (C.base ? "loop " + fmt(C.base.loopMs) + ", its own claim " + fmt(C.base.claimMs) : "none saved"),
       "differential     " + fmt(C.differentialMs) + "   (loop - speaker baseline loop)",
       "measured total   " + fmt(C.totalMs) + "   (differential + the speaker's own claim)   vs Chrome before the mic: " + fmt(C.claimDiffMs),
-      "decision         " + (C.action === "confirmed" ? "CONFIRMED: Chrome's estimate is already right, nothing changed" : C.action === "apply" ? (C.applied != null ? "APPLIED as the verified total " + C.applied + " ms (calibrated mode, this session)" : "apply (advisory: nothing applied)") : "none") + (C.callMode ? "   [call mode: the claim fell " + fmt(C.callShiftMs) + " while the mic was open]" : "") + (C.cross ? "   graph cross-check " + (C.cross.consistent == null ? "n/a" : C.cross.consistent ? "consistent" : "NOT consistent") : "")];
+      "decision         " + (!R.ok ? (R.routeUncertain ? "TRIAL AVAILABLE: " + R.trialTotalMs + " ms, nothing applied" : "REJECTED: nothing applied") : C.action === "confirmed" ? "CONFIRMED: Chrome's estimate is already right, nothing changed" : C.action === "apply" ? (C.applied != null ? "APPLIED as the verified total " + C.applied + " ms (calibrated mode, this session)" : "apply (advisory: nothing applied)") : "none") + (C.callMode ? "   [call mode: the claim fell " + fmt(C.callShiftMs) + " while the mic was open]" : "") + (C.cross ? "   graph cross-check " + (C.cross.consistent == null ? "n/a" : C.cross.consistent ? "consistent" : "NOT consistent") : "")];
     $("caldbg").textContent = capLines.concat(lines).join("\n"); try { $("calwav").disabled = !XLAutoSync.AutoSync.lastRecording; } catch (e) {}
     try { client.extraDiag = { calMode: D.mode, calEngine: D.engine || "", calSrc: D.inSource || "", calLevel: R.ok ? R.level : "none", calRawMs: D.rawLoopMs, calClaimMs: D.engineClaimMs, calResidualMs: D.residualMs, calInMs: D.inMs, calAppliedMs: D.appliedMs == null ? 0 : D.appliedMs, calRoute: D.route ? D.route.state : "", calRouteDeltaMs: D.route ? D.route.deltaMs : null, calRecorder: D.recorder || "", calConf: D.confidence ? D.confidence.signal + "/" + D.confidence.route + "/" + D.confidence.mic : "", calSettings: (D.micSettings || "") + (D.micProcessing ? " PROCESSING" : ""), calSpreadMs: D.spreadMs == null ? null : D.spreadMs, calGaps: D.gaps, calOverlaps: D.overlaps, calHeld: D.held || "" }; client._maybeTel && client._maybeTel(); } catch (e) {}
   }
@@ -803,6 +805,11 @@
     if (R.applied && R.ok && !R.error && dec) { stepSt(2, "ok", "Timing adjusted — " + Math.round(R.appliedTotalMs) + " ms. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
     if (R.confirmed && R.ok && !R.error) { stepSt(2, "ok", "Timing already close. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
     if (R.applied && R.ok && !R.error) { stepSt(2, "ok", "Timing adjusted."); step2ConfirmButton(true); return; }
+    if (R.routeUncertain && Number.isFinite(R.trialTotalMs)) {
+      stepSt(2, "todo", "Measured " + R.trialTotalMs + " ms — output uncertain. Try it and check against the lights.");
+      $("calgo")._trialPending = { total: R.trialTotalMs, at: Date.now(), pre: dec.preClaimMs, post: dec.postClaimMs };
+      $("calgo").textContent = "Try measured timing — " + R.trialTotalMs + " ms"; return;
+    }
     if (R.outputChanged) return stepSt(2, "bad", "Output changed after the test, run Step 2 again.");
     if (R.needBaseline) return stepSt(2, "bad", "Do step 1 first (once on this phone).");
     if (R.ok && !R.error && !R.routeChanged && !R.outputChanged && R.advisory) { stepSt(2, "todo", "Measurement complete — no adjustment applied. Fine-tune manually if needed."); return; }
@@ -838,7 +845,18 @@
       }
       window.__xlLastCal = R; if (fell && R.debug) R.debug.fellBackFrom = fell; calReadout(R); if (mode === "mic") showMicResult(R); else showResult(R, mode); calUi(R, mode); }, (e) => { calBusy(false); stepSt(mode === "mic" ? 1 : 2, "bad", "Auto-sync failed: " + e); calMsg("Auto-sync failed: " + e, "bad"); });
   }
-  $("calgo").addEventListener("click", () => { if ($("calgo").disabled) return; if ($("calgo")._confirmPending && !(cal && cal.busy)) confirmClick(); else startCal("auto"); });
+  function tryMeasuredTiming() {
+    const candidate = $("calgo")._trialPending;
+    step2ConfirmButton(false);
+    if (!candidate || !on || !wap || (cal && cal.busy) || Date.now() - candidate.at > 60000) { calMsg("Measurement expired or audio session changed. Run Step 2 again.", "warn"); stepSt(2, "todo", "Run Step 2 again."); return; }
+    calQuietUntil = 0;
+    calUndoFn = applyMeasuredTotal(candidate.total, {measuredMs:candidate.total,preClaimMs:candidate.pre,postClaimMs:candidate.post});
+    $("calact").hidden = false; $("calundo").hidden = !calUndoFn;
+    stepSt(2, "todo", "Trial timing — " + candidate.total + " ms. Check against the lights.");
+    calMsg("Trying " + candidate.total + " ms for this session. Confirm only if it sounds right; otherwise Undo or adjust by ear.", "warn");
+    step2ConfirmButton(true);
+  }
+  $("calgo").addEventListener("click", () => { if ($("calgo").disabled) return; if ($("calgo")._confirmPending && !(cal && cal.busy)) confirmClick(); else if ($("calgo")._trialPending) tryMeasuredTiming(); else startCal("auto"); });
   $("calbeeps").addEventListener("click", () => startCal("own"));
   $("callisten").addEventListener("click", () => startCal("listen"));
   $("calmicbtn").addEventListener("click", () => startCal("mic")); micNow(); setTimeout(() => calUi(), 0);
@@ -862,7 +880,7 @@
     const id = labels.slice().sort().join("|");
     return { sig, id, cls: lat == null ? null : lat < 90 ? "local" : "bt", lat, labels, specific };
   }
-  function userSet(v, why) { setOff(v, why || "manual"); if ($("calgo")._confirmPending && !(cal && cal.busy)) step2ConfirmButton(true); }
+  function userSet(v, why) { if ($("calgo")._trialPending) { step2ConfirmButton(false); stepSt(2, "todo", "Manual adjustment — run Step 2 to measure again."); } setOff(v, why || "manual"); if ($("calgo")._confirmPending && !(cal && cal.busy)) step2ConfirmButton(true); }
   // A browser latency-class change is not a physical route change. Detected device changes invalidate the session.
   async function routeChanged(real) {
     if (cal && cal.busy) return;
@@ -892,7 +910,7 @@
     }, 2000);
   }
   function stopRouteWatch() { clearInterval(routePoll); routePoll = null; }
-  try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => { setTimeout(() => { if (on && !(cal && cal.busy) && Date.now() >= calQuietUntil) routeChanged(true); }, 1500); }); } catch (e) {}
+  try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => { if ($("calgo")._trialPending) { step2ConfirmButton(false); stepSt(2, "todo", "Audio output changed. Run Step 2 again."); } setTimeout(() => { if (on && !(cal && cal.busy) && Date.now() >= calQuietUntil) routeChanged(true); }, 1500); }); } catch (e) {}
   window.__xlRouteChanged = routeChanged;   // routeChanged(true) = as if a device event arrived (tests)
 
   function setOff(v, why) {

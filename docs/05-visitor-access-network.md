@@ -1,4 +1,4 @@
-> **Superseded for Bill's setup by `07-unifi-guest-setup.md`** (UniFi Dream Machine Pro guest network). The notes below are generic.
+> **Historical generic network notes.** Current local Wi-Fi setup: [doc 19](19-https-duckdns-and-guest-dns.md); optional cellular: [doc 21](21-cellular-access.md). FPP-only HTTP remains useful on the LAN but trusted HTTPS is required for microphone calibration. Do not expose FPP or the unrestricted HA backend to the internet.
 
 # 5. Visitor access: QR codes, Wi-Fi, captive portal (notes)
 

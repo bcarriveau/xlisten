@@ -53,6 +53,12 @@ vol = re.compile(r"^(data|config|ssl|local_apps|addons|backup|share|media|homeas
 for m in c.get("map", []):
     if not (isinstance(m, dict) or vol.match(m)): fail("bad map entry %r" % m)
 
+# The importer writes temporary audio and publishes it in the selected music folder.
+if (d / "rootfs/usr/local/bin/playlist-import.py").exists():
+    for required in ("media:rw", "share:rw", "ssl:ro"):
+        if required not in c.get("map", []):
+            fail("playlist importer requires explicit mount " + required)
+
 elem = re.compile(r"^(?:str|bool|float|int|password|email|url|port|match\(.*\)|list\(.+\)|device(?:\(.+\))?)(?:\((?:-?\d+(?:\.\d+)?)?,?(?:-?\d+(?:\.\d+)?)?\))?\??$")
 opts, sch = c.get("options", {}), c.get("schema", {})
 for k in opts:

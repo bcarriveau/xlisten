@@ -1,9 +1,10 @@
-# 14. iPhone / iPad (0.4.1): conservative defaults, nothing tested on a real device
+# 14. iPhone / iPad: conservative defaults and real-device test plan
+
+**0.6.29 status:** Real iPhone testing is pending. Start with Safari and the default standard player. Test phone speaker/manual timing, Bluetooth, wired CarPlay, wireless CarPlay with cellular, screen lock and song changes. Auto-sync needs trusted HTTPS; capture-timestamp support is capability-dependent and the standard player may advise. Record model, iOS version, route, network, logs and audible synchronization. The notes below are historical 0.4.1 evidence, not a guarantee on current iOS.
 
 **Status: no iOS device has been available.** Everything here is the most defensible reading of
 documented WebKit / Apple behaviour plus a model; the status page flags iOS phones so a drifting
-iPhone is visible during the show. All browsers on iOS (Safari, Chrome, Firefox) are WebKit, so
-this applies to all of them.
+iPhone is visible during the show. The historical tests assumed WebKit-based iOS browsers; use Safari for initial testing.
 
 ## Decisions
 | Question | Decision | Why |

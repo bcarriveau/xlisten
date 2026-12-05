@@ -1,3 +1,52 @@
+## Documentation refresh — 0.6.29 preview (no runtime change)
+
+- Refresh install, importer, cellular access, session-only calibration and field verification. Label historical captures and illustrative UI references.
+
+## 0.6.29 — preview: explicit acoustic timing trial when Chrome disagrees
+
+- Offer a reversible session-only timing trial on strong independent acoustic readings when conflicting Chrome latency estimates prevent automatic application. Never auto-apply the uncertain result.
+- Require two signals, close agreement, valid baseline, steady pre/post probes, corroborating post-mic reading and no detected device changes; weak measurements stay rejected.
+- Trial requires an explicit tap, expires after 60 seconds, then uses the existing settling/confirmation and undo flow. Preserve Step 1 and measurement math.
+
+## 0.6.28 — preview: opt-in restricted cellular visitor listener
+
+- Separate HTTPS port (8444 by default), disabled unless enabled; forward WAN 8443 to 8444 rather than the local admin-capable listener.
+- Explicit visitor route allowlist, direct flat-file audio serving with symlink protection, request/connection/audio-rate limits and WebSocket origin and message checks.
+- Preserve local HTTPS and import functionality. Document public access and limitations.
+
+## 0.6.27 — preview: xListen-themed music import page
+
+- Match the visitor player/status page dark navy palette, cards, blue controls, rounded inputs and responsive layout.
+- Present FPP connection, playlist selection and live import status as numbered cards; show live file counts, readable file results and collapsible raw log.
+- Keep the existing authenticated ingress routes, transfer validation, idle checks and file ownership behavior unchanged.
+
+## 0.6.26 — preview: distinguish stale playback estimates from current route readings
+
+- Step 2 uses a steady immediate pre-mic probe when the historical playback estimate differs by more than 40 ms; both immediate post-mic probe and fresh playback claim must corroborate it. Device changes and genuinely different post-mic readings still reject calibration.
+- Keep Step 1, capture math, and playback controller unchanged. Log historical and fresh claims separately; report rejected results as rejected, not advisory.
+
+## 0.6.25 — preview: writable HA music storage
+
+- Mount media and share read-write so the importer can create and atomically publish audio files in the configured music directory. Keep SSL certificates read-only.
+- Check destination writability before contacting FPP for an import; report a clear storage-permission error instead of attempting a download.
+- Add a packaging regression check for the importer’s required writable mounts.
+
+## 0.6.24 — preview: support FPP chunked audio downloads
+
+- Use FPP `/api/files/Music` `sizeBytes` as the expected download length; FPP's normal download route can omit Content-Length. If the header exists, require it to agree with the listing.
+- Keep bounded downloads, byte count, local SHA-256, temporary files and idle checks. Reject truncated transfers and conflicting sizes without publishing partial audio.
+
+## 0.6.23 — preview: live playlist import status
+
+- Poll the authenticated ingress status endpoint every second; no manual refresh or form resubmission needed.
+- Display progress and final imported/updated/unchanged/already on HA counts. Clearly label existing manual files as already on HA, kept without comparison to FPP. Keep transfer logic unchanged.
+
+## 0.6.22 — playlist importer development preview
+
+- Separate Home Assistant ingress admin page; install FPP plugin first, enter FPP LAN IPv4, load playlists, select and import audio. Uses FPP read-only API; no FPP settings writes/restarts.
+- Original audio only, deduplicated by name, verified length and local SHA-256, atomic publication. Existing unowned files are preserved, never delete music. Idle checks and rate-limited transfers.
+- Source IP and selections persist in /data; repeat imports on demand. Automatic discovery, scheduled sync, full dynamic playlist handling, relay auto-configuration and hardware validation are pending.
+
 ## 0.6.21 — successful standard-player measurements are not failures
 
 - Accepted no-correction measurements with the recommended offset already active now display "Already in sync — no adjustment needed", followed by the existing settling countdown and confirmation.

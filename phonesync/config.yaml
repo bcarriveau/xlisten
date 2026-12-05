@@ -1,5 +1,5 @@
 name: FPP Phone Sync
-version: "0.6.21"
+version: "0.6.29"
 slug: phonesync
 description: >-
   Local PulseMesh-style phone audio for Falcon Player shows. Serves the show
@@ -15,10 +15,16 @@ boot: auto
 # Host networking: needed to receive FPP MultiSync (UDP multicast/broadcast)
 # and so phones on the guest VLAN reach the server on the HA host's LAN IP.
 host_network: true
+# Admin UI is separate from the public visitor server.
+ingress: true
+ingress_port: 8098
+panel_title: xListen setup
+panel_icon: mdi:playlist-music
+panel_admin: true
 map:
-  - ssl
-  - media
-  - share
+  - ssl:ro
+  - media:rw
+  - share:rw
 options:
   music_dir: /media/phonesync
   http_enabled: true
@@ -28,6 +34,8 @@ options:
   certfile: fullchain.pem
   keyfile: privkey.pem
   https_port: 8443
+  cellular_enabled: false
+  public_https_port: 8444
   multisync_listen: true
   multisync_port: 32320
   relay_port: 32399
@@ -42,6 +50,8 @@ schema:
   certfile: str
   keyfile: str
   https_port: port
+  cellular_enabled: bool
+  public_https_port: port
   multisync_listen: bool
   multisync_port: port
   relay_port: port

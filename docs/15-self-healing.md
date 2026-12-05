@@ -1,5 +1,7 @@
 # 15. Self-healing: what a page reload used to fix (0.4.2)
 
+> **0.6.29 context:** Historical watchdog design/test results. Current session-calibration policy is in [doc 20](20-chirp-calibration.md); real extended cellular/route recovery remains a field test.
+
 Bill saw a phone "kinda off" by ear while the page believed it was in sync, and a browser refresh fixed it. The engine
 only knows its own estimate of where the audio is, so a wrong estimate is invisible to it; only a reset clears it. This
 release audits every piece of per-session state and gives each a way to heal without a reload.

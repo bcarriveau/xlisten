@@ -1,5 +1,7 @@
 # 8. Audio served from Home Assistant, HTTPS, and guests reaching it by name
 
+> **0.6.29 update:** Local-only remains the default; [doc 19](19-https-duckdns-and-guest-dns.md) is the current HTTPS setup. For optional cellular, use [doc 21](21-cellular-access.md) and keep public DuckDNS pointed at the WAN IP, not the private HA IP. Section 8.3 option B below applies only to local-only installations. The original design notes are retained.
+
 ## 8.1 Why move the audio off the show Pi
 The show Pi 4 is on Wi-Fi because of where the FM transmitter is. Serving a
 3–5 MB mp3 to every phone that joins would push that upload through the Pi's

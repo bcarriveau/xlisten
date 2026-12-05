@@ -1,5 +1,7 @@
 # 2. Supporting FPP 9.5 and newer (10.x / master)
 
+> **0.6.29 context:** Historical compatibility notes. Current preview retains FPP 9.5+ and 10+ plugin support; the FPP plugin version is still 0.5.0 and HA/server is 0.6.29. Physical 10.x verification remains separate from historical build checks.
+
 FPP 9.5 is the minimum. One source tree builds on both because `fpp_install.sh` compiles against the FPP it is installed
 on (`/opt/fpp/src`), and FPP recompiles plugins when FPP is upgraded.
 

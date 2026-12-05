@@ -1,5 +1,7 @@
 # 3. Architecture
 
+> **Current architecture (0.6.29):** the diagram and numbered decisions below record the original plugin-only design. Today the FPP plugin can forward timing (PSYN v2 UDP 32399) to the HA/standalone server, which accepts ordinary MultiSync as fallback. Android Chrome defaults to Web Audio; iPhone defaults to the standard element. HTTPS is terminated by nginx; local port 8443 is distinct from optional restricted public 8444. The separate HA-admin ingress on 8098 imports selected audio via FPP's LAN API. Vehicle timing is session-only. See [HA setup](../phonesync/DOCS.md), [cellular](21-cellular-access.md) and [calibration](20-chirp-calibration.md).
+
 ```
  FPP (player or remote)                                    Visitor phones (browser, no app)
  ┌───────────────────────────── fppd ───────────────────┐   ┌──────────────────────────────┐

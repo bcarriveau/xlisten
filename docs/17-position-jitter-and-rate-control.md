@@ -1,5 +1,7 @@
 # 17. FPP position jitter and phone rate hunting (0.5.1)
 
+> **0.6.29 context:** Historical controller results remain useful; they are simulations or server timeline measurements, not proof of physical speaker sync or cellular jitter performance. Current field status: [doc 22](22-release-validation.md).
+
 Bill's 0.5.0 run on real hardware (proto 2, FPP clock synced, rtt 1.29 ms) showed two things:
 
 * the timeline residual by FPP clock was **13.56 ms rms / 22.21 ms p95**, with one 9.9 s gap in the callbacks;

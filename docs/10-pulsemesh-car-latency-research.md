@@ -1,5 +1,7 @@
 # 10. PulseMesh car / Bluetooth / CarPlay latency — public research
 
+> **0.6.29 context:** Historical comparative research, not a claim of current PulseMesh features or pricing. xListen now uses browser-only local or optional cellular playback; wired phone-to-PC cellular calibration confirmed by ear. See [doc 20](20-chirp-calibration.md) and [doc 21](21-cellular-access.md).
+
 Researched 2 December 2026 (America/Chicago), about 10 minutes, from public
 PulseMesh pages and a quick pass over community posts. No login, no app
 reverse-engineering. Labels:
