@@ -1,3 +1,8 @@
+## 0.6.35 — recover stalled audio loads and log download/decode stages
+
+- Invalidate old asynchronous loads on stop; discard a stalled same-song request on watchdog reload instead of waiting on it again. Abort discarded downloads where supported and bound download/decode waits. Log actual bytes received, decode start, ready/failure, and player loading state in the timing log.
+- No timing or calibration algorithm changes. This addresses concrete loading lifecycle issues found while reviewing the iPad log; the exact cause of its stalled song remains unverified on physical Safari.
+
 ## 0.6.34 — background audio download ring
 
 - Blue ring around Listening shows actual background next-song download progress when a byte length is available; otherwise an indeterminate ring. Full ring means download completed, not necessarily decoded or browser-cache playback guaranteed. Hide when the song starts, no next file is announced, calibration runs, or a download fails.

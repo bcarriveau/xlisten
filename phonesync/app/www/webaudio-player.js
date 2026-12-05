@@ -84,6 +84,9 @@
       this.stalls = 0; this.resumes = 0; this.decodeFails = 0;
       this.ctxJumps = 0; this.latSteps = 0; this._chk = null; this._latStepN = 0; this._latStep = false; this._lastLatRead = -1e9;
       this.jumpWindowSec = opts.jumpWindowSec == null ? 0.6 : opts.jumpWindowSec;
+      this._fetchTimeoutMs = opts.fetchTimeoutMs == null ? 30000 : opts.fetchTimeoutMs;
+      this._decodeTimeoutMs = opts.decodeTimeoutMs == null ? 20000 : opts.decodeTimeoutMs;
+      this._fetchControllers = new Map();
       this._gen = 0; this._wasStalled = false; this._elWanted = false; this._lastRecover = 0;
     }
 
@@ -193,6 +196,10 @@
     }
     _stopGraphKeepalive() { try { if (this._kaNode) this._kaNode.stop(); } catch (e) {} this._kaNode = null; }
     shutdown() {
+      ++this._gen; // outstanding fetch/decode completions must not revive a stopped player
+      for (const k of [...this._bytes.keys()]) this._discardBytes(k);
+      this._src = ""; this.currentSrc = ""; this.readyState = 0; this.duration = NaN;
+      this.error = null; this.decodeFails = 0; this._loadStage = "idle";
       this._elWanted = false; this._stopGraphKeepalive();
       this._stopNode(this.ctx.currentTime); this._segs = [];
       this.paused = true;
@@ -500,6 +507,11 @@
     get src() { return this._src; }
     set src(url) {
       this._stopNode(this.ctx.currentTime);
+      // Same-URL reload is a recovery attempt, not another wait on the stuck promise.
+      if (url === this._src) {
+        this._discardBytes(url);
+        if (this._next && this._next.url === url) this._next = null;
+      }
       this._src = url; this.currentSrc = url;
       if (this._ahead === url) { this._ahead = null; this._prefetchProgress = null; }
       this.paused = true; this._pausedAt = 0;   // like the element's load algorithm
@@ -507,6 +519,7 @@
       this._buf = null;                          // free the old PCM before decoding the new one
       this.error = null;
       const gen = ++this._gen;
+      this._loadStage = url ? "loading" : "idle";
       if (!url) return;
       this._load(url, gen, 0);
     }
@@ -514,14 +527,21 @@
     _load(url, gen, attempt) {
       const pre = this._next && this._next.url === url ? this._next.p : null;
       this._next = null;
+      this._loadStage = pre ? "predecoded/pending" : "loading";
+      this._latEvent("audio load " + (attempt + 1) + ": " + url + (pre ? " (using predecode)" : ""));
       (pre || this._decode(url)).then((buf) => {
         if (gen !== this._gen) return;
         this._buf = buf; this.duration = buf.duration; this.readyState = 4; this.decodeFails = 0;
-        this._bytes.delete(url);
+        this._loadStage = "ready"; this.error = null;
+        this._latEvent("audio decoded and ready: " + url + " (" + Math.round(buf.duration) + " s)");
+        this._discardBytes(url);
         if (this.onReady) { try { this.onReady(); } catch (e2) {} }
       }, (e) => {
         if (gen !== this._gen) return;
-        this._bytes.delete(url);
+        this._discardBytes(url);
+        this._loadStage = "failed";
+        this.error = String(e && e.message || e);
+        this._latEvent("audio load failed: " + url + ": " + this.error);
         if (e && (e.httpStatus === 404 || e.httpStatus === 410)) { this.error = String(e.message); if (this.onReady) { try { this.onReady(); } catch (e2) {} } return; }
         if (e && e._net && attempt < 6) { setTimeout(() => { if (gen === this._gen) this._load(url, gen, attempt + 1); }, 1500); return; }
         this.error = String(e && e.message || e);
@@ -541,7 +561,7 @@
       if (prior && prior.url === url && prior.phase !== "failed") return;
       this._ahead = url;
       const progress = this._prefetchProgress = {url, phase:"loading", percent:null};
-      for (const k of [...this._bytes.keys()]) if (k !== url && k !== this._src) this._bytes.delete(k);
+      for (const k of [...this._bytes.keys()]) if (k !== url && k !== this._src) this._discardBytes(k);
       if (this._next && this._next.url !== url) this._next = null;
       const p = this._fetchBytes(url);
       p.then(() => { progress.phase = "loaded"; progress.percent = 100; }, () => { progress.phase = "failed"; progress.percent = null; if (this._bytes.get(url) === p) this._bytes.delete(url); });
@@ -552,25 +572,71 @@
     _startPredecode(url) {
       const p = this._decode(url);
       this._next = { url, p };
-      p.catch(() => { if (this._next && this._next.url === url) this._next = null; });
+      p.catch(() => {
+        if (this._next && this._next.p === p) {
+          this._next = null; this._discardBytes(url);
+          if (this._prefetchProgress && this._prefetchProgress.url === url) {
+            this._prefetchProgress.phase = "failed"; this._prefetchProgress.percent = null;
+          }
+        }
+      });
+    }
+    _discardBytes(url) {
+      const controller = this._fetchControllers.get(url);
+      this._fetchControllers.delete(url);
+      this._bytes.delete(url);
+      if (controller) try { controller.abort(); } catch (_) {}
     }
     _fetchBytes(url) {
       if (!this._bytes.has(url)) {
-        this._bytes.set(url, this.fetch(url).then((r) => {
-          if (r.ok === false) throw Object.assign(new Error("HTTP " + r.status), { _net: true, httpStatus: r.status });
-          const progress = this._prefetchProgress;
+        const controller = typeof root.AbortController === "function" ? new root.AbortController() : null;
+        if (controller) this._fetchControllers.set(url,controller);
+        const progress = this._prefetchProgress && this._prefetchProgress.url === url ? this._prefetchProgress : null;
+        let timer;
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            if (controller) controller.abort();
+            reject(Object.assign(Error("Audio download timed out"),{_net:true}));
+          },this._fetchTimeoutMs);
+        });
+        const request = Promise.resolve().then(() => this.fetch(url,controller ? {signal:controller.signal} : undefined)).then(async r => {
+          if (r.ok === false) throw Object.assign(Error("HTTP " + r.status),{_net:true,httpStatus:r.status});
           const read = root.PhoneSync && root.PhoneSync.readAudioBytes;
-          if (read && progress && progress.url === url) return read(r, p => { progress.percent = p; });
-          return r.arrayBuffer();
-        }, (e) => { throw Object.assign(new Error(String(e && e.message || e)), { _net: true }); }));
+          const bytes = read && progress ? await read(r,p => { progress.percent=p; }) : await r.arrayBuffer();
+          if (!bytes.byteLength) throw Error("Empty audio response");
+          return bytes;
+        }).catch(e => { throw Object.assign(Error(String(e && e.message || e)),{_net:true,httpStatus:e && e.httpStatus}); });
+        const p = Promise.race([request,timeout]).then(b => {
+          clearTimeout(timer);
+          if (this._fetchControllers.get(url) === controller) this._fetchControllers.delete(url);
+          if (this._bytes.get(url) === p) this._latEvent("audio download complete: " + url + " (" + b.byteLength + " bytes)");
+          return b;
+        },e => {
+          clearTimeout(timer);
+          if (this._fetchControllers.get(url) === controller) this._fetchControllers.delete(url);
+          throw e;
+        });
+        this._bytes.set(url,p);
       }
       return this._bytes.get(url);
     }
     _decode(url) {
-      return this._fetchBytes(url).then((ab) => new Promise((res, rej) => {
-        const p = this.ctx.decodeAudioData(ab, res, rej);  // callback form: old Safari has no promise
-        if (p && p.then) p.then(res, rej);
-      }));
+      const c = this.ctx, bytes = this._fetchBytes(url);
+      return bytes.then(ab => {
+        // A discarded request must never start a decode after a stop or reload.
+        if (this._bytes.get(url) !== bytes) throw Error("Audio load superseded");
+        this._latEvent("audio decode started: " + url);
+        if (this._src === url) this._loadStage = "decoding";
+        let timer;
+        const decoded = new Promise((res,rej) => {
+          timer = setTimeout(() => rej(Error("Audio decode timed out")),this._decodeTimeoutMs);
+          try {
+            const p = c.decodeAudioData(ab,res,rej); // callbacks on older Safari
+            if (p && p.then) p.then(res,rej);
+          } catch (e) { rej(e); }
+        });
+        return decoded.then(b => { clearTimeout(timer); return b; }, e => { clearTimeout(timer); throw e; });
+      });
     }
     // Decode the announced next track shortly before the current one ends.
     _maybePredecode(pos) {

@@ -549,17 +549,20 @@
   const tlog = new XLTimingLog.TimingLog({});
   let tlogT = null, tlogPerf = null, tlogCtx = null, tlogRun = false;
   function tlogHeader() { return "xlisten " + (document.title || "") + " | " + navigator.userAgent.slice(0, 110) + " | engine " + (wap ? "webaudio/" + wap.route + " | latency hint " + actx._xlLatencyHint + " (requested " + latencyHint + ")" : "element") + (wap ? (wap.lockClaim ? " | in-session lock ON (?lock=1)" : " | lock off (default)") : "") + " | now " + new Date().toLocaleTimeString(); }
+  let tlogLastLoad = "";
   function tlogSample() {
     if (!on || !client) return;
     const p = wap ? wap.latProbe() : { state: "element" }, d = client.diagnostics(), e = lastS || {};
     let dev = null; const pn = performance.now();
     if (wap && actx) { const ct = actx.currentTime, runNow = actx.state === "running"; if (tlogPerf != null && tlogCtx > 0 && runNow && tlogRun && tlog.sec() > 10) dev = ((ct - tlogCtx) - (pn - tlogPerf) / 1000) * 1000; tlogPerf = pn; tlogCtx = ct; tlogRun = runNow; }
     if (wap) for (const t of wap.drainLatEvents()) tlog.event(t);
+    const loadInfo = (e.mode || "connecting") + (wap ? ", readyState " + wap.readyState + ", " + (wap._loadStage || "idle") + (wap.error ? ", error " + wap.error : "") : "");
+    if (loadInfo !== tlogLastLoad) { tlogLastLoad = loadInfo; tlog.event("player: " + loadInfo); }
     tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), residMs: wap && wap.mode === "calibrated" && wap.claimLatency != null ? shownResidual(curOff()) : curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
     showOff(curOff());   // the shown residual follows the browser's claim while the verified total is held
     if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader());
   }
-  function startTimingLog() { clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
+  function startTimingLog() { tlogLastLoad = ""; clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
   function stopTimingLog() { clearInterval(tlogT); tlogT = null; tlog.event("listening stopped"); }
   document.addEventListener("visibilitychange", () => tlog.event("page " + document.visibilityState));
   try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => {

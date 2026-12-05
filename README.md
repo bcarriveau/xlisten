@@ -2,9 +2,9 @@
 
 Show audio on visitors' phones, synchronized with Falcon Player (FPP) 9.5 and newer. Scan a QR code and listen in a browser — no visitor app, account, cloud audio service or subscription. Local Wi-Fi is the default; optional cellular access uses the Home Assistant add-on, a trusted HTTPS certificate and a restricted port forward.
 
-## Current development release — 0.6.34
+## Current development release — 0.6.35
 
-FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.34. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
+FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.35. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
 
 | Feature | Status |
 |---|---|
