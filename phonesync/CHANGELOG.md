@@ -1,3 +1,9 @@
+## 0.6.19 — let the audio settle before confirmation
+
+- After successful Step 2, display a four-second settling countdown in the existing Step 2 button before enabling green confirmation. Both confirmation buttons are disabled during settling; the confirmation handler also guards against early clicks.
+- Manual fine-tuning while awaiting confirmation restarts the countdown. Retry, Undo, stop and detected route changes cancel pending timers. Music and the measured compensation continue without delay.
+- Four seconds is a UI settling allowance, not a measured acoustic guarantee. Calibration math and phone baseline unchanged.
+
 ## 0.6.18 — visible Step 2 confirmation
 
 - After a successful Step 2, its existing blue button becomes a green confirmation button. No separate lower confirmation block or scrolling to the manual controls. Try again and Undo remain available before confirmation.

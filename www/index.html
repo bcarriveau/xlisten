@@ -31,6 +31,8 @@
   #calgo { width:100%; margin-top:10px; padding:12px; border-radius:10px; border:0; background:#2b5fd9; color:#fff; font-size:1.05rem; font-weight:600; }
   #calgo.busy { background:#6b2b2b; }
   #calgo.confirm { background:#087b3d; color:white; font-weight:800; }
+  #calgo.settling { background:#37466e; color:#fff; opacity:1; cursor:wait; }
+  #offverify:disabled { opacity:.5; cursor:wait; }
   .sessionwarning { background:#35290e; color:#ffe49a; border:2px solid #e8b84c; border-radius:12px; padding:12px; font-size:1rem; font-weight:750; line-height:1.4; }
   #syncdialog { width:min(360px,calc(100% - 48px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:2px solid #47e07a; border-radius:20px; background:#151c33; color:#fff; padding:22px; text-align:center; }
   #syncdialog::backdrop { background:rgba(0,0,0,.78); }
@@ -324,10 +326,31 @@
   // are deliberately not read or written; the independent phone baseline stays saved.
   let calRouteId = null;
   const appliedClaimMs = () => (wap && wap.audibleLatency != null ? Math.round(wap.audibleLatency * 1000) : (wap ? null : 0));
+  // Allow the player to correct its position and the output buffer to settle before asking for an audible judgment.
+  const CONFIRM_SETTLE_MS = 4000;
+  let confirmTimer = null, confirmUntil = 0;
   function step2ConfirmButton(pending) {
+    clearTimeout(confirmTimer); confirmTimer = null; confirmUntil = 0;
     const b = $("calgo"); b._confirmPending = !!pending;
-    b.classList.toggle("confirm", !!pending);
-    b.textContent = pending ? "✓ Sounds right — confirm synchronization" : "Step 2: Auto-sync Bluetooth / car";
+    b.classList.toggle("confirm", false); b.classList.toggle("settling", false);
+    b.disabled = false; $("offverify").disabled = false;
+    if (!pending) { b.textContent = "Step 2: Auto-sync Bluetooth / car"; return; }
+    confirmUntil = performance.now() + CONFIRM_SETTLE_MS;
+    b.disabled = true; $("offverify").disabled = true;
+    b.classList.toggle("settling", true);
+    function tick() {
+      if (!b._confirmPending || !on || (cal && cal.busy)) { step2ConfirmButton(false); return; }
+      const left = confirmUntil - performance.now();
+      if (left > 0) {
+        b.textContent = "Settling audio… " + Math.ceil(left / 1000) + "s";
+        confirmTimer = setTimeout(tick, Math.min(250, left)); return;
+      }
+      confirmTimer = null; confirmUntil = 0;
+      b.classList.toggle("settling", false); b.classList.toggle("confirm", true);
+      b.textContent = "✓ Sounds right — confirm synchronization";
+      b.disabled = false; $("offverify").disabled = false;
+    }
+    tick();
   }
   function showSyncPopup(total) {
     const d = $("syncdialog");
@@ -340,6 +363,7 @@
   $("syncdismiss").addEventListener("click", closeSyncPopup);
   async function verifyNow() {
     if (!on || (cal && cal.busy)) { routeMsg("Start listening and finish calibration first."); calMsg("Start listening and finish calibration first.", "warn"); return false; }
+    if (confirmUntil > 0) return false; // also guard the manual button and programmatic clicks
     const applied = appliedClaimMs(); if (applied == null) { routeMsg("Start listening first, then confirm when it sounds right."); calMsg("No current timing to confirm yet.", "warn"); return false; }
     const total = applied + curOff();
     if (wap) {
@@ -511,7 +535,7 @@
     stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
-    client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); }
+    client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
@@ -584,11 +608,11 @@
     calQuietUntil = Date.now() + 15000;
     const isMic = calMode === "mic";
     $("calmicbtn").textContent = on && isMic ? "Cancel Step 1" : "Step 1: measure this phone";
-    $("calgo")._confirmPending = false; $("calgo").classList.toggle("confirm", false);
+    step2ConfirmButton(false);
     $("calgo").textContent = on && !isMic ? "Cancel Step 2" : "Step 2: Auto-sync Bluetooth / car";
     $("calmicbtn").classList.toggle("busy", on && isMic);
     $("calgo").classList.toggle("busy", on && !isMic);
-    $("calmicbtn").disabled = on && !isMic; $("calgo").disabled = on && isMic;
+    $("calmicbtn").disabled = on && !isMic; $("calgo").disabled = on && isMic; $("offverify").disabled = on;
     $("callisten").disabled = on; $("calbeeps").disabled = on;
     $("calprog").style.display = on ? "block" : "none";
     if (on) {
@@ -799,7 +823,7 @@
       }
       window.__xlLastCal = R; if (fell && R.debug) R.debug.fellBackFrom = fell; calReadout(R); if (mode === "mic") showMicResult(R); else showResult(R, mode); calUi(R, mode); }, (e) => { calBusy(false); stepSt(mode === "mic" ? 1 : 2, "bad", "Auto-sync failed: " + e); calMsg("Auto-sync failed: " + e, "bad"); });
   }
-  $("calgo").addEventListener("click", () => { if ($("calgo")._confirmPending && !(cal && cal.busy)) confirmClick(); else startCal("auto"); });
+  $("calgo").addEventListener("click", () => { if ($("calgo").disabled) return; if ($("calgo")._confirmPending && !(cal && cal.busy)) confirmClick(); else startCal("auto"); });
   $("calbeeps").addEventListener("click", () => startCal("own"));
   $("callisten").addEventListener("click", () => startCal("listen"));
   $("calmicbtn").addEventListener("click", () => startCal("mic")); micNow(); setTimeout(() => calUi(), 0);
@@ -823,7 +847,7 @@
     const id = labels.slice().sort().join("|");
     return { sig, id, cls: lat == null ? null : lat < 90 ? "local" : "bt", lat, labels, specific };
   }
-  function userSet(v, why) { setOff(v, why || "manual"); }
+  function userSet(v, why) { setOff(v, why || "manual"); if ($("calgo")._confirmPending && !(cal && cal.busy)) step2ConfirmButton(true); }
   // A browser latency-class change is not a physical route change. Detected device changes invalidate the session.
   async function routeChanged(real) {
     if (cal && cal.busy) return;
@@ -840,7 +864,7 @@
     // Do not trust identical output labels or reuse an old vehicle total.
     tlog.event("REAL route change (" + (real ? "device event" : "output names changed") + "): " + (prev && prev.id ? prev.id : "unnamed") + " -> " + (r.id || "unnamed"));
     if (wap) invalidateSessionCalibration("audio output changed");
-    else routeMsg("Audio output changed. Run Step 2 again if needed.");
+    else { step2ConfirmButton(false); closeSyncPopup(); routeMsg("Audio output changed. Run Step 2 again if needed."); }
   }
   function startRouteWatch() {
     curRoute = null; routeCand = null; clearInterval(routePoll);
