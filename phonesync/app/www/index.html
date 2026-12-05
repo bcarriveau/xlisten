@@ -14,6 +14,16 @@
   #go { margin:28px 0; width:220px; height:220px; border-radius:50%; border:0; font-size:1.5rem; font-weight:700;
         background:radial-gradient(circle at 30% 30%, #ff5a5a, #b3001b); color:white; box-shadow:0 0 40px #b3001b88; }
   #go.on { background:radial-gradient(circle at 30% 30%, #47e07a, #0a8a3a); box-shadow:0 0 40px #0a8a3a88; }
+  #gowrap { position:relative; display:flex; align-items:center; justify-content:center; }
+  #nextring { position:absolute; width:238px; height:238px; top:50%; left:50%; transform:translate(-50%,-50%) rotate(-90deg); pointer-events:none; overflow:visible; }
+  #nextring[hidden], #nextlabel[hidden] { display:none; }
+  #nextring circle { fill:none; stroke-width:4; }
+  #nextarc { stroke:#8ab4ff; stroke-linecap:round; }
+  #nextring[data-phase="loaded"] #nextarc { stroke:#8ab4ff; stroke-linecap:butt; }
+  #nextring[data-phase="unknown"] { animation:nextspin 2s linear infinite; }
+  @keyframes nextspin { to { transform:translate(-50%,-50%) rotate(270deg); } }
+  @media(prefers-reduced-motion:reduce) { #nextring[data-phase="unknown"] { animation:none; } }
+  #nextlabel { font-size:.8rem; color:#aab9d9; margin-top:5px; }
   #go.on.unavailable { background:radial-gradient(circle at 30% 30%, #a56b1d, #71400a); box-shadow:none; font-size:1.2rem; }
   #track.unavailable { color:#ffb86b; opacity:1; font-weight:700; overflow-wrap:anywhere; }
   #playstate { width:100%; max-width:420px; margin:-12px 0 10px; text-align:center; font-size:.95rem; }
@@ -61,10 +71,17 @@
 <body>
   <h1>🎄 Show Audio</h1>
   <div id="track">Not connected</div>
-  <button id="go">Tap to<br>listen</button>
+  <div id="gowrap">
+    <button id="go">Tap to<br>listen</button>
+    <svg id="nextring" hidden aria-hidden="true" viewBox="0 0 238 238">
+      <circle cx="119" cy="119" r="115" stroke="#26305a"></circle>
+      <circle id="nextarc" cx="119" cy="119" r="115" pathLength="100" stroke-dasharray="0 100"></circle>
+    </svg>
+  </div>
   <div id="playstate" data-phase="idle" aria-label="Audio playback status">
     <div id="playlabel" role="status" aria-live="polite">Not playing</div>
     <div id="playbar" aria-hidden="true"><div id="playbuffer"></div><div id="playposition"></div></div>
+    <div id="nextlabel" hidden role="status" aria-live="polite"></div>
   </div>
   <button type="button" id="restoreaudio" hidden>Restore audio</button>
   <dialog id="syncdialog" aria-labelledby="synctitle" aria-describedby="syncwarning">
@@ -364,6 +381,23 @@
     if (a.paused || s.mode !== "playing") return set("loading","Loading audio…");
     return set("playing",s.connected?"Playing":"Playing · reconnecting");
   }
+  function nextAudioView(active, status) {
+    if (!active || !status || status.phase === "failed") return null;
+    if (status.phase === "loaded") return {phase:"loaded", percent:100, label:"Next song downloaded"};
+    const p = status.percent;
+    if (!Number.isFinite(p)) return {phase:"unknown", percent:24, label:"Loading next song…"};
+    return {phase:"loading", percent:Math.max(0,Math.min(99,p)), label:"Loading next song…"};
+  }
+  function renderNextAudio(active) {
+    const v = nextAudioView(active, client && client.nextAudioStatus());
+    const ring = $("nextring"), label = $("nextlabel"), arc = $("nextarc");
+    ring.toggleAttribute("hidden", !v); label.hidden = !v;
+    if (!v) return;
+    if (ring.dataset.phase !== v.phase) ring.dataset.phase = v.phase;
+    const dash = v.percent + " " + (100-v.percent);
+    if (arc.getAttribute("stroke-dasharray") !== dash) arc.setAttribute("stroke-dasharray", dash);
+    if (label.textContent !== v.label) label.textContent = v.label;
+  }
   function renderPlayback(s) {
     const matching = !!(client && s && s.file && client.loadedFile === s.file && client.state && client.state.file === s.file);
     const calibrating = $("calmicbtn").classList.contains("busy") || $("calgo").classList.contains("busy");
@@ -373,6 +407,7 @@
     const ranges=v.ranges.map(r=>'<i style="left:'+r[0]+'%;width:'+(r[1]-r[0])+'%"></i>').join("");
     if ($("playbuffer").innerHTML!==ranges) $("playbuffer").innerHTML=ranges;
     $("playposition").style.width=v.position+"%";
+    renderNextAudio(on && !calibrating && v.phase==="playing");
   }
   let lastS = null, calQuietUntil = 0;
   const saved = loadOff();

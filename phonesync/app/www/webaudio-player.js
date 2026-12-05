@@ -198,7 +198,7 @@
       this.paused = true;
       const el = this.el;
       if (el) { try { el.pause(); el.removeAttribute("src"); el.srcObject = null; el.loop = false; el.load && el.load(); } catch (e) {} }
-      this._buf = null; this._next = null; this._bytes.clear();
+      this._buf = null; this._next = null; this._ahead = null; this._prefetchProgress = null; this._bytes.clear();
       try { this.ctx.suspend(); } catch (e) {}
     }
     release() { this.shutdown(); try { this.ctx.close(); } catch (e) {} }
@@ -501,6 +501,7 @@
     set src(url) {
       this._stopNode(this.ctx.currentTime);
       this._src = url; this.currentSrc = url;
+      if (this._ahead === url) { this._ahead = null; this._prefetchProgress = null; }
       this.paused = true; this._pausedAt = 0;   // like the element's load algorithm
       this.readyState = 0; this.duration = NaN; this._segs = [];
       this._buf = null;                          // free the old PCM before decoding the new one
@@ -530,12 +531,20 @@
       });
     }
     // Next announced track: fetch the compressed bytes now (cheap), decode later.
+    prefetchStatus() {
+      const p = this._prefetchProgress;
+      return p && p.url !== this._src ? p : null;
+    }
     prefetch(url) {
+      if (!url || url === this._src) return;
+      const prior = this._prefetchProgress;
+      if (prior && prior.url === url && prior.phase !== "failed") return;
       this._ahead = url;
+      const progress = this._prefetchProgress = {url, phase:"loading", percent:null};
       for (const k of [...this._bytes.keys()]) if (k !== url && k !== this._src) this._bytes.delete(k);
       if (this._next && this._next.url !== url) this._next = null;
       const p = this._fetchBytes(url);
-      p.catch(() => this._bytes.delete(url));
+      p.then(() => { progress.phase = "loaded"; progress.percent = 100; }, () => { progress.phase = "failed"; progress.percent = null; if (this._bytes.get(url) === p) this._bytes.delete(url); });
       // Between songs (nothing decoded / paused) there is no PCM to protect: decode the announced track now so
       // the start is not waiting for a timer that a locked screen throttles.
       if (!this._buf || this.paused) p.then(() => { if (this._ahead === url && !this._next && this._src !== url) this._startPredecode(url); }, () => {});
@@ -549,6 +558,9 @@
       if (!this._bytes.has(url)) {
         this._bytes.set(url, this.fetch(url).then((r) => {
           if (r.ok === false) throw Object.assign(new Error("HTTP " + r.status), { _net: true, httpStatus: r.status });
+          const progress = this._prefetchProgress;
+          const read = root.PhoneSync && root.PhoneSync.readAudioBytes;
+          if (read && progress && progress.url === url) return read(r, p => { progress.percent = p; });
           return r.arrayBuffer();
         }, (e) => { throw Object.assign(new Error(String(e && e.message || e)), { _net: true }); }));
       }

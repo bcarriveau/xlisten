@@ -25,6 +25,34 @@
 (function (root) {
   "use strict";
 
+  // Read a complete response, reporting real byte progress when the length is
+  // known. Old browsers, missing lengths and encoded responses use indeterminate
+  // progress. Preallocate one bounded buffer rather than retaining chunk copies.
+  async function readAudioBytes(response, progress) {
+    if (response.ok === false) throw Object.assign(new Error("HTTP " + response.status), { _net:true, httpStatus:response.status });
+    const h = response.headers, total = h && Number(h.get("content-length"));
+    const encoding = h && h.get("content-encoding");
+    if (!Number.isSafeInteger(total) || total <= 0 || total > 32*1024*1024 ||
+        (encoding && encoding !== "identity") || !response.body || !response.body.getReader) {
+      const b = await response.arrayBuffer(); progress(100); return b;
+    }
+    const reader = response.body.getReader(), data = new Uint8Array(total);
+    let n = 0;
+    try {
+      for (;;) {
+        const r = await reader.read(); if (r.done) break;
+        if (n + r.value.byteLength > total) throw Error("Audio response exceeded content length");
+        data.set(r.value,n); n += r.value.byteLength;
+        progress(Math.min(99,Math.floor(n/total*100)));
+      }
+      if (n !== total) throw Error("Incomplete audio response");
+      progress(100); return data.buffer;
+    } catch (e) {
+      try { await reader.cancel(); } catch (_) {}
+      throw e;
+    } finally { try { reader.releaseLock(); } catch (_) {} }
+  }
+
   const DEFAULTS = {
     tickMs: 200,
     hardSeekSec: 0.12,       // above this, seek instead of rate-nudging
@@ -278,7 +306,7 @@
       } catch (e) { this._worker = null; }
     }
     stop() {
-      this.running = false; this._audioProbe = null;
+      this.running = false; this._audioProbe = null; this._nextFetch = null; if (this.prefetched) this.prefetched.clear();
       if (this._worker) { try { this._worker.postMessage(0); this._worker.terminate(); } catch (e) {} try { root.URL.revokeObjectURL(this._workerUrl); } catch (e) {} this._worker = null; }
       clearInterval(this._tickTimer);
       clearInterval(this._telTimer);
@@ -331,6 +359,7 @@
       this._wdClear(); this.wd.loadingSince = now;
       if (Math.abs(this.driftComp) > this.o.songDriftResetComp) { this.driftComp = 0; this.stats.driftResets++; }
       if (this.prefetched) this.prefetched.delete(this.loadedFile); // it is playing now: a later announcement must prefetch again
+      if (this._nextFetch && this._nextFetch.file === this.loadedFile) this._nextFetch = null;
     }
     setUserOffsetMs(ms) { this.userOffsetSec = ms / 1000; this.errs = []; }
     // (drift compensation survives seeks and track changes: it is a property of the phone)
@@ -346,6 +375,7 @@
     // Swap the audio backend at run time (Web Audio -> <audio> element fallback).
     setAudio(a) {
       try { this.audio.pause(); } catch (e) {}
+      this._nextFetch = null; if (this.prefetched) this.prefetched.clear();
       this.audio = a; this._hookAudio(a); this.loadedFile = null; this._audioProbe = null; this.errs = []; this.lastSeekAt = -1e9; this.nudging = false;
       this.pendingSeekCheck = null; this.wasStalled = false;
       if (a.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; } else { this.seekLeadSec = 0.08; this.startLeadSec = 0.12; }
@@ -461,18 +491,34 @@
 
     // fppd announced the next file (MultiSync "open"): pull it into the HTTP cache now so the
     // <audio> element can start it from cache at the track change instead of after a download.
+    nextAudioStatus() {
+      const a = this.audio;
+      if (a && typeof a.prefetchStatus === "function") return a.prefetchStatus();
+      const n = this._nextFetch;
+      return n && n.file !== this.loadedFile && (!this.state || n.file !== this.state.file) ? n : null;
+    }
     _prefetch(file) {
-      if (this.prefetched && this.prefetched.has(file)) return;
-      (this.prefetched = this.prefetched || new Set()).add(file);
-      this.stats.prefetches = (this.stats.prefetches || 0) + 1;
-      if (this.audio && typeof this.audio.prefetch === "function") { // WebAudioPlayer: fetch + decode ahead
-        try { this.audio.prefetch(this.audioBase + encodePath(file)); } catch (e) {}
+      // An open for the current song isn't background loading.
+      if (file === this.loadedFile || (this.state && this.state.playing && file === this.state.file)) return;
+      const url = this.audioBase + encodePath(file);
+      if (this.audio && typeof this.audio.prefetch === "function") {
+        const prior = this.audio.prefetchStatus && this.audio.prefetchStatus();
+        if (prior && prior.url === url && prior.phase !== "failed") return;
+        this.stats.prefetches = (this.stats.prefetches || 0) + 1;
+        try { this.audio.prefetch(url); } catch (e) {}
         return;
       }
+      if (this._nextFetch && this._nextFetch.file === file && this._nextFetch.phase !== "failed") return;
+      const n = this._nextFetch = {file, url, phase:"loading", percent:null};
+      this.stats.prefetches = (this.stats.prefetches || 0) + 1;
       try {
         const f = root.fetch;
-        if (f) f(this.audioBase + encodePath(file), { cache: "force-cache" }).then((r) => r.arrayBuffer()).catch(() => this.prefetched.delete(file));
-      } catch (e) {}
+        if (!f) { n.phase = "failed"; return; }
+        f(url, { cache: "force-cache" }).then(r => readAudioBytes(r, p => { n.percent = p; })).then(
+          () => { n.phase = "loaded"; n.percent = 100; },
+          () => { n.phase = "failed"; n.percent = null; }
+        );
+      } catch (e) { n.phase = "failed"; }
     }
 
     // ---- control loop -----------------------------------------------------
@@ -771,7 +817,7 @@
     },
   };
 
-  const api = { PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath };
+  const api = { PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PhoneSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

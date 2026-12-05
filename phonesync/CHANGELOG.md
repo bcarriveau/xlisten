@@ -1,3 +1,8 @@
+## 0.6.34 — background audio download ring
+
+- Blue ring around Listening shows actual background next-song download progress when a byte length is available; otherwise an indeterminate ring. Full ring means download completed, not necessarily decoded or browser-cache playback guaranteed. Hide when the song starts, no next file is announced, calibration runs, or a download fails.
+- Track the latest FPP prepare announcement only; do not treat current-track opens as background downloads. No change to FPP lookahead timing, audio synchronization or calibration. Playlist-aware advance announcements remain future work.
+
 ## 0.6.33 — legacy Safari audio-clock recovery after microphone capture
 
 - On older Apple browsers without AudioSession, try replacing the Web Audio keepalive-route context once after actual microphone capture. Preserve decoded audio, next-track cache, session timing, and the existing sync connection; rejoin the live show position. Never replace the old context unless the new one is running. Offer Restore audio if automatic recovery is blocked or no track is decoded yet.
