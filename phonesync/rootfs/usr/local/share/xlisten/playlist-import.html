@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>xListen · Music import</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--card:#151c33;--control:#26305a;--border:#33406e;--text:#eef;--muted:#aeb9d7;--blue:#8ab4ff;--green:#7be39b;--yellow:#e8cf6b;--red:#ff8a8a}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif;line-height:1.5;padding:24px}
+main{max-width:780px;margin:0 auto}
+header{margin:0 0 20px}
+h1{font-size:1.4rem;margin:0 0 4px}
+h2{font-size:1.05rem;margin:0}
+p{margin:8px 0}
+.hint,small{color:var(--muted);font-size:.85rem}
+.eyebrow{font-size:.75rem;color:var(--blue);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.card{background:var(--card);border-radius:14px;padding:16px;margin:12px 0;min-width:0}
+.heading{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.num{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:50%;background:#3b4a8a;font-weight:700}
+label.field{display:block;font-size:.85rem;color:var(--muted);margin-bottom:6px}
+.row{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+input,button{font:inherit}
+input[type=text]{background:var(--bg);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:12px;min-width:0;flex:1}
+button{background:var(--control);color:var(--text);border:0;border-radius:10px;padding:12px 16px;min-height:44px;font-weight:600;cursor:pointer}
+button.primary{background:#2b5fd9;color:white}
+button.wide{width:100%;margin-top:12px}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+a{color:var(--blue)}
+.choices{display:grid;gap:8px}
+.choice{display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:44px;background:var(--bg);border:1px solid var(--border);border-radius:10px;cursor:pointer;overflow-wrap:anywhere}
+.choice input{width:19px;height:19px;flex:none;accent-color:#2b5fd9}
+.choice:has(input:checked){border-color:var(--blue);background:#202b4b}
+.status-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.state{font-size:.85rem;font-weight:700;color:var(--muted)}
+.state[data-kind=working]{color:var(--blue)}
+.state[data-kind=done]{color:var(--green)}
+.state[data-kind=error],.error{color:var(--red)}
+.error{border:1px solid #713b50;padding:10px;border-radius:10px;background:#352034;overflow-wrap:anywhere}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+.stat{background:var(--bg);border-radius:10px;padding:12px;min-width:0}
+.stat b{display:block;font-size:1.65rem;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--green)}
+.stat span{display:block;color:var(--muted);font-size:.78rem;margin-top:4px}
+.progress-label{font-size:.85rem;color:var(--blue);margin:10px 0 4px}
+progress{display:block;width:100%;height:9px;border:0;border-radius:8px;overflow:hidden;appearance:none;background:var(--control);accent-color:var(--blue)}
+progress::-webkit-progress-bar{background:var(--control)}
+progress::-webkit-progress-value{background:var(--blue);transition:width .25s}
+progress::-moz-progress-bar{background:var(--blue)}
+.results{background:var(--bg);border-radius:10px;padding:12px;margin:12px 0;max-height:380px;overflow:auto}
+.result{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.result:last-child{border:0}
+.result .mark{color:var(--green);flex:none}
+.result .file{min-width:0;flex:1}
+.result .label{display:block;color:var(--muted);font-size:.8rem}
+.result.warning .mark,.result.warning .label{color:var(--yellow)}
+pre{font: .82rem/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+details summary{cursor:pointer;color:var(--blue);font-size:.9rem}
+code{overflow-wrap:anywhere;color:var(--blue)}
+@media(max-width:520px){body{padding:14px}.card{padding:14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.row input,.row button{flex-basis:100%}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="eyebrow">xListen · Administration</div><h1>🎄 Music import</h1><p class="hint">Copy the audio for your FPP playlists directly to Home Assistant.</p></header>
+<section class="card">
+<div class="heading"><span class="num">1</span><h2>Connect to FPP</h2></div>
+<p class="hint">Install the xListen plugin on FPP first. Enter the show player's private LAN IP address.</p>
+<form method="post" action="./">
+$csrf
+<label class="field" for="host">FPP address</label>
+<div class="row"><input id="host" name="host" type="text" required placeholder="192.168.1.100" value="$host" autocomplete="off" spellcheck="false"><button class="primary" name="action" value="list">Load playlists</button></div>
+</form>
+$error
+</section>
+<section class="card">
+<div class="heading"><span class="num">2</span><h2>Select playlists</h2></div>
+$playlist_section
+<p class="hint">Imports run only while FPP is idle. Existing manually added music is kept and no files are deleted.</p>
+</section>
+<section class="card">
+<div class="status-head"><div class="heading" style="margin:0"><span class="num">3</span><h2>Import status</h2></div><span id="import-state" class="state">$state_text</span></div>
+<div id="progress-wrap" hidden><p class="progress-label" id="progress-label"></p><progress id="import-progress" max="1" value="0" aria-label="Audio import progress"></progress></div>
+<div class="stats" aria-label="Import totals">
+<div class="stat"><b id="count-imported">0</b><span>Imported</span></div>
+<div class="stat"><b id="count-updated">0</b><span>Updated</span></div>
+<div class="stat"><b id="count-unchanged">0</b><span>Unchanged</span></div>
+<div class="stat"><b id="count-existing">0</b><span>Already on HA</span></div>
+</div>
+<p id="status-message" role="status" aria-live="polite"></p>
+<div id="file-results" class="results" hidden></div>
+<details id="raw-details" open><summary>Import log</summary><div class="results"><pre id="import-status">$message</pre></div></details>
+<div class="footer"><small id="poll-note">Status updates automatically.</small><a href="./">Refresh page</a></div>
+</section>
+<section class="card">
+<h2>Storage &amp; timing relay</h2>
+<p class="hint">Music folder: <code>$music_dir</code></p>
+<details><summary>FPP relay setup</summary><p class="hint">Set ForwardTo to the HA LAN IP and relay port in FPP. Disable ServeLocally if HA serves visitors. Restart fppd only while the show is stopped.</p></details>
+</section>
+</main>
+<script>
+(function(){
+const byId=id=>document.getElementById(id);
+const status=byId("import-status"), state=byId("import-state"), progress=byId("import-progress"), note=byId("poll-note");
+const fileResults=byId("file-results"), message=byId("status-message"), raw=byId("raw-details");
+const labels={"Imported":"count-imported","Updated":"count-updated","Unchanged":"count-unchanged","Already on HA":"count-existing"};
+let lastMessage=null;
+function render(data){
+  const text=String(data.message||"");
+  const stopped=text.startsWith("Import stopped:");
+  const finished=text.startsWith("Finished checking");
+  const kind=data.busy?"working":stopped?"error":finished?"done":"ready";
+  state.dataset.kind=kind;
+  state.textContent=data.busy?"Working…":stopped?"Import stopped":finished?"✓ Complete":"Ready";
+  byId("progress-wrap").hidden=!data.busy||!data.total;
+  progress.max=Math.max(1,data.total||0);
+  progress.value=data.completed||0;
+  byId("progress-label").textContent=(data.completed||0)+" of "+(data.total||0)+" files checked";
+  document.querySelectorAll('button[value="sync"]').forEach(b=>b.disabled=data.busy);
+  Object.entries(labels).forEach(([key,id])=>byId(id).textContent=String((data.counts||{})[key]||0));
+  if(lastMessage!==text){
+    status.textContent=text;
+    message.textContent=text.split("\n")[0];
+    message.className=stopped?"error":"hint";
+    fileResults.replaceChildren();
+    for(const line of text.split("\n")){
+      const split=line.indexOf(": ");
+      if(split<0)continue;
+      const label=line.slice(0,split), name=line.slice(split+2);
+      const key=label.startsWith("Already on HA")?"Already on HA":label;
+      if(!Object.hasOwn(labels,key))continue;
+      const row=document.createElement("div"), mark=document.createElement("span"), file=document.createElement("div"), desc=document.createElement("span");
+      row.className="result";mark.className="mark";mark.textContent="✓";
+      file.className="file";file.textContent=name;
+      desc.className="label";desc.textContent=key==="Already on HA"?"Already on HA — existing file kept (not compared)":label;
+      file.append(desc);row.append(mark,file);fileResults.append(row);
+    }
+    fileResults.hidden=!fileResults.childElementCount;
+    if(lastMessage===null)raw.open=false;
+    lastMessage=text;
+  }
+}
+async function poll(){
+  try{
+    const response=await fetch("./?status=1",{cache:"no-store",credentials:"same-origin"});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    render(await response.json());
+    note.textContent="Status updates automatically.";
+  }catch(e){note.textContent="Status connection interrupted. Retrying automatically…";}
+  setTimeout(poll,1000);
+}
+poll();
+})();
+</script>
+</body></html>

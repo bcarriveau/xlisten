@@ -11,6 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from string import Template
 from urllib.parse import parse_qs, quote
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import HTTPError
@@ -222,10 +223,11 @@ class App:
         self.busy = False
         self.completed = 0
         self.total = 0
+        self.counts = {"Imported": 0, "Updated": 0, "Unchanged": 0, "Already on HA": 0}
         self.message = "Enter the FPP player's LAN IP to list playlists."
     def status(self):
         with self.lock:
-            return {"busy": self.busy, "message": self.message, "completed": self.completed, "total": self.total}
+            return {"busy": self.busy, "message": self.message, "completed": self.completed, "total": self.total, "counts": dict(self.counts)}
     def save(self):
         atomic_json(self.path, self.state)
     def run(self, host, playlists):
@@ -258,6 +260,8 @@ class App:
                 results.append(result + ": " + name)
                 key = "Already on HA" if result.startswith("Already on HA") else result
                 counts[key] = counts.get(key, 0) + 1
+                with self.lock:
+                    self.counts = dict(counts)
             with self.lock:
                 summary = f"Finished checking {len(files)} audio files.\n" + " | ".join(f"{k}: {v}" for k, v in counts.items())
                 self.message = summary + ("\n\n" + "\n".join(results) if results else "\nNo audio files found in the selected playlists.")
@@ -270,6 +274,8 @@ class App:
 
 def handler(app):
     esc = lambda v: html.escape(str(v), quote=True)
+    template_path = Path(__file__).resolve().parent.parent / "share/xlisten/playlist-import.html"
+    template = Template(template_path.read_text(encoding="utf-8"))
     class Handler(BaseHTTPRequestHandler):
         def allowed(self):
             if self.client_address[0] != SUPERVISOR:
@@ -281,13 +287,15 @@ def handler(app):
                 host = app.state["host"] if host is None else host
                 selected = list(app.state["playlists"])
                 message, busy = app.message, app.busy
-            checkboxes = "".join('<label><input type="checkbox" name="playlist" value="' + esc(n) + '"' + (" checked" if n in selected else "") + "> " + esc(n) + "</label><br>" for n in (names or []))
+            checkboxes = "".join('<label class="choice"><input type="checkbox" name="playlist" value="' + esc(n) + '"' + (" checked" if n in selected else "") + '><span>' + esc(n) + '</span></label>' for n in (names or []))
             form = '<input type="hidden" name="csrf" value="' + esc(app.token) + '">'
-            if names is not None and not busy:
-                form2 = '<form method="post" action="./">' + form + '<input type="hidden" name="host" value="' + esc(host) + '">' + checkboxes + '<button name="action" value="sync">Import selected playlists</button></form>'
+            if names and not busy:
+                playlist_section = '<form method="post" action="./">' + form + '<input type="hidden" name="host" value="' + esc(host) + '"><div class="choices">' + checkboxes + '</div><button class="primary wide" name="action" value="sync">Import selected playlists</button></form>'
+            elif names is not None and not names:
+                playlist_section = '<p class="hint">No playlists found on this FPP player.</p>'
             else:
-                form2 = ""
-            body = '<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>xListen setup</title><style>body{font:16px system-ui;margin:24px;max-width:680px}button,input{font:inherit;padding:8px;margin:5px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:12px;color:#222}label{line-height:1.8}</style><h1>xListen setup</h1><p>Install xListen on FPP first. Enter its private LAN IP. Imports only run while FPP is idle, and never remove music.</p><form method="post" action="./">' + form + '<label>FPP address <input name="host" required value="' + esc(host) + '"></label><br><button name="action" value="list">Load playlists</button></form>' + form2 + '<p>' + esc(error) + '</p><h2>Import status</h2><p id="import-state">' + ("Working…" if busy else "Ready") + '</p><progress id="import-progress" hidden max="1" value="0"></progress><pre id="import-status" aria-live="polite">' + esc(message) + '</pre><small id="poll-note">Status updates automatically.</small> &nbsp; <a href="./">Refresh page</a><p>Timing relay: set ForwardTo to the HA LAN IP and relay port in FPP. Disable ServeLocally if HA serves visitors. Restart fppd only when the show is stopped.</p><script>(function(){\nconst status=document.getElementById("import-status");\nconst state=document.getElementById("import-state");\nconst progress=document.getElementById("import-progress");\nconst note=document.getElementById("poll-note");\nasync function poll(){\n  try {\n    const response=await fetch("./?status=1",{cache:"no-store",credentials:"same-origin"});\n    if(!response.ok)throw new Error("HTTP "+response.status);\n    const data=await response.json();\n    status.textContent=data.message;\n    state.textContent=data.busy?"Working…":data.message.startsWith("Import stopped:")?"Import stopped":"Ready";\n    progress.hidden=!data.busy||!data.total;\n    progress.max=Math.max(1,data.total);\n    progress.value=data.completed;\n    document.querySelectorAll(\'button[value="sync"]\').forEach(b=>b.disabled=data.busy);\n    note.textContent="Status updates automatically.";\n  } catch(e) {note.textContent="Status connection interrupted. Retrying automatically…";}\n  setTimeout(poll,1000);\n}\npoll();\n})();</script></html>'
+                playlist_section = '<p class="hint">' + ("Saved selection: " + esc(", ".join(selected)) + ". Load playlists to sync again." if selected else "Load playlists above to get started.") + '</p>'
+            body = template.substitute(csrf=form, host=esc(host), error='<p class="error" role="alert">' + esc(error) + '</p>' if error else "", playlist_section=playlist_section, state_text="Working…" if busy else "Ready", message=esc(message), music_dir=esc(app.music))
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -332,6 +340,7 @@ def handler(app):
                             raise ValueError("Import already running")
                         app.busy = True
                         app.completed = app.total = 0
+                        app.counts = dict.fromkeys(app.counts, 0)
                         app.message = "Checking playlist and idle state…"
                     threading.Thread(target=app.run, args=(host, names), daemon=True).start()
                     self.page(host)

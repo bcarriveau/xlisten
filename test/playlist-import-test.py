@@ -47,6 +47,10 @@ class Tests(unittest.TestCase):
             app.busy, app.completed, app.total = True, 1, 3
             self.assertEqual(app.status()["total"], 3)
             self.assertTrue(app.status()["busy"])
+            app.counts["Imported"] = 1
+            self.assertEqual(app.status()["counts"]["Imported"], 1)
+            # Loading the handler also checks the bundled template exists.
+            self.assertTrue(callable(m.handler(app)))
     def test_plan(self):
         self.assertEqual(Fake().plan(["Show"]), (["a.mp3","b.mp3"], []))
         for n in ("../bad.mp3", "/bad.mp3", "bad\\name"):

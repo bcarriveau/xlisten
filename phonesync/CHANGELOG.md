@@ -1,3 +1,9 @@
+## 0.6.27 — preview: xListen-themed music import page
+
+- Match the visitor player/status page dark navy palette, cards, blue controls, rounded inputs and responsive layout.
+- Present FPP connection, playlist selection and live import status as numbered cards; show live file counts, readable file results and collapsible raw log.
+- Keep the existing authenticated ingress routes, transfer validation, idle checks and file ownership behavior unchanged.
+
 ## 0.6.26 — preview: distinguish stale playback estimates from current route readings
 
 - Step 2 uses a steady immediate pre-mic probe when the historical playback estimate differs by more than 40 ms; both immediate post-mic probe and fresh playback claim must corroborate it. Device changes and genuinely different post-mic readings still reject calibration.
