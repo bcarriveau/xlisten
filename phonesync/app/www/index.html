@@ -179,7 +179,7 @@
     try { v = parseInt(localStorage.getItem(OFF_KEY + "." + offEngine()) || "0", 10) || 0; } catch (e) {}
     return Math.max(-300, Math.min(1000, v));
   }
-  try { const k = OFF_KEY + ".webaudio", o = localStorage.getItem(k); if (o !== null) { localStorage.removeItem(k); setTimeout(() => tlog.event("0.6.9: cleared the saved manual timing offset (" + o + " ms) from an earlier version; only \u201CSounds right, confirm\u201D timings are remembered now"), 0); } localStorage.removeItem("phonesync.btPresetCleared"); localStorage.removeItem("phonesync.offByRoute.v2"); } catch (e) {}
+  try { const k = OFF_KEY + ".webaudio", o = localStorage.getItem(k); if (o !== null) { localStorage.removeItem(k); setTimeout(() => tlog.event("0.6.9: cleared the saved manual timing offset (" + o + " ms) from an earlier version; Web Audio timing is session-only"), 0); } localStorage.removeItem("phonesync.btPresetCleared"); localStorage.removeItem("phonesync.offByRoute.v2"); } catch (e) {}
   const OFF_MIN = -300, OFF_MAX = 1000;
   // The engine's user offset (dataset.ms, = curOff()) is a change ON TOP of the compensation the player applies.  In automatic mode that is
   // the whole "Timing" number.  In calibrated mode the player applies the verified total, so the number shown is the derived residual
@@ -380,7 +380,7 @@
     if (!wap) { $("tlogmsg").textContent = "Only the Web Audio player has an audio clock to reset."; return; }
     if (cal && cal.busy) return;
     const wasOn = on, oldW = wap;
-    tlog.event("audio clock reset (user): old AudioContext " + (actx ? actx.state : "?") + " closed, new one created; timing offset stays " + curOff() + " ms");
+    tlog.event("audio clock reset (user): old AudioContext " + (actx ? actx.state : "?") + " closed, new one created; timing reset, repeat Step 2");
     if (wasOn) stopListening(); else invalidateSessionCalibration("audio clock reset");
     try { oldW.release(); } catch (e) {}
     try { makeWap(); client.setAudio(wap); } catch (e) { fallbackToElement("could not recreate the audio context: " + e); }
@@ -775,7 +775,7 @@
   $("calmicbtn").addEventListener("click", () => startCal("mic")); micNow(); setTimeout(() => calUi(), 0);
   $("calagain").addEventListener("click", () => startCal("auto"));
   $("calundo").addEventListener("click", () => { if (calUndoFn) { const f = calUndoFn; calUndoFn = null; f(); calMsg("Back to what you had before Auto-sync.", "ok"); $("calundo").hidden = true; tlog.event("Auto-sync result undone (user)"); return; } if (calPrev != null) { setOff(calPrev, "auto-sync undo"); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
-  // ---- timing per output (0.6.5): by-ear settings are remembered for each speaker (phone speaker vs Bluetooth / car) ----------------------
+  // ---- audio route monitoring (session-only calibration) ----
   const routeLatMs = () => (window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null));
   let curRoute = null, routePoll = null, routeCand = null;
   function routeMsg(text, undo) {   // undo: a function (restores what was there), or a number (an offset in ms)
@@ -793,13 +793,8 @@
     const id = labels.slice().sort().join("|");
     return { sig, id, cls: lat == null ? null : lat < 90 ? "local" : "bt", lat, labels, specific };
   }
-  function rememberRoute() {}   // 0.6.8: taps are not stored per output any more; only "Sounds right, confirm" saves (verified)
-  function userSet(v, why) { setOff(v, why || "manual"); rememberRoute(curOff()); }
-  // 0.6.7: the output "class" (reported delay under/over 90 ms) and the device list are NOT a device identity, so they never change the
-  // timing.  Only a real devicechange event (not caused by the microphone opening for Auto-sync) may restore the offset you saved for the
-  // new output, with a visible message and Undo; otherwise the offset is left exactly as you set it.  Everything is written to the timing log.
-  // 0.6.9: a REAL route change is a device event (outside Auto-sync's microphone window) or a changed set of output names.  A change of Chrome's own
-  // delay claim is NOT a route change: in calibrated mode the player holds the verified total through it (see WebAudioPlayer.setVerifiedMs).
+  function userSet(v, why) { setOff(v, why || "manual"); }
+  // A browser latency-class change is not a physical route change. Detected device changes invalidate the session.
   async function routeChanged(real) {
     if (cal && cal.busy) return;
     const r = await routeNow(); if (!on || (cal && cal.busy)) return; const prev = curRoute; curRoute = r;
