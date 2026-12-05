@@ -1,3 +1,7 @@
+## Unreleased — playback buffering indicator
+
+- Visitor player displays loading, buffering, ready, playing, interruption and missing-audio states. Shows actual HTML audio buffered ranges and track position; Web Audio shows full buffer only once decoded. No timing or transport changes.
+
 ## 0.6.30 — missing audio diagnostics and real Reset to 0
 
 - Status JSON checks the current audio file on demand, outside the timing lock. Status and HA import pages warn when the active song is unavailable on disk, even if a cached visitor can still play it.
