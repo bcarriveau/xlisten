@@ -1,3 +1,8 @@
+## 0.6.26 — preview: distinguish stale playback estimates from current route readings
+
+- Step 2 uses a steady immediate pre-mic probe when the historical playback estimate differs by more than 40 ms; both immediate post-mic probe and fresh playback claim must corroborate it. Device changes and genuinely different post-mic readings still reject calibration.
+- Keep Step 1, capture math, and playback controller unchanged. Log historical and fresh claims separately; report rejected results as rejected, not advisory.
+
 ## 0.6.25 — preview: writable HA music storage
 
 - Mount media and share read-write so the importer can create and atomically publish audio files in the configured music directory. Keep SSL certificates read-only.

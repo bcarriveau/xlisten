@@ -16,3 +16,13 @@ const h=fs.readFileSync(__dirname+"/../www/index.html","utf8");
 assert(!h.includes('mode === "own" && rl != null && rl < 90'));assert(h.includes('mode === "own" && !capBaseReady()'));
 assert.strictEqual(A._debug({mode:"own",applied:true,appliedTotalMs:405},[],null).appliedTotalMs,405);
 console.log("PASS: low claim, boundary crossing, field example, change guard, UI gate, diagnostic fields");
+
+const B=new AutoSync({wap:{preMicClaim:()=>({ms:97.7,n:99,rangeMs:0,stable:true,src:"playback"})},log:()=>{}});
+const probe={med:10.3,min:8,max:12,n:10};
+assert.strictEqual(B._preClaim(probe,false).ms,97.7); // Step 1 untouched
+assert.strictEqual(B._preClaim({...probe,max:70},true).ms,97.7);
+const fresh=B._preClaim(probe,true);assert.strictEqual(fresh.ms,10.3);assert.strictEqual(fresh.historicalMs,97.7);
+const fieldReadings=[{signal:"sweep400",loopMs:483.5,nBursts:8,graphLoopMs:600.7},{signal:"noise500",loopMs:487.4,nBursts:8,graphLoopMs:null}];
+function field(post,after,events=0){const dec=X.decideCapture({base,readings:fieldReadings,preClaim:fresh,needTwoSignals:true});assert(dec.ok && dec.applyTotalMs===487);const r={ok:true,capDecision:dec,preClaim:fresh,postClaim:post,route:{after,eventsDuring:events},reasons:[]};B._checkPostClaim(r);return r;}
+const after={med:8.3,min:6,max:11,n:9};assert(field({ms:-1},after).ok);assert(!field({ms:98},after).ok);assert(!field({ms:-1},{...after,med:100}).ok);assert(!field({ms:-1},after,1).ok);assert(!field(null,after).ok);assert(!field({ms:-1},null).ok);
+console.log("PASS: stale playback estimate field case, current pre/post verification and route event guard");
