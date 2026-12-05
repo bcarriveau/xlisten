@@ -1,3 +1,8 @@
+## 0.6.33 — legacy Safari audio-clock recovery after microphone capture
+
+- On older Apple browsers without AudioSession, try replacing the Web Audio keepalive-route context once after actual microphone capture. Preserve decoded audio, next-track cache, session timing, and the existing sync connection; rejoin the live show position. Never replace the old context unless the new one is running. Offer Restore audio if automatic recovery is blocked or no track is decoded yet.
+- No change to default player selection, Android, standard player, stream route or calibration math. Recovery is a candidate fix for the iPad clock degradation seen after calibration; physical validation is pending.
+
 ## 0.6.32 — microphone session cleanup
 
 - Explicitly request capture mode on supported Apple browsers and restore playback mode after calibration or microphone diagnostics, including failed/cancelled tests. Release every capture track and close diagnostic sessions before expensive analysis; close on errors as well. Older browsers without AudioSession remain supported by the existing path.

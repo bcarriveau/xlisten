@@ -532,7 +532,7 @@
         this._say("Allow the microphone when your phone asks", 0.05);
         this._audioSnapshot("calibration before mic");
         if (!this.d.simRoom) { captureSession = true; prepareCaptureSession(); }
-        mic = await this._openMic(); this._check(); this._simMicOpen = true;
+        mic = await this._openMic(); R.micOpened = true; this._check(); this._simMicOpen = true;
         this._audioSnapshot("calibration mic opened");
         R.micNote = mic.note || ""; R.micLabel = mic.label || ""; R.echoCancellation = mic.settings && mic.settings.echoCancellation;
         try { const t0 = mic.stream && mic.stream.getAudioTracks()[0]; rt.micDeviceId = t0 && t0.getSettings().deviceId; if (t0 && t0.addEventListener) t0.addEventListener("ended", () => { if (!mic.closing) rt.micEndedEarly = true; }); } catch (e) {}

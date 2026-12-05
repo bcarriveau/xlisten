@@ -66,6 +66,7 @@
     <div id="playlabel" role="status" aria-live="polite">Not playing</div>
     <div id="playbar" aria-hidden="true"><div id="playbuffer"></div><div id="playposition"></div></div>
   </div>
+  <button type="button" id="restoreaudio" hidden>Restore audio</button>
   <dialog id="syncdialog" aria-labelledby="synctitle" aria-describedby="syncwarning">
     <h2 id="synctitle">✓ Synchronization confirmed!</h2>
     <p id="synctotal"></p>
@@ -282,8 +283,48 @@
     try { makeWap(); } catch (e) { actx = null; wap = null; engineNote += "; Web Audio unavailable: " + e; }
   }
 
+  // Older Apple browsers have no AudioSession API to restore the playback route.
+  // A new running context can reset the graph clock without losing the song or offsets.
+  let restoringAudio = false, restoreAttempt = 0;
+  function canRestoreLegacyAudio() {
+    return isIOS && !navigator.audioSession && on && wap && wap.route === "keepalive" && !window.__xlSimRoom;
+  }
+  async function restoreLegacyAudio() {
+    if (!canRestoreLegacyAudio() || restoringAudio || (cal && cal.busy)) return;
+    const player = wap, previous = actx, attempt = ++restoreAttempt;
+    restoringAudio = true;
+    $("restoreaudio").hidden = true;
+    let next = null, adopted = false, timer = null;
+    try {
+      try { next = new AC({ latencyHint }); next._xlLatencyHint = latencyHint; }
+      catch (_) { next = new AC(); next._xlLatencyHint = "default"; }
+      // On Safari the resume may need a tap. Never discard the old graph unless
+      // the replacement is running; offer one recovery tap if automatic resume is blocked.
+      await Promise.race([Promise.resolve(next.resume()), new Promise(resolve => { timer = setTimeout(resolve, 1500); })]);
+      if (attempt !== restoreAttempt || !canRestoreLegacyAudio() || wap !== player || actx !== previous || (cal && cal.busy)) return;
+      if (next.state !== "running" || !player.replacePlaybackContext(next)) throw Error("replacement context not ready");
+      adopted = true; actx = next;
+      XLAutoSync.AutoSync.storageMode = next._xlLatencyHint;
+      $("latencyactive").textContent = next._xlLatencyHint + " (requested " + latencyHint + ")";
+      calQuietUntil = Date.now() + 15000;
+      tlog.event("legacy Safari: audio context rebuilt after microphone; resuming at live show position");
+      client.resync(); client.kick();
+    } catch (e) {
+      if (attempt === restoreAttempt && canRestoreLegacyAudio() && wap === player) {
+        tlog.event("legacy Safari: automatic audio recovery unavailable (" + String(e) + "); tap Restore audio");
+        $("restoreaudio").hidden = false;
+      }
+    } finally {
+      clearTimeout(timer);
+      if (next && !adopted) { try { const p = next.close(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
+      restoringAudio = false;
+    }
+  }
+  $("restoreaudio").addEventListener("click", () => { restoreLegacyAudio(); });
+
   function fallbackToElement(why) {
     if (!wap) return;
+    ++restoreAttempt; $("restoreaudio").hidden = true;
     const w = wap; wap = null;
     try { w.release(); } catch (e) {}
     actx = null; XLAutoSync.AutoSync.storageMode = ""; $("latencyactive").textContent = "standard player (not applicable)"; audio = el; el.loop = false;
@@ -593,6 +634,7 @@
     } catch (e) { ka = null; }
   }
   function stopListening() {
+    ++restoreAttempt; $("restoreaudio").hidden = true;
     if (cal && cal.busy) cal.abort();
     stopVehicleAudio("main player stopped");
     stopRouteWatch(); stopTimingLog();
@@ -884,6 +926,8 @@
   }
   $("calredo1").addEventListener("click", (e) => { e.preventDefault(); startCal("mic"); });
   function startCal(mode, fell) {
+    if (restoringAudio) return;
+    $("restoreaudio").hidden = true;
     if (cal && cal.busy) { cal.abort(); return; }
     if (vehicleTest) { stopVehicleAudio("calibration requested"); }
     const asked = mode;
@@ -910,7 +954,7 @@
         calMsg("Couldn\u2019t hear the show speakers and this phone separately (" + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + "). Trying beeps...");
         return setTimeout(() => startCal("own", (R.reasons && R.reasons[0]) || "listen failed"), 600);
       }
-      window.__xlLastCal = R; if (fell && R.debug) R.debug.fellBackFrom = fell; calReadout(R); if (mode === "mic") showMicResult(R); else showResult(R, mode); calUi(R, mode); }, (e) => { calBusy(false); stepSt(mode === "mic" ? 1 : 2, "bad", "Auto-sync failed: " + e); calMsg("Auto-sync failed: " + e, "bad"); });
+      window.__xlLastCal = R; if (fell && R.debug) R.debug.fellBackFrom = fell; calReadout(R); if (mode === "mic") showMicResult(R); else showResult(R, mode); calUi(R, mode); if (R.micOpened && canRestoreLegacyAudio()) restoreLegacyAudio(); }, (e) => { calBusy(false); stepSt(mode === "mic" ? 1 : 2, "bad", "Auto-sync failed: " + e); calMsg("Auto-sync failed: " + e, "bad"); });
   }
   function tryMeasuredTiming() {
     const candidate = $("calgo")._trialPending;

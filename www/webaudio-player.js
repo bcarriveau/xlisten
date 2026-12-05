@@ -203,6 +203,32 @@
     }
     release() { this.shutdown(); try { this.ctx.close(); } catch (e) {} }
 
+    // Legacy WebKit can leave its render clock unhealthy after microphone capture.
+    // Accept only an already running replacement context. Retain the player object,
+    // decoded PCM, next-track cache, keepalive element and session timing.
+    replacePlaybackContext(next) {
+      const old = this.ctx;
+      if (!next || next === old || next.state !== "running" || this.route !== "keepalive" || !this._buf || this.readyState < 4) return false;
+      this._stopNode(old.currentTime);
+      this._stopGraphKeepalive();
+      try { old.onstatechange = null; } catch (_) {}
+      this.ctx = next;
+      this.paused = true; this._pausedAt = 0; this._segs = []; this._rate = 1;
+      this._out = null; this._dest = null;
+      this._chk = null; this._lastTs = null; this._lastRecover = 0; this._wasStalled = false;
+      this._lastRead = { ts: -1e9, fb: -1e9 }; this._srcActive = null; this._switchSince = 0;
+      this._ring.length = 0; this._rc = null; this._micHold = null; this._latStep = false;
+      this._claimLat = null; this.audibleLatency = this._verified;
+      this.releaseLock(null); this._storedTried = true;
+      this.clockPath = "none";
+      if ("onstatechange" in next) next.onstatechange = () => this._onCtxState();
+      this._startGraphKeepalive();
+      try { const p = old.close(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+      this._latEvent("legacy Safari: replaced audio context after microphone capture; retained decoded audio and timing");
+      // The sync engine sees paused=true and seeks to the LIVE show position before playing.
+      return true;
+    }
+
     get stalled() {
       return this.ctx.state !== "running" || !!(this._elWanted && this.el && this.el.paused);
     }
