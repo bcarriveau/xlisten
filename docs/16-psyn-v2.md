@@ -1,5 +1,7 @@
 # 16. Relay protocol v2 and FPP clock sync (0.5.0)
 
+> **0.6.29 context:** PSYN v2 remains the FPP-to-HA LAN timing protocol in the current preview. The optional cellular listener transports browser HTTP/WSS, not PSYN; never forward the relay UDP port on WAN. See [doc 21](21-cellular-access.md).
+
 ## Why
 The show Pi sends its timing to the Home Assistant add-on over Wi-Fi (`ForwardTo`, UDP 32399, ~50 packets/s).
 Up to 0.4.x the server time-stamped each packet **when it arrived**. Wi-Fi delay is not constant: 2 ms most of
