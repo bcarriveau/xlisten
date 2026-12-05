@@ -1,3 +1,9 @@
+## 0.6.14 — diagnostic (not a latency fix)
+- Player: `?latency=interactive|balanced|playback` selects the AudioContext hint, remembered on that browser; `?latency=default` returns to playback. Standalone `mic-test.html?latency=...` supports the same modes (default interactive).
+- Separate calibration baselines and verified output profiles per Web Audio hint; Step 1 must be repeated for each mode. Old records remain untouched. The requested hint is shown in diagnostics and timing logs. Step 1/2 progress stays in the active card; inactive controls cannot cancel the test.
+- The 38 vs 284 ms capture-loop discrepancy on the same phone motivates this experiment. It does not yet prove where the extra latency occurs. No one-button calibration or change of the default player hint. FPP plugin stays 0.5.0.
+- Validation: syntax checks, storage isolation and UI state regression tests; physical phone and full browser integration tests still required.
+
 ## 0.6.13
 **Hotfix: Step 1 no longer mistakes a speaker you just switched to for Bluetooth, and the stray Try again / Undo buttons are hidden.** Only the add-on changes; the FPP plugin stays 0.5.0. Source: Bill's real 0.6.12 run on Android 10 / Chrome: he turned Bluetooth off as instructed, tapped Step 1, and was told "looks like Bluetooth or a car, turn Bluetooth off."
 - **Root cause.** Step 1's "is this Bluetooth?" check used the player's 20 s claim median (`preMicClaim`). That ring is not reset when the output changes, so if Bluetooth or Android Auto was on in the last ~20 s (exactly the Step 1 instruction: turn it off, then tap) the median was still >= 130 ms and Step 1 refused. The same stale value could come from the applied/held claim (`outLatMs`) in the fallback microphone path, and the page's early Step 1 check used the smoothed 25 s claim for the same reason. The 25 s smoother used for playback is unchanged.

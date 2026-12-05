@@ -97,6 +97,8 @@
   const perfNow = () => performance.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const f1 = (x, d) => (x == null || !isFinite(x) ? "-" : x.toFixed(d == null ? 1 : d));
   const ua = navigator.userAgent, isFirefox = /Firefox\//.test(ua), isAndroid = /Android/.test(ua);
+  const queryHint = new URLSearchParams(location.search).get("latency");
+  const latencyHint = /^(interactive|balanced|playback)$/.test(queryHint || "") ? queryHint : "interactive";
   let ctx = null, busy = false, stopFlag = false, playing = null, runNo = 0;
   const cards = [];
 
@@ -111,6 +113,7 @@
     const L = [];
     L.push("browser          " + ua);
     L.push("page             " + location.href);
+    L.push("latency hint     " + latencyHint);
     L.push("secure context   " + (feat.secure ? "yes" : "NO (the microphone needs https:// or localhost)"));
     L.push("microphone API   " + (feat.gum ? "yes" : "NO"));
     L.push("AudioWorklet     " + (feat.worklet ? "yes (precise recorder)" : "no: only the ScriptProcessor fallback recorder, whose timing Auto-sync does not trust"));
@@ -127,7 +130,7 @@
   const say = (t, cls) => { const s = $("status"); s.textContent = t; s.className = "hint " + (cls || ""); };
 
   function getCtx() {
-    if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; ctx = new AC({ latencyHint: "interactive" }); }
+    if (!ctx) { const AC = window.AudioContext || window.webkitAudioContext; ctx = new AC({ latencyHint }); }
     if (ctx.state !== "running") { try { ctx.resume(); } catch (e) {} }
     return ctx;
   }

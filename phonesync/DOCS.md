@@ -164,3 +164,8 @@ Car (Bluetooth or Android Auto): the delay can change from drive to drive, so do
 The add-on uses host networking. It needs to receive FPP's multicast and
 broadcast, and guests reach it on the HA host's own IP. Make sure the ports
 above don't clash with other add-ons.
+
+
+## 0.6.14 diagnostic: AudioContext latency hint A/B/C
+
+Use the secure player URL with `?engine=webaudio&latency=interactive&debug=1`, then repeat with `balanced` and `playback`. Each reload creates a new context. Switch Bluetooth off, keep the same volume/position, start the player and run Step 1. Copy Details and the timing log; repeat three times per mode. Run the matching standalone mic-test page with `?latency=interactive`, `balanced`, and `playback` (self-test), without running the player in another tab. Compare base/output latency, capture-loop and graph-loop times, and audible show sync at zero. The hint is requested, not a guaranteed hardware buffer setting. A different round trip alone cannot distinguish output buffering from capture/timestamp bias. Baselines and verified profiles are isolated by hint; use `?latency=default` to return to playback. One-button calibration remains experimental and is not enabled by this change.
