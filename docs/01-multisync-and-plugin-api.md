@@ -1,5 +1,7 @@
 # 1. FPP MultiSync and the C++ plugin API (research notes)
 
+> **0.6.29 context:** Original API research; current architecture includes PSYN v2 relay and HA standalone server. See [doc 03](03-architecture.md) and [doc 16](16-psyn-v2.md). FPP plugin remains 0.5.0 in the 0.6.29 HA preview.
+
 Sources were read from GitHub at these commits:
 - FPP **master** `464d06a9` (2026-12-01)
 - FPP **9.5.3** tag `7979a4bb` (2026-02-24). The `v9.5` branch and tags 9.5, 9.5.1 and 9.5.2 also exist.

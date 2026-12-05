@@ -1,5 +1,7 @@
 # 9. Auto-calibration ("chirp" / mic sync): plan and blockers
 
+> **0.6.29 context:** Historical design plan, superseded for actual use by [doc 20](20-chirp-calibration.md). Current capture-based calibration uses a saved Step 1 baseline and session-only Step 2; manual trial/confirmation replaces persistent vehicle profiles.
+
 Status: **built in 0.6.0** (one-tap "Auto-sync timing", plus an experimental "listen to the radio" mode). What was built, how it
 was tested and what is still untested on real phones is in `docs/20-chirp-calibration.md`; the HTTPS prerequisite is
 `docs/19-https-duckdns-and-guest-dns.md`. The rest of this page is the original plan and background.

@@ -1,5 +1,7 @@
 # 12. Android Chrome audible drift (0.4.0)
 
+> **0.6.29 context:** Historical drift investigation. Current Web Audio calibration holds a session-only confirmed total; Chrome's reported claim can change independently of audible timing. See [doc 20](20-chirp-calibration.md).
+
 ## Symptom (Bill, Dec 2 2026)
 Android phone, Chrome, built-in speaker, screen on: "I can get it close, then it's
 out again a bit later". Laptop on the same Wi-Fi stays close. Meanwhile

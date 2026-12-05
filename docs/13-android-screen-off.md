@@ -1,5 +1,7 @@
 # 13. Android Chrome: audio stops when the screen goes off (0.4.1)
 
+> **0.6.29 context:** Historical background-playback research. Current physical lock-screen, track-change and extended cellular tests remain open; successful short listening trials do not prove background behavior. See [doc 22](22-release-validation.md).
+
 ## Symptom (Bill, Dec 2 2026)
 Web Audio engine (`?engine=webaudio`, 0.4.0), Android Chrome, plain HTTP: "closer most of
 the time", but "the audio stops shortly after the screen goes off". Screen Wake Lock is not

@@ -1,5 +1,7 @@
 # 11. Native calibration options (App Clip, Instant Apps, PWA)
 
+> **0.6.29 context:** Historical native/browser alternatives. The current visitor path remains browser-only; capture-based Android calibration and manual trial are implemented. Real Safari/iPhone and wireless vehicle testing are pending. See [doc 20](20-chirp-calibration.md) and [doc 22](22-release-validation.md).
+
 Researched 2 December 2026 (America/Chicago), about 15 minutes, from
 current public Apple, Google, WebKit, Chrome, MDN and caniuse docs, plus
 PulseMesh's public write-up (doc 10). No code, no accounts created.
