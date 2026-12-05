@@ -1,3 +1,9 @@
+## 0.6.22 — playlist importer development preview
+
+- Separate Home Assistant ingress admin page; install FPP plugin first, enter FPP LAN IPv4, load playlists, select and import audio. Uses FPP read-only API; no FPP settings writes/restarts.
+- Original audio only, deduplicated by name, verified length and local SHA-256, atomic publication. Existing unowned files are preserved, never delete music. Idle checks and rate-limited transfers.
+- Source IP and selections persist in /data; repeat imports on demand. Automatic discovery, scheduled sync, full dynamic playlist handling, relay auto-configuration and hardware validation are pending.
+
 ## 0.6.21 — successful standard-player measurements are not failures
 
 - Accepted no-correction measurements with the recommended offset already active now display "Already in sync — no adjustment needed", followed by the existing settling countdown and confirmation.

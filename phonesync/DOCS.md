@@ -14,7 +14,11 @@ the lights. It works like PulseMesh, but nothing leaves your network.
                                            |  audio, player page
 ```
 
-## 1. Install (one path, with updates from HA's own Update button)
+## 1. Install (FPP first, then HA)
+
+Install the xListen FPP plugin through FPP Plugin Manager before installing this app.
+The development importer uses the FPP HTTP API on the trusted LAN (port 80), not the visitor port. In Home Assistant, open the app Web UI, enter the FPP LAN IPv4, load playlists and select Import. The import is idle-only and rate-limited; use Refresh status to see results. It preserves unowned files and never deletes audio. Existing manual uploads still work. Automatic discovery and automatic relay configuration are not yet implemented.
+
 1. In Home Assistant: **Settings → Apps → Install app** (the App store; older versions say *Add-ons → Add-on Store*).
 2. Top right **⋮ → Repositories**, paste `https://github.com/bcarriveau/xlisten`, **Add**, **Close**.
 3. Reload the store page. Under **FPP Phone Sync add-ons** open **FPP Phone Sync** and **Install**. It builds on your box

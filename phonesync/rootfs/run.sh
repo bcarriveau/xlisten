@@ -104,4 +104,5 @@ if [ "$TLS" = true ]; then
 fi
 [ "$BIND" = 0.0.0.0 ] && bashio::log.info "HTTP on :${BACKEND_PORT}"
 
+[ -n "${SUPERVISOR_TOKEN:-}" ] && python3 /usr/local/bin/playlist-import.py &
 exec /usr/local/bin/phonesync-server "${ARGS[@]}"
