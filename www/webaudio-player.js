@@ -277,7 +277,7 @@
     // reads 21 ms for one sample right after the page came back, and 'browser claim changed 305->339' once.  The old 15-read median (about 2-3 s) followed every
     // flicker and moved the music.  Now:
     //  - the claim is the median of the last 25 s of reads (one read per ~100 ms); it survives song gaps (the held value starts the next song);
-    //  - on a Bluetooth-sized claim (>= 100 ms) a read below 100 ms is IGNORED (logged), unless every read stays low for 10 s (the route really changed);
+    //  - a large downward outlier (> 60 ms and > 50% of recent median) is ignored unless it persists; small fluctuations across 100 ms are valid;
     //  - for 3 s after a resume / visibility change / audio clock jump / device change every read is IGNORED (logged);
     //  - a step is FOLLOWED (re-anchor and seek) only if the last 6 s median differs from the held claim by > 30 ms for 10 s in a row.
     // 0.6.13: a REAL output change (Bluetooth on/off, devicechange, Reset Bluetooth).  The 20 s claim ring and the 25 s smoother must not mix two outputs:
@@ -304,7 +304,7 @@
       return { ms: R.held * 1000, spanMs: span, n: R.s.length, src: R.srcKey };
     }
     // 0.6.12 (review): a FRESH reading of the claim, e.g. right after Auto-sync closed the microphone: the median of the reads in the last winMs that
-    // came after the distrust window (never the held long-window value).  Reads that the Bluetooth rule is ignoring (under 100 ms) are reported as low.
+    // came after the distrust window (never the held long-window value).  Large downward outliers are reported as low.
     freshClaim(winMs) {
       const R = this._rc; if (!R) return null; const now = this.perfNow(); if (now < R.quarantineUntil) return null;
       if (R.lowSince && now - R.lowSince > 1500 && R.lastRaw != null) return { ms: R.lastRaw, n: 1, low: true };
@@ -320,14 +320,14 @@
       if (R.qIgnored) { this._latEvent("ignored " + R.qIgnored + " claim reads in the 3 s after " + R.qWhy + " (last one " + Math.round(ms) + " ms)"); R.qIgnored = 0; }
       R.s = R.s.filter((x) => now - x.t <= 25000);
       const cur = R.s.length >= 5 ? med(R.s.map((x) => x.v)) : (R.held != null ? R.held * 1000 : null);
-      if (cur != null && cur >= 100 && ms < 100) {
+      if (cur != null && cur - ms > 60 && ms < cur * 0.5) {
         this._claimIgnored = (this._claimIgnored || 0) + 1;
         if (!R.lowSince) R.lowSince = now;
         if (now - R.lowSince < 10000) {
-          if (now - R.lowLog > 4000) { R.lowLog = now; this._latEvent("ignored a claim read of " + Math.round(ms) + " ms: this is a Bluetooth route (claim ~" + Math.round(cur) + " ms) and Bluetooth is never under 100 ms"); }
+          if (now - R.lowLog > 4000) { R.lowLog = now; this._latEvent("ignored a claim read of " + Math.round(ms) + " ms: large downward outlier (recent median ~" + Math.round(cur) + " ms; physical route unknown)"); }
           return R.held != null ? R.held : lat;
         }
-        this._latEvent("claim reads stayed below 100 ms for 10 s: the route is no longer Bluetooth, measuring the claim afresh");
+        this._latEvent("large downward change persisted for 10 s: measuring the claim afresh");
         R.s = []; R.held = null; R.lowSince = 0;
       } else R.lowSince = 0;
       if (now - R.lastAdd >= 90) { R.s.push({ t: now, v: ms }); R.lastAdd = now; }

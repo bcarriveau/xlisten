@@ -84,6 +84,7 @@
           <p class="hint" style="margin:8px 0">Other test signals / strict mic for Auto-sync: add <code>&amp;signal=sweep400</code>, <code>&amp;signal=noise500</code>, <code>&amp;mic=strict</code> to this address.</p>
           <p class="hint" style="margin:8px 0">Tune the radio to the show (or stand near the show speakers), keep this page listening, turn the phone volume up, hold the phone between the two and tap below. It listens for about 12 seconds and mutes this phone for the second half.</p>
           <button type="button" id="callisten" class="calbig">Show speakers only (listen to the show)</button>
+          <button type="button" id="vehicleaudio" class="calbig" style="margin-top:8px">Test vehicle audio (no microphone)</button><p id="vehiclemsg" class="hint" aria-live="polite">Start listening to music first. This plays test sounds through the running player without changing your timing.</p>
           <button type="button" id="calbeeps" class="calbig" style="margin-top:8px">Beeps only (phone speaker or wired)</button>
         </details>
       </details>
@@ -513,6 +514,7 @@
   }
 
   function startListening() {
+    if (cal && cal.busy) { calMsg("Cancel calibration first, then start listening.", "warn"); return; }
     on = true; startRouteWatch(); startTimingLog(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
     // Everything that needs the tap's user activation is started synchronously, first.
     if (wap) {
@@ -553,6 +555,8 @@
     } catch (e) { ka = null; }
   }
   function stopListening() {
+    if (cal && cal.busy) cal.abort();
+    stopVehicleAudio("main player stopped");
     stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
@@ -577,7 +581,48 @@
   // ---- one-tap auto-sync (0.6.0): chirp + microphone, see docs/20 -------------------------------------------------
   let cfg = {};
   fetch("config.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : {}).then((j) => { cfg = j || {}; }).catch(() => {});
-  let cal = null, calPrev = null, calUndoFn = null, calMode = null;
+  let cal = null, calPrev = null, calUndoFn = null, calMode = null, vehicleTest = null;
+  // A mic-free probe on the already audible show graph. Do not create another context or change compensation.
+  function audioSnapshot(label, c, e) {
+    const fmt = (v) => Number.isFinite(v) ? Math.round(v * 1000) + " ms" : "n/a";
+    let ts = "n/a", session = "n/a";
+    try { const t = c.getOutputTimestamp(); if (t.contextTime > 0 && t.performanceTime > 0) ts = fmt(c.currentTime - t.contextTime - (performance.now() - t.performanceTime) / 1000); } catch (_) {}
+    try { session = navigator.audioSession ? navigator.audioSession.type + "/" + navigator.audioSession.state : "unsupported"; } catch (_) {}
+    tlog.event(label + ": ctx " + c.state + " time " + c.currentTime.toFixed(3) + ", element " + (e.paused ? "paused" : "playing") + ", session " + session + ", output " + fmt(c.outputLatency) + ", timestamp " + ts);
+  }
+  function stopVehicleAudio(reason) {
+    const v = vehicleTest; if (!v) return;
+    vehicleTest = null;
+    clearInterval(v.poll); clearTimeout(v.timeout);
+    try { v.src.onended = null; v.src.stop(); } catch (_) {}
+    try { v.src.disconnect(); v.gain.disconnect(); } catch (_) {}
+    v.wap.setMuted(false);
+    $("vehicleaudio").textContent = "Test vehicle audio (no microphone)";
+    $("vehiclemsg").textContent = "Test ended: " + reason + ". No timing changed.";
+    audioSnapshot("vehicle test ended (" + reason + ")", v.ctx, el);
+  }
+  function runVehicleAudio() {
+    if (vehicleTest) { stopVehicleAudio("cancelled"); return; }
+    if (cal && cal.busy) { $("vehiclemsg").textContent = "Cancel calibration first."; return; }
+    if (!on || !wap || !actx || actx.state !== "running" || el.paused) { $("vehiclemsg").textContent = "Start listening first and wait until music is audible (Web Audio player required)."; return; }
+    const w = wap, c = actx;
+    audioSnapshot("vehicle test before", c, el);
+    const train = XLCal.makeSignal("sweep400", c.sampleRate);
+    const src = c.createBufferSource(), gain = c.createGain(), buf = c.createBuffer(1, train.samples.length, c.sampleRate);
+    buf.getChannelData(0).set(train.samples); src.buffer = buf; gain.gain.value = 0.8;
+    src.connect(gain); gain.connect(w.outputNode());
+    const v = vehicleTest = { src, gain, wap: w, ctx: c };
+    w.setMuted(true);
+    $("vehicleaudio").textContent = "Stop vehicle audio test";
+    $("vehiclemsg").textContent = "Playing eight chirps through the running music player. Microphone OFF.";
+    src.onended = () => { if (vehicleTest === v) stopVehicleAudio("source completed"); };
+    try { src.start(c.currentTime + 0.3); }
+    catch (e) { stopVehicleAudio("start failed: " + e); return; }
+    v.poll = setInterval(() => { if (vehicleTest === v) audioSnapshot("vehicle test during", c, el); }, 1000);
+    v.timeout = setTimeout(() => { if (vehicleTest === v) stopVehicleAudio("wall-clock timeout (check context state)"); }, Math.ceil((train.durationSec + 3) * 1000));
+  }
+  $("vehicleaudio").addEventListener("click", runVehicleAudio);
+
   const secureOk = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   function calMsg(text, cls) { const m = $("calmsg"); m.textContent = text || ""; m.className = "hint" + (cls ? " " + cls : ""); }
   function placeCalProgress(mode) {
@@ -778,6 +823,7 @@
   $("calundo3").addEventListener("click", (e) => { e.preventDefault(); $("calundo").click(); $("cal3").hidden = true; stepSt(2, "todo", "Undone. Tap Step 2 to measure again."); });
   function startCal(mode, fell) {
     if (cal && cal.busy) { cal.abort(); return; }
+    if (vehicleTest) { stopVehicleAudio("calibration requested"); }
     const asked = mode;
     // Visitors never hear the show speakers or the FM, their reference is the lights: beeps only.  The show-relative method is host/debug (?debug=1).
     if (mode === "auto") mode = DEBUG && on && client.state && client.state.playing && client.showPosition() !== null ? "listen" : "own";
@@ -791,9 +837,10 @@
       // 0.6.13: do not refuse Step 1 here from the smoothed 25 s claim (it can still be Bluetooth after you just turned it off). Auto-sync waits, re-checks a fresh reading, and refuses only if that is still >= 130 ms.
     }
     if (mode === "own" && !window.__xlSimRoom && !btBaselineReady()) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = (capSupported() ? "One-time setup for this phone first: " : "This looks like a Bluetooth or car output. Step 1 first: ") + " turn Bluetooth off for 5 seconds, tap \u201cStep 1\u201d to measure this phone, then reconnect and tap Step 2. Or just use the big + button."; return; }
+    if (wap && mode !== "mic" && !on) { $("calmsg").textContent = "Start listening to music first, then run calibration."; stepSt(2, "bad", "Start listening to music first."); return; }
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
     cal = new XLAutoSync.AutoSync({ AC, actx, wap, el, client, platform, audioBase: base + "audio/",
-      getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), captureFlow: !/[?&]capflow=0/.test(location.search), log: (t) => tlog.event(t), applyVerified: applyMeasuredTotal, signal: (location.search.match(/[?&]signal=(sweep120|sweep400|noise500)/) || [])[1] || "auto", micStrict: /[?&]mic=strict/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
+      getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), captureFlow: !/[?&]capflow=0/.test(location.search), log: (t) => tlog.event(t), audioSnapshot: (label, c) => audioSnapshot(label, c, el), applyVerified: applyMeasuredTotal, signal: (location.search.match(/[?&]signal=(sweep120|sweep400|noise500)/) || [])[1] || "auto", micStrict: /[?&]mic=strict/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
     try { cal.prepare(); } catch (e) {}
     calMode = mode; calBusy(true); calMsg("Starting...", 0.02);
     cal.run(mode).then((R) => {
@@ -841,10 +888,10 @@
     const idChanged = !!prev && prev.id !== r.id;
     if (!real && !idChanged) {
       if (prev && prev.sig === r.sig) return;
-      if (wap && wap.noteRouteChange && prev) wap.noteRouteChange("output class " + prev.cls + " -> " + r.cls);
-      tlog.event(prev ? "browser output delay class changed " + prev.cls + " -> " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms); no device event, " + (wap && wap.mode === "calibrated" ? "verified total " + Math.round(wap.verifiedMs) + " ms HELD" : "automatic mode follows the browser") : "output at start: " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms), timing offset " + curOff() + " ms");
+      // Crossing a latency threshold is not evidence of a different physical output; retain the statistical history.
+      tlog.event(prev ? "browser output delay class changed " + (prev.cls === "bt" ? "high" : prev.cls === "local" ? "low" : "unknown") + " -> " + (r.cls === "bt" ? "high" : r.cls === "local" ? "low" : "unknown") + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms); no device event, " + (wap && wap.mode === "calibrated" ? "verified total " + Math.round(wap.verifiedMs) + " ms HELD" : "automatic mode follows the browser") : "output at start: " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms), timing offset " + curOff() + " ms");
       if (!prev && !(wap && wap.mode === "calibrated") && restoreVerified(r, "start")) return;
-      if (!prev && r.cls === "bt") routeMsg("Bluetooth speaker or car detected. Chrome only estimates its delay: fine-tune with + / \u2212 by ear if the drum hits sound doubled, then tap \u201CSounds right\u201D.");
+      if (!prev && r.cls === "bt") routeMsg("High reported output delay (physical route unknown). Chrome only estimates its delay: fine-tune with + / \u2212 by ear if the drum hits sound doubled, then tap \u201CSounds right\u201D.");
       return;
     }
     if (real && !idChanged && r.specific && wap && wap.mode === "calibrated") { tlog.event("device event, same output (" + r.id + "): verified total kept"); return; }

@@ -202,7 +202,20 @@
     constructor(deps) { this.d = deps; this.aborted = false; this.busy = false; }
 
     static secure() { return !!(root.isSecureContext && root.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
-    abort() { this.aborted = true; }
+    abort() {
+      this.aborted = true;
+      try { if (this._ownSource) this._ownSource.stop(); } catch (e) {}
+      try { if (this._ce) this._ce.pause(); } catch (e) {}
+      if (this._ownWake) this._ownWake();
+    }
+    _ownWait(ms) {
+      return new Promise((resolve) => {
+        const done = () => { clearTimeout(timer); this._ownWake = null; resolve(); };
+        const timer = setTimeout(done, ms);
+        this._ownWake = done; if (this.aborted) done();
+      });
+    }
+    _audioSnapshot(label) { try { if (this.d.audioSnapshot) this.d.audioSnapshot(label, this.ctx); } catch (e) {} }
     _say(text, frac) { if (this.d.onProgress) try { this.d.onProgress(text, frac); } catch (e) {} }
     _check() { if (this.aborted) throw Object.assign(new Error("cancelled"), { cancelled: true }); }
 
@@ -494,13 +507,16 @@
         this._capFlowActive = (mode === "own" || mode === "mic") && this._capFlowAvailable(); R.capFlow = this._capFlowActive;
         if (this._capFlowActive) { R.preClaim = this._preClaim(rt.before); try { this.d.wap.holdForMic(true); micHeld = true; } catch (e) {} }
         this._say("Allow the microphone when your phone asks", 0.05);
+        this._audioSnapshot("calibration before mic");
         mic = await this._openMic(); this._check(); this._simMicOpen = true;
+        this._audioSnapshot("calibration mic opened");
         R.micNote = mic.note || ""; R.micLabel = mic.label || ""; R.echoCancellation = mic.settings && mic.settings.echoCancellation;
         try { const t0 = mic.stream && mic.stream.getAudioTracks()[0]; rt.micDeviceId = t0 && t0.getSettings().deviceId; if (t0 && t0.addEventListener) t0.addEventListener("ended", () => { if (!mic.closing) rt.micEndedEarly = true; }); } catch (e) {}
         // let the microphone (and any Bluetooth profile switch it causes) settle BEFORE the beeps
         this._say("Letting the microphone settle...", 0.08);
         await sleep(1200); this._check();
         rt.open = await this._sampleRoute(500); this._check();
+        this._audioSnapshot("calibration mic settled");
         phase = "during";
         const maxTry = mode === "listen" || this._capFlowActive ? 4 : 3, results = [];
         const agreeMs = mode === "listen" ? AutoSync.AGREE_LISTEN_MS : AutoSync.AGREE_MS;
@@ -522,6 +538,7 @@
         this._say("Checking the audio output again...", 0.92);
         await sleep(1000); this._check();
         rt.after = await this._sampleRoute(500);
+        this._audioSnapshot("calibration mic closed");
         this._evalRoute(rt, results, mic, this._capFlowActive);
         R.attempts = results.length;
         // 0.6.8: "the beeps were not detected" vs "they were heard but the measurement was rejected" are different problems for the user
@@ -799,9 +816,11 @@
           const src = ctx.createBufferSource(), buf = ctx.createBuffer(1, train.samples.length, fs); buf.getChannelData(0).set(train.samples);
           src.buffer = buf; const g = ctx.createGain(); g.gain.value = 1; src.connect(g);
           g.connect(d.wap.outputNode()); if (simTap) simTap.attach(g);
-          startedCtx = ctx.currentTime + 0.35; src.start(startedCtx); A.engine = "webaudio";
+          this._ownSource = src; startedCtx = ctx.currentTime + 0.35; src.start(startedCtx); A.engine = "webaudio";
+          this._audioSnapshot("calibration chirps scheduled");
           const rawLats = []; latT = setInterval(() => { lats.push(this._outLatencySec()); rawLats.push(this._rawOutLatencySec()); }, 100);
-          await sleep(Math.round((train.durationSec + 0.35 + 2.6) * 1000));
+          await this._ownWait(Math.round((train.durationSec + 0.35 + 2.6) * 1000)); this._check();
+          this._audioSnapshot("calibration chirps finished");
           clearInterval(latT); latT = null;
           lats.sort((a, b) => a - b); A.outLatMs = lats.length ? lats[lats.length >> 1] * 1000 : 0;
           claimArrival = startedCtx + (lats.length ? lats[lats.length >> 1] : 0);
@@ -813,8 +832,8 @@
           await ce.play().catch((e) => { throw new Error("could not play the test sound: " + e); });
           if (simTap) await simTap.attachElement(ce);
           A.engine = "element";
-          await sleep(Math.round((train.durationSec + 2.8) * 1000));
-          try { ce.pause(); } catch (e) {} URL.revokeObjectURL(url);
+          try { await this._ownWait(Math.round((train.durationSec + 2.8) * 1000)); this._check(); }
+          finally { try { ce.pause(); } catch (e) {} URL.revokeObjectURL(url); }
           // when did the element say position 0 was audible?  (the same clock the show player trusts: currentTime)
           const xs = [], ys = []; for (let i = 0; i < maps.el.length; i++) if (maps.el[i] > 0.05 && maps.el[i] < train.durationSec - 0.05 && (i === 0 || maps.el[i] !== maps.el[i - 1])) { xs.push(maps.elPerf[i]); ys.push(maps.el[i]); }
           const L = fitRobust(xs, ys); if (!L || Math.abs(L.a * 1000 - 1) > 0.03) throw new Error("the beep player did not run steadily");
@@ -874,7 +893,7 @@
         if (mic.settings && mic.settings.echoCancellation === true) { dec.reasons.push("this phone keeps echo cancellation on, which can hide its own beeps"); }
         Object.assign(A, dec, { rawMs: raw, claim: claimNote, lInMs: micMode ? 0 : lIn, lInSource: micMode ? "-" : lat.source });
         return A;
-      } finally { if (capTap && capTap.stop) capTap.stop(); if (sampler) clearInterval(sampler); if (latT) clearInterval(latT); if (probeT) clearInterval(probeT); try { rec.stop(); } catch (e) {} this._mute(false); if (simTap) simTap.close(); }
+      } finally { if (this._ownSource) { try { this._ownSource.stop(); this._ownSource.disconnect(); } catch (e) {} this._ownSource = null; } if (capTap && capTap.stop) capTap.stop(); if (sampler) clearInterval(sampler); if (latT) clearInterval(latT); if (probeT) clearInterval(probeT); try { rec.stop(); } catch (e) {} this._mute(false); if (simTap) simTap.close(); }
     }
 
     // ---- listen to the radio / show speakers ----------------------------------------------------------------------------------

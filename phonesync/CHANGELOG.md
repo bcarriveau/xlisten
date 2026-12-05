@@ -1,3 +1,11 @@
+## 0.6.15 — vehicle audio routing diagnostics and cancellation
+
+- Android Auto field tests: normal interactive music played, but standalone chirps were silent even without mic access. Manual offsets varied across sessions (interactive +360 / +445 ms; balanced +265 / about +500 ms). No claim that these are absolute physical delays.
+- Host/debug **Test vehicle audio (no microphone)** uses the running show's existing Web Audio context, destination, HTML keepalive and media session; mutes only the song, restores it after eight chirps, logs context/media/latency every second. No calibration or timing changes. Start normal music first. This isolates audible delivery from microphone activation; actual vehicle validation pending.
+- Auto-sync logs audio state before/open/settled/closed mic and when chirps are scheduled/finished. Stop listening cancels calibration and scheduled chirps; cancel wakes the active chirp wait immediately. Do not start show during a calibration. Non-baseline Web Audio calibration requires listening first.
+- Accept ordinary latency samples around 100 ms; reject only large relative downward outliers, and do not reset history merely because the delay class crossed 90 ms. Delay class is not a physical route identity. Existing calibration gates and offset calculations otherwise unchanged.
+- Standalone mic test unchanged; use the running-player probe to distinguish audio routing from detection. Not yet verified on physical Android Auto hardware.
+
 ## 0.6.14 — diagnostic (not a latency fix)
 - Player: `?latency=interactive|balanced|playback` selects the AudioContext hint, remembered on that browser; `?latency=default` returns to playback. Standalone `mic-test.html?latency=...` supports the same modes (default interactive).
 - Separate calibration baselines and verified output profiles per Web Audio hint; Step 1 must be repeated for each mode. Old records remain untouched. The requested hint is shown in diagnostics and timing logs. Step 1/2 progress stays in the active card; inactive controls cannot cancel the test.
