@@ -1,5 +1,7 @@
 # 7. UniFi guest network for visitors (UDM Pro) – setup guide and test plan
 
+> **0.6.29 update:** This guide is for local guest Wi-Fi. Cellular access is optional and uses [doc 21](21-cellular-access.md): public DNS points at the WAN address, local DNS points at HA, and WAN TCP 8443 forwards to the separate restricted HA listener on TCP 8444. Never forward the unrestricted local port or FPP/HA administration. Older menu labels below are historical and may vary by UniFi version.
+
 > **Update (v0.3, Home Assistant add-on):** phones are now served by the `phonesync` add-on on the wired HA box, not
 > by the show Pi. Wherever this guide says `PI_IP:8099`, use the **HA LAN IP**, ports **TCP 8443** (HTTPS/wss) and
 > **TCP 8099** (HTTP fallback). Guests get **no** rule to the FPP Pi. The Pi only sends timing to HA (UDP 32399, inside

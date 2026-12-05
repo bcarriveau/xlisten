@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const sim = spawn(path.join(ROOT, "harness/fpp-sim"), ["--config", conf, "--media", path.join(ROOT, "harness/media"), "--repo", ROOT, "--truth-port", String(PORT + 1), "--skew-ppm", "100"], { stdio: ["ignore", "ignore", "pipe"] });
   await new Promise((res) => { let l = ""; sim.stderr.on("data", (d) => { l += d; if (l.includes("SIM_READY")) res(); }); });
   const live = spawn("node", [path.join(ROOT, "demo/live-phones.js"), `ws://127.0.0.1:${PORT}/ws`, "2"], { stdio: "ignore" });
-  const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox"] });
+  const b = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--autoplay-policy=no-user-gesture-required", "--no-sandbox"] });
   const mk = async (ua, q) => {
     const ctx = await b.newContext({ userAgent: ua, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     const page = await ctx.newPage(); await page.goto(`http://127.0.0.1:${PORT}/${q || ""}`); await page.click("#go"); return page;
@@ -36,7 +36,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sp.goto(`http://127.0.0.1:${PORT}/status.html`); await sleep(2500);
   await sp.screenshot({ path: path.join(OUT, "status-page.png"), fullPage: true });
   await phoneShot(android, "player-timing-panel.png", async (p) => { await p.evaluate(() => window.scrollTo(0, 0)); });
-  // ---- 0.6.12 guided Auto-sync cards -------------------------------------------------------------------------------------------
+  // ---- Guided Auto-sync cards -------------------------------------------------------------------------------------------
   const calShot = async (page, name) => { await page.evaluate(() => { document.getElementById("calbeta").open = true; }); await sleep(400); await page.locator("#cal").screenshot({ path: path.join(OUT, name) }); };
   // (a) a first visit: step 1 not done, step 2 locked (the real page, no simulated room)
   await calShot(android, "autosync-steps-first-visit.png");
@@ -55,6 +55,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const r = await page.evaluate(() => ({ ok: window.__xlLastCal.ok, applied: !!window.__xlLastCal.applied, t: document.getElementById("cal2st").textContent }));
       console.log("step 2:", JSON.stringify(r)); if (r.applied) break;
     }
+    await page.waitForTimeout(4500); // allow the confirmation countdown to settle
     await calShot(page, "autosync-step2-result.png");
     await ctx.close();
   }

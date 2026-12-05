@@ -1,5 +1,7 @@
 # 4. Building and testing
 
+> Current verification status and the merge checklist: [doc 22](22-release-validation.md). The historical commands/results below remain useful. For the preview also run `python3 test/addon-repo-check.py`, `python3 test/playlist-import-test.py`, `sh test/addon-sources-in-sync.sh` and the four JavaScript regression suites listed in doc 22. Run the [WAN checks](21-cellular-access.md) separately from synchronization tests. Screenshots: [regeneration instructions](images/README.md).
+
 ```bash
 # deps (Debian/Ubuntu dev box): only a C++17 compiler, Node 22+ (global WebSocket), ffmpeg for test audio
 sudo apt-get install build-essential ffmpeg
