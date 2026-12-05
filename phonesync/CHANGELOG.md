@@ -1,6 +1,6 @@
 ## Unreleased — playback buffering indicator
 
-- Visitor player displays loading, buffering, ready, playing, interruption and missing-audio states. Shows actual HTML audio buffered ranges and track position; Web Audio shows full buffer only once decoded. No timing or transport changes.
+- Visitor player uses simple Loading audio, Buffering and Playing labels, with separate connection, idle and error messages only when needed. Shows actual HTML audio buffered ranges and track position; Web Audio shows full buffer only once decoded. No timing or transport changes.
 
 ## 0.6.30 — missing audio diagnostics and real Reset to 0
 
