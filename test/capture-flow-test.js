@@ -149,7 +149,7 @@ console.log("C. the robust automatic-mode claim (Bill's BT log: 281 <-> 310 flic
     run(e, 61000, 100000, ap, log);
     check(log.some((l) => /distrusted for 3 s \(audio clock jump\)/.test(l)) && log.some((l) => /ignored \d+ claim reads in the 3 s after audio clock jump/.test(l)), "logged: distrusted for 3 s, N reads ignored");
     const mid = ap.filter((x) => x[0] >= 80000 && x[0] < 81000).map((x) => x[1]);
-    check(Math.min(...mid) > before - 5 && log.some((l) => /ignored a claim read of \d+ ms: this is a Bluetooth route/.test(l)), "a lone 21 ms read outside any disturbance is ignored on a Bluetooth route and logged (min applied " + Math.min(...mid).toFixed(0) + ")");
+    check(Math.min(...mid) > before - 5 && log.some((l) => /ignored a claim read of \d+ ms: large downward outlier/.test(l)), "a lone 21 ms downward outlier outside any disturbance is ignored and logged (min applied " + Math.min(...mid).toFixed(0) + ")");
     check(e.p.claimIgnored >= 4, "ignored reads are counted (" + e.p.claimIgnored + ")");
   }
   // 3. a blip 305 -> 339 for 6 s is not followed; a persistent step is, but only after > 10 s, and not with a jump
@@ -173,7 +173,7 @@ console.log("C. the robust automatic-mode claim (Bill's BT log: 281 <-> 310 flic
   // 5. a real change of route (speaker unplugged: reads stay < 100 ms) is accepted after 10 s
   {
     const e = mkc((t) => (t >= 40000 ? 40 : 309)), ap = [], log = []; run(e, 0, 70000, ap, log);
-    check(ap.find((x) => x[0] >= 45000)[1] > 300 && ap[ap.length - 1][1] < 60 && log.some((l) => /no longer Bluetooth/.test(l)), "reads staying under 100 ms for 10 s: accepted as a route change (applied " + ap[ap.length - 1][1].toFixed(0) + " ms at the end)");
+    check(ap.find((x) => x[0] >= 45000)[1] > 300 && ap[ap.length - 1][1] < 60 && log.some((l) => /large downward change persisted for 10 s/.test(l)), "large downward change for 10 s: accepted as a new claim (applied " + ap[ap.length - 1][1].toFixed(0) + " ms at the end)");
   }
   // 6. calibrated mode is unaffected: the verified total is held through all of it
   {
