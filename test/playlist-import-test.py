@@ -38,6 +38,13 @@ class Fake(m.FPP):
         return Reply(self.data, self.size)
 
 class Tests(unittest.TestCase):
+    def test_status(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = m.App(d, Path(d)/"state.json")
+            self.assertEqual(app.status()["completed"], 0)
+            app.busy, app.completed, app.total = True, 1, 3
+            self.assertEqual(app.status()["total"], 3)
+            self.assertTrue(app.status()["busy"])
     def test_plan(self):
         self.assertEqual(Fake().plan(["Show"]), (["a.mp3","b.mp3"], []))
         for n in ("../bad.mp3", "/bad.mp3", "bad\\name"):

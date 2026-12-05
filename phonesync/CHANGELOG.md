@@ -1,3 +1,8 @@
+## 0.6.23 — preview: live playlist import status
+
+- Poll the authenticated ingress status endpoint every second; no manual refresh or form resubmission needed.
+- Display progress and final imported/updated/unchanged/preserved counts. Keep manual-file protection and transfer logic unchanged.
+
 ## 0.6.22 — playlist importer development preview
 
 - Separate Home Assistant ingress admin page; install FPP plugin first, enter FPP LAN IPv4, load playlists, select and import audio. Uses FPP read-only API; no FPP settings writes/restarts.

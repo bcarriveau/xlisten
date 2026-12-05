@@ -205,7 +205,12 @@ class App:
         if self.path.exists():
             self.state.update(json.loads(self.path.read_text()))
         self.busy = False
+        self.completed = 0
+        self.total = 0
         self.message = "Enter the FPP player's LAN IP to list playlists."
+    def status(self):
+        with self.lock:
+            return {"busy": self.busy, "message": self.message, "completed": self.completed, "total": self.total}
     def save(self):
         atomic_json(self.path, self.state)
     def run(self, host, playlists):
@@ -216,18 +221,25 @@ class App:
                 self.state["host"], self.state["playlists"] = host, playlists
                 self.save()
             results = list(warnings)
+            counts = {"Imported": 0, "Updated": 0, "Unchanged": 0, "Preserved": 0}
+            with self.lock:
+                self.total = len(files)
             for i, name in enumerate(files, 1):
                 with self.lock:
-                    self.message = f"Importing {i}/{len(files)}: {name}"
+                    self.message = f"Checking file {i}/{len(files)}: {name}" + ("\n\n" + "\n".join(results) if results else "")
                     previous = self.state["files"].get(name)
                 result, record = copy_one(fpp, self.music, name, previous)
                 with self.lock:
                     if record is not None:
                         self.state["files"][name] = record
                         self.save()
+                    self.completed = i
                 results.append(result + ": " + name)
+                key = "Preserved" if result.startswith("Existing file preserved") else result
+                counts[key] = counts.get(key, 0) + 1
             with self.lock:
-                self.message = "\n".join(results) or "No audio files found in the selected playlists."
+                summary = f"Finished checking {len(files)} audio files.\n" + " | ".join(f"{k}: {v}" for k, v in counts.items())
+                self.message = summary + ("\n\n" + "\n".join(results) if results else "\nNo audio files found in the selected playlists.")
         except Exception as e:
             with self.lock:
                 self.message = "Import stopped: " + str(e)
@@ -254,7 +266,7 @@ def handler(app):
                 form2 = '<form method="post" action="./">' + form + '<input type="hidden" name="host" value="' + esc(host) + '">' + checkboxes + '<button name="action" value="sync">Import selected playlists</button></form>'
             else:
                 form2 = ""
-            body = '<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>xListen setup</title><style>body{font:16px system-ui;margin:24px;max-width:680px}button,input{font:inherit;padding:8px;margin:5px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:12px;color:#222}label{line-height:1.8}</style><h1>xListen setup</h1><p>Install xListen on FPP first. Enter its private LAN IP. Imports only run while FPP is idle, and never remove music.</p><form method="post" action="./">' + form + '<label>FPP address <input name="host" required value="' + esc(host) + '"></label><br><button name="action" value="list">Load playlists</button></form>' + form2 + '<p>' + esc(error) + '</p><h2>Import status</h2><pre>' + esc(message) + '</pre><a href="./">Refresh status</a><p>Timing relay: set ForwardTo to the HA LAN IP and relay port in FPP. Disable ServeLocally if HA serves visitors. Restart fppd only when the show is stopped.</p></html>'
+            body = '<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>xListen setup</title><style>body{font:16px system-ui;margin:24px;max-width:680px}button,input{font:inherit;padding:8px;margin:5px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:12px;color:#222}label{line-height:1.8}</style><h1>xListen setup</h1><p>Install xListen on FPP first. Enter its private LAN IP. Imports only run while FPP is idle, and never remove music.</p><form method="post" action="./">' + form + '<label>FPP address <input name="host" required value="' + esc(host) + '"></label><br><button name="action" value="list">Load playlists</button></form>' + form2 + '<p>' + esc(error) + '</p><h2>Import status</h2><p id="import-state">' + ("Working…" if busy else "Ready") + '</p><progress id="import-progress" hidden max="1" value="0"></progress><pre id="import-status" aria-live="polite">' + esc(message) + '</pre><small id="poll-note">Status updates automatically.</small> &nbsp; <a href="./">Refresh page</a><p>Timing relay: set ForwardTo to the HA LAN IP and relay port in FPP. Disable ServeLocally if HA serves visitors. Restart fppd only when the show is stopped.</p><script>(function(){\nconst status=document.getElementById("import-status");\nconst state=document.getElementById("import-state");\nconst progress=document.getElementById("import-progress");\nconst note=document.getElementById("poll-note");\nasync function poll(){\n  try {\n    const response=await fetch("./?status=1",{cache:"no-store",credentials:"same-origin"});\n    if(!response.ok)throw new Error("HTTP "+response.status);\n    const data=await response.json();\n    status.textContent=data.message;\n    state.textContent=data.busy?"Working…":data.message.startsWith("Import stopped:")?"Import stopped":"Ready";\n    progress.hidden=!data.busy||!data.total;\n    progress.max=Math.max(1,data.total);\n    progress.value=data.completed;\n    document.querySelectorAll(\'button[value="sync"]\').forEach(b=>b.disabled=data.busy);\n    note.textContent="Status updates automatically.";\n  } catch(e) {note.textContent="Status connection interrupted. Retrying automatically…";}\n  setTimeout(poll,1000);\n}\npoll();\n})();</script></html>'
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -263,8 +275,18 @@ def handler(app):
             self.end_headers()
             self.wfile.write(body.encode())
         def do_GET(self):
-            if self.allowed():
-                self.page()
+            if not self.allowed():
+                return
+            if self.path.partition("?")[2] == "status=1":
+                body = json.dumps(app.status()).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.page()
         def do_POST(self):
             if not self.allowed():
                 return
@@ -288,6 +310,7 @@ def handler(app):
                         if app.busy:
                             raise ValueError("Import already running")
                         app.busy = True
+                        app.completed = app.total = 0
                         app.message = "Checking playlist and idle state…"
                     threading.Thread(target=app.run, args=(host, names), daemon=True).start()
                     self.page(host)
