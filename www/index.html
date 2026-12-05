@@ -16,6 +16,16 @@
   #go.on { background:radial-gradient(circle at 30% 30%, #47e07a, #0a8a3a); box-shadow:0 0 40px #0a8a3a88; }
   #go.on.unavailable { background:radial-gradient(circle at 30% 30%, #a56b1d, #71400a); box-shadow:none; font-size:1.2rem; }
   #track.unavailable { color:#ffb86b; opacity:1; font-weight:700; overflow-wrap:anywhere; }
+  #playstate { width:100%; max-width:420px; margin:-12px 0 10px; text-align:center; font-size:.95rem; }
+  #playlabel { font-weight:650; color:#aab9d9; }
+  #playstate[data-phase="playing"] #playlabel, #playstate[data-phase="ready"] #playlabel { color:#7be39b; }
+  #playstate[data-phase="loading"] #playlabel, #playstate[data-phase="buffering"] #playlabel, #playstate[data-phase="unavailable"] #playlabel { color:#ffbf75; }
+  #playbar { height:8px; background:#26305a; border-radius:5px; position:relative; overflow:hidden; margin:8px 0 4px; }
+  #playbuffer, #playposition { position:absolute; inset:0; }
+  #playbuffer i { position:absolute; height:100%; background:#7499cd; }
+  #playposition { background:#47e07a; width:0; }
+  #playstate[data-phase="loading"] #playbar, #playstate[data-phase="buffering"] #playbar { box-shadow:inset 0 0 0 1px #a56b1d; }
+  #playdetail { font-size:.75rem; opacity:.8; }
   .card { width:100%; max-width:420px; background:#151c33; border-radius:14px; padding:14px 16px; margin:8px 0; box-sizing:border-box; }
   label { display:block; font-size:.9rem; opacity:.85; margin-bottom:6px; }
   input[type=range] { width:100%; }
@@ -52,6 +62,11 @@
   <h1>🎄 Show Audio</h1>
   <div id="track">Not connected</div>
   <button id="go">Tap to<br>listen</button>
+  <div id="playstate" data-phase="idle" aria-label="Audio playback status">
+    <div id="playlabel" role="status" aria-live="polite">Not playing</div>
+    <div id="playbar" aria-hidden="true"><div id="playbuffer"></div><div id="playposition"></div></div>
+    <div id="playdetail">Tap to listen</div>
+  </div>
   <dialog id="syncdialog" aria-labelledby="synctitle" aria-describedby="syncwarning">
     <h2 id="synctitle">✓ Synchronization confirmed!</h2>
     <p id="synctotal"></p>
@@ -278,6 +293,47 @@
     showPlayer();
   }
 
+  // Display-only: native buffered ranges, not estimated download percentages.
+  function playbackView(active, s, a, matching, calibrating) {
+    const v = { phase:"idle", label:"Not playing", detail:"Tap to listen", ranges:[], position:0 };
+    const set = (phase,label,detail) => Object.assign(v,{phase,label,detail});
+    if (!active) return v;
+    if (calibrating) return set("calibration","Calibrating audio","Music resumes after calibration");
+    if (s && s.mode === "audio-unavailable") return set("unavailable","Audio unavailable","Waiting for file or next song");
+    if (!s) return set("loading","Connecting…","Waiting for show timing");
+    if (s.mode === "idle") return set("idle",s.connected?"Waiting for show":"Connecting…","No active song timing");
+    if (s.mode === "ended") return set("idle","Waiting for next song","Current song finished");
+    if (s.mode === "blocked") return set("blocked","Playback blocked","Tap to stop, then tap to listen again");
+    if (s.mode === "suspended") return set("buffering","Reopening audio…","Audio interrupted by device");
+    if (!matching || !a || a.readyState < 1) return set("loading","Loading audio…","Waiting for audio data");
+    const duration = a.duration, pos = a.currentTime;
+    if (Number.isFinite(duration) && duration > 0) {
+      const pct = x => Math.max(0,Math.min(100,x/duration*100));
+      if (a.exactSeek && a.readyState >= 4) v.ranges.push([0,100]);
+      else if (a.buffered) try {
+        for (let i=0;i<a.buffered.length;i++) {
+          const l=pct(a.buffered.start(i)), r=pct(a.buffered.end(i));
+          if (Number.isFinite(l)&&Number.isFinite(r)&&r>l) v.ranges.push([l,r]);
+        }
+      } catch (_) {}
+      if (Number.isFinite(pos)) v.position=pct(pos);
+    }
+    const legend = a.exactSeek ? "Song downloaded and decoded" : "Green: song position · Blue: buffered audio";
+    if (a.seeking || a.readyState < 3) return set("buffering","Buffering audio…",a.exactSeek?"Preparing playback":legend);
+    if (a.paused || s.mode !== "playing") return set("ready","Audio ready", "Starting at current show position");
+    return set("playing",s.connected?"Playing":"Playing · reconnecting",legend);
+  }
+  function renderPlayback(s) {
+    const matching = !!(client && s && s.file && client.loadedFile === s.file && client.state && client.state.file === s.file);
+    const calibrating = $("calmicbtn").classList.contains("busy") || $("calgo").classList.contains("busy");
+    const v = playbackView(on,s,audio,matching,calibrating);
+    $("playstate").dataset.phase=v.phase;
+    if ($("playlabel").textContent!==v.label) $("playlabel").textContent=v.label;
+    if ($("playdetail").textContent!==v.detail) $("playdetail").textContent=v.detail;
+    const ranges=v.ranges.map(r=>'<i style="left:'+r[0]+'%;width:'+(r[1]-r[0])+'%"></i>').join("");
+    if ($("playbuffer").innerHTML!==ranges) $("playbuffer").innerHTML=ranges;
+    $("playposition").style.width=v.position+"%";
+  }
   let lastS = null, calQuietUntil = 0;
   const saved = loadOff();
   showOff(saved);   // slider shows the restored value on load
@@ -286,6 +342,7 @@
     tuning: Object.assign({ forceAudioBase: true, platform }, isIOS && PhoneSync.PROFILES ? PhoneSync.PROFILES.ios : {}),
     onStatus: (s) => {
       lastS = s;
+      renderPlayback(s);
       const unavailable = s.mode === "audio-unavailable";
       $("track").classList.toggle("unavailable", unavailable);
       $("go").classList.toggle("unavailable", on && unavailable);
@@ -497,7 +554,7 @@
 
   function startListening() {
     if (cal && cal.busy) { calMsg("Cancel calibration first, then start listening.", "warn"); return; }
-    on = true; startRouteWatch(); startTimingLog(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
+    on = true; lastS = null; renderPlayback(null); startRouteWatch(); startTimingLog(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
     // Everything that needs the tap's user activation is started synchronously, first.
     if (wap) {
       const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
@@ -542,11 +599,14 @@
     stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on", "unavailable"); $("track").classList.remove("unavailable"); $("go").innerHTML = "Tap to<br>listen";
-    client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
+    renderPlayback(null); client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
   $("go").addEventListener("click", () => { on ? stopListening() : startListening(); });
+  for (const ev of ["progress","loadedmetadata","canplay","playing","waiting","seeking","seeked","pause","emptied","timeupdate"]) {
+    el.addEventListener(ev, () => { if (!wap && on) renderPlayback(lastS); });
+  }
 
   // Back from screen-off / another app: the context may be suspended or interrupted and the
   // audio is certainly out of place; reconnect, re-measure and fix with one seek.
@@ -622,6 +682,7 @@
     $("calmicbtn").disabled = on && !isMic; $("calgo").disabled = on && isMic; $("offverify").disabled = on;
     $("callisten").disabled = on; $("calbeeps").disabled = on;
     $("calprog").style.display = on ? "block" : "none";
+    renderPlayback(lastS);
     if (on) {
       placeCalProgress(calMode);
       $("calredo1").hidden = true; $("calact").hidden = true;
