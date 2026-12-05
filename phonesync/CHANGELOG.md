@@ -1,3 +1,7 @@
+## Unreleased — verified timing button clarity
+
+- Restore Back to verified after Auto-sync: it clears only the manual adjustment, retaining the measured session total. In automatic mode Reset to 0 clears only the manual offset. Both are visibly gray and disabled when there is no manual adjustment to undo. No timing math, Step 1, or global offset changes.
+
 ## 0.6.30 — missing audio diagnostics and real Reset to 0
 
 - Status JSON checks the current audio file on demand, outside the timing lock. Status and HA import pages warn when the active song is unavailable on disk, even if a cached visitor can still play it.
