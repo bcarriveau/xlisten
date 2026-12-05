@@ -193,3 +193,7 @@ Run the rig: `XL_RIG_DIR=/tmp/xl-rig demo/pulse-rig.sh start; eval "$(XL_RIG_DIR
 - Post-mic check (`AutoSync._postMicClaim`, `_checkPostClaim`): waits ~5.5 s after the mic closes, `wap.freshClaim(3000)`; class change or > 40 ms from the pre-mic claim = `outputChanged`, not applied; with no same-class pre-mic claim the post-mic claim is the comparison (`compareClaimMs`).
 - `decideCapture`: `measuredClass` (total >= 130 ms or differential >= 80 ms = bt); a pre-mic claim of the other class is not compared (`noCompare`, `preClaimOtherClassMs`), the total is applied, level at most "ok"; the page logs the comparison later against `stableClaim()`.
 
+## 0.6.13: Step 1 uses a fresh output reading
+- `WebAudioPlayer.noteRouteChange(why)` clears the 20 s claim ring and the 25 s smoother (`_routeAt`); `preMicClaim` only uses later reads. Called on `devicechange` (even when the latency lock is off) and when the output class flips.
+- `AutoSync.freshSpeakerClaim` / `_ensureSpeakerRoute`: Step 1 waits ~4 s if the output just changed ("Checking the speaker..."), then decides from the route probe taken just before the mic. Refuses only if that fresh reading is still >= 130 ms; the value is in the message and the timing log. `_finishMic` no longer uses `outLatMs` for this check.
+

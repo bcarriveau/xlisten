@@ -336,6 +336,34 @@
       if (!pc && before && before.med != null && isFinite(before.med)) pc = { ms: Math.round(before.med * 10) / 10, n: before.n, rangeMs: Math.round((before.max - before.min) * 10) / 10, stable: before.max - before.min < 40, src: "route probe just before the mic (the player was not playing)" };
       return pc;
     }
+    // 0.6.13: for "is this the phone speaker?" use the CURRENT output reading, never the 20 s median (that can still be Bluetooth after you just turned it off).
+    static freshSpeakerClaim(inp) {
+      const probe = inp && inp.routeBefore && isFinite(inp.routeBefore.med) ? inp.routeBefore : null;
+      const since = inp && inp.lastRouteAt ? (inp.now || 0) - inp.lastRouteAt : Infinity;
+      const settling = !(since > 3000) || (probe && probe.max - probe.min > 40);
+      if (!probe) return { ms: null, src: "none", settling: true, sinceRouteMs: isFinite(since) ? since : null };
+      return { ms: probe.med, src: "current output reading (just before the test)", n: probe.n, rangeMs: probe.max - probe.min, settling, sinceRouteMs: isFinite(since) ? since : null };
+    }
+    _freshSpeakerClaim(before) {
+      const w = this.d.wap, now = (w && w.perfNow) ? w.perfNow() : (typeof performance !== "undefined" ? performance.now() : Date.now());
+      return AutoSync.freshSpeakerClaim({ routeBefore: before, lastRouteAt: w && w.lastRouteChangeAt, now });
+    }
+    _btRefuse(ms, src) {
+      return "the phone says its sound output is delayed by " + Math.round(ms) + " ms right now (" + (src || "current reading") + "), which looks like Bluetooth or a car. Turn your phone’s Bluetooth off (or unplug from the car) and turn the car radio down, then tap Step 1 again";
+    }
+    async _ensureSpeakerRoute(rt) {
+      const allow = this.d.simRoom && this.d.simRoom.micAllowBt;
+      const waitMs = this.d.speakerWaitMs != null ? this.d.speakerWaitMs : 4000;
+      let fresh = this._freshSpeakerClaim(rt.before);
+      if (!allow && fresh.settling) {
+        this._say("Checking the speaker...", 0.04);
+        await new Promise((r) => setTimeout(r, waitMs));
+        if (this.aborted) return fresh;
+        rt.before = await this._sampleRoute(600);
+        fresh = this._freshSpeakerClaim(rt.before);
+      }
+      return fresh;
+    }
 
     // ---- contexts and show muting ---------------------------------------------------------------------------------
     // Called synchronously inside the tap so the browser lets us play sound later.
@@ -447,6 +475,15 @@
         if (this.d.simRoom && this.d.simRoom.deviceChangeDuring) setTimeout(() => { if (phase === "during") rt.eventsDuring++; }, this.d.simRoom.deviceChangeDuring);
         this._say("Checking the audio output...", 0.03);
         rt.before = await this._sampleRoute(600); this._check();
+        // 0.6.13: Step 1 uses a FRESH output reading (and waits if the output just changed).  The 20 s pre-mic median is not used for this decision.
+        if (mode === "mic") {
+          const fresh = await this._ensureSpeakerRoute(rt); R.freshClaim = fresh;
+          if (fresh && fresh.ms >= 130 && !(this.d.simRoom && this.d.simRoom.micAllowBt)) {
+            R.btOutput = true; R.reasons.unshift(this._btRefuse(fresh.ms, fresh.src));
+            this._log("Step 1 refused: current output reading " + Math.round(fresh.ms) + " ms (" + fresh.src + (fresh.sinceRouteMs != null ? ", " + Math.round(fresh.sinceRouteMs) + " ms after the last output change" : "") + ")");
+            R.debug = this._debug(R, [], mic); return R;
+          }
+        }
         // 0.6.11: the claim from normal playback, taken BEFORE the microphone opens (Chrome's claim while it is open is call-mode nonsense on Bluetooth)
         this._capFlowActive = (mode === "own" || mode === "mic") && this._capFlowAvailable(); R.capFlow = this._capFlowActive;
         if (this._capFlowActive) { R.preClaim = this._preClaim(rt.before); try { this.d.wap.holdForMic(true); micHeld = true; } catch (e) {} }
@@ -584,12 +621,13 @@
     _finishMic(R, results, mic) {
       const good = results.filter((r) => r.level !== "low" && r.rawMs != null);
       R.mic = true;
-      const claim = results.map((r) => r.outLatMs).filter((x) => x != null).sort((a, b) => a - b)[0];
+      const fresh = R.freshClaim || this._freshSpeakerClaim(R.route && R.route.before);
+      const claim = fresh && fresh.ms != null ? fresh.ms : null;   // 0.6.13: never the applied/held claim or a 20 s median (those can still be Bluetooth after you just turned it off)
       if (results.some((r) => r.error)) { R.error = results.find((r) => r.error).error; R.reasons.push(R.error); }
       if (R.route && R.route.changed) { R.reasons = R.route.why.slice(); R.routeChanged = true; return R; }
       if (claim != null && claim >= 130 && !(this.d.simRoom && this.d.simRoom.micAllowBt)) {
-        R.reasons.unshift("the phone says its sound output is delayed by " + Math.round(claim) + " ms, which looks like Bluetooth or a car. Turn your phone\u2019s Bluetooth off (or unplug from the car) and turn the car radio down, then tap Step 1 again");
-        R.btOutput = true; return R;
+        R.reasons.unshift(this._btRefuse(claim, fresh && fresh.src));
+        R.btOutput = true; this._log("Step 1 refused: current output reading " + Math.round(claim) + " ms (" + ((fresh && fresh.src) || "current reading") + ")"); return R;
       }
       if (good.some((r) => r.recKind && r.recKind !== "worklet")) { R.reasons.push("this browser can't time the microphone precisely (no AudioWorklet), so it can't be measured here"); return R; }
       if (good.length < 2) { R.reasons = results.map((r) => r.reasons && r.reasons[0]).filter(Boolean).slice(0, 2); R.reasons.unshift(good.length ? "only one clean reading: two that agree are needed" : "could not find the beeps"); return R; }
@@ -614,9 +652,10 @@
       if (results.some((r) => r.error)) { R.error = results.find((r) => r.error).error; R.reasons.push(R.error); }
       if (R.route && R.route.changed) { R.reasons = R.route.why.slice(); R.routeChanged = true; return R; }
       const pre = R.preClaim;
-      if (pre && pre.ms >= 130 && !(this.d.simRoom && this.d.simRoom.micAllowBt)) {
-        R.reasons.unshift("the phone says its sound output is delayed by " + Math.round(pre.ms) + " ms, which looks like Bluetooth or a car: turn Bluetooth off (or disconnect the speaker) so the phone plays through its own speaker, then try again");
-        R.btOutput = true; return R;
+      const fresh = R.freshClaim || this._freshSpeakerClaim(R.route && R.route.before);
+      if (fresh && fresh.ms >= 130 && !(this.d.simRoom && this.d.simRoom.micAllowBt)) {
+        R.reasons.unshift(this._btRefuse(fresh.ms, fresh.src));
+        R.btOutput = true; this._log("Step 1 refused: current output reading " + Math.round(fresh.ms) + " ms (" + fresh.src + ")"); return R;
       }
       const readings = results.filter((r) => r.capLoopMs != null && r.capBursts != null).map((r) => ({ signal: r.signal, loopMs: r.capLoopMs, nBursts: r.capBursts, graphLoopMs: r.graphLoopMs }));
       const q = XL.pickCapturePair(readings, this._needTwoSignals());

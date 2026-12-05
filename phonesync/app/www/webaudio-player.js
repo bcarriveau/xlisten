@@ -73,7 +73,7 @@
       this._lastRead = { ts: -1e9, fb: -1e9 }; this._lastTs = null;
       this.lockClaim = opts.lockClaim === true;   // 0.6.8: OFF by default (?lock=1 turns it on); 0.6.7 had it on, which could keep a wrong first reading
       this._verified = null; this._claimLat = null; this.audibleLatency = null;
-      this._ring = []; this._micHold = null;      // 0.6.11: recent claims (for the "claim before the mic opened") and the mic-open hold
+      this._ring = []; this._micHold = null; this._routeAt = 0;      // 0.6.11: recent claims (for the "claim before the mic opened") and the mic-open hold.  0.6.13: _routeAt = last real output change
       this._lock = null; this.lockedMs = null; this.rawMs = null; this.lockIgnored = 0; this.latEvents = [];
       this._devSince = 0; this._devLogged = false; this._lowSince = 0;
       this.getStored = opts.getStored || null;    // () => seconds | null | undefined(not known yet): the delay stored for this speaker (0.6.7)
@@ -109,7 +109,7 @@
     // Forget the settled latency (a real output change: device event, context interrupted, new session) and measure again.
     releaseLock(why) {
       if (why && /clock jump|interrupted and resumed/.test(why)) this.noteDisturbance(why);                       // 0.6.11: not a route change: samples are distrusted for 3 s, the smoothed claim is kept
-      else if (why && /device changed|Reset Bluetooth|speaker looks disconnected/.test(why)) { this._rc = null; this.noteDisturbance(why); }   // a real route change: measure the claim afresh
+      else if (why && /device changed|Reset Bluetooth|speaker looks disconnected/.test(why)) this.noteRouteChange(why);   // a real route change: the claim ring and the smoothed claim start afresh
       if (this._lock && why) this._latEvent("claim lock released (" + why + "), measuring again"); if (why) this._storedTried = true;   // after a real change the stored value is not reused
       this._lock = null; this.lockedMs = null; this.lockSrc = null; this._devSince = 0; this._devLogged = false; this._lowSince = 0; this._resetLat(); }
     _resetLat() { this._hist = { ts: [], fb: [] }; this._latStepN = 0; }
@@ -255,10 +255,11 @@
     // (2) holds the applied latency at that value while the microphone is open (holdForMic) and does not feed the call-mode readings into the history,
     // and (3) starts the claim history afresh when the microphone is closed (releaseMic).  In calibrated mode the verified total is held anyway.
     preMicClaim(windowMs) {
-      const now = this.perfNow(), w = windowMs || 20000, xs = this._ring.filter((r) => now - r.t <= w).map((r) => r.ms);
+      const now = this.perfNow(), w = windowMs || 20000, since = this._routeAt || 0;
+      const xs = this._ring.filter((r) => r.t >= since && now - r.t <= w).map((r) => r.ms);   // 0.6.13: never mix reads from two outputs
       if (xs.length < 8) return null;
       const s = xs.slice().sort((a, b) => a - b), range = s[s.length - 1] - s[0], ms = s[s.length >> 1];
-      return { ms: Math.round(ms * 10) / 10, n: xs.length, rangeMs: Math.round(range * 10) / 10, ageMs: Math.round(now - this._ring[this._ring.length - 1].t), stable: range < 40, src: "playback" };
+      return { ms: Math.round(ms * 10) / 10, n: xs.length, rangeMs: Math.round(range * 10) / 10, ageMs: Math.round(now - this._ring[this._ring.length - 1].t), stable: range < 40, src: "playback", sinceRouteMs: since ? Math.round(now - since) : null };
     }
     holdForMic(on) {
       if (on) {
@@ -279,6 +280,15 @@
     //  - on a Bluetooth-sized claim (>= 100 ms) a read below 100 ms is IGNORED (logged), unless every read stays low for 10 s (the route really changed);
     //  - for 3 s after a resume / visibility change / audio clock jump / device change every read is IGNORED (logged);
     //  - a step is FOLLOWED (re-anchor and seek) only if the last 6 s median differs from the held claim by > 30 ms for 10 s in a row.
+    // 0.6.13: a REAL output change (Bluetooth on/off, devicechange, Reset Bluetooth).  The 20 s claim ring and the 25 s smoother must not mix two outputs:
+    // Bill's 0.6.12 Step 1 failed after he turned Bluetooth off and tapped, because preMicClaim was still the Bluetooth median.
+    noteRouteChange(why) {
+      const now = this.perfNow();
+      this._routeAt = now; this._ring.length = 0; this._rc = null;
+      this._latEvent("output changed (" + (why || "device change") + "): claim history started afresh (reads from the previous output are dropped)");
+      this.noteDisturbance(why || "output changed");
+    }
+    get lastRouteChangeAt() { return this._routeAt || 0; }
     noteDisturbance(why) {
       const R = this._rcState(), now = this.perfNow();
       R.quarantineUntil = now + 3000; R.qWhy = why || "a disturbance";

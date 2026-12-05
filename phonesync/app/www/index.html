@@ -26,7 +26,7 @@
   #offtick { position:absolute; top:-5px; width:2px; height:20px; background:#8ab4ff; }
   #offdot { position:absolute; top:-3px; width:16px; height:16px; margin-left:-8px; border-radius:50%; background:#47e07a; }
   .scale { display:flex; justify-content:space-between; font-size:.7rem; opacity:.7; }
-  #offpanel[hidden] { display:none; }
+  #offpanel[hidden], #calact[hidden] { display:none; }
   .hint { font-size:.85rem; opacity:.7; text-align:center; max-width:420px; }
   #calgo { width:100%; margin-top:10px; padding:12px; border-radius:10px; border:0; background:#2b5fd9; color:#fff; font-size:1.05rem; font-weight:600; }
   #calgo.busy { background:#6b2b2b; }
@@ -430,9 +430,9 @@
   document.addEventListener("visibilitychange", () => tlog.event("page " + document.visibilityState));
   try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => {
     tlog.event("audio device list changed");
-    if (!wap || !wap.lockClaim) return;
-    if ((cal && cal.busy) || Date.now() < calQuietUntil) { tlog.event("device change during/just after Auto-sync (the microphone opening): claim lock kept"); return; }
-    wap.releaseLock("audio device changed");
+    if ((cal && cal.busy) || Date.now() < calQuietUntil) { tlog.event("device change during/just after Auto-sync (the microphone opening): claim history kept"); return; }
+    if (wap && wap.noteRouteChange) wap.noteRouteChange("audio device changed");
+    else if (wap && wap.lockClaim) wap.releaseLock("audio device changed");
   }); } catch (e) {}
   $("tlogd").addEventListener("toggle", () => { if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader()); });
   // 0.6.7: new AudioContext without a page refresh (a refresh used to be the only way to get a fresh audio clock / output reading).
@@ -749,7 +749,7 @@
       const rl = routeLatMs();
       if (mode === "own" && !capBaseReady()) { $("calact").hidden = true; stepSt(2, "bad", "Do step 1 first (once on this phone)."); calMsg(STEP1_TEXT, "warn"); return; }
       if (mode === "own" && rl != null && rl < 90) { $("calact").hidden = true; stepSt(2, "bad", "This phone is playing through its own speaker. " + STEP2_TEXT); calMsg("", ""); return; }
-      if (mode === "mic" && rl != null && rl >= 90) { stepSt(1, "bad", "This looks like Bluetooth or a car. " + STEP1_TEXT); calMsg("", ""); return; }
+      // 0.6.13: do not refuse Step 1 here from the smoothed 25 s claim (it can still be Bluetooth after you just turned it off). Auto-sync waits, re-checks a fresh reading, and refuses only if that is still >= 130 ms.
     }
     if (mode === "own" && !window.__xlSimRoom && !btBaselineReady()) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = (capSupported() ? "One-time setup for this phone first: " : "This looks like a Bluetooth or car output. Step 1 first: ") + " turn Bluetooth off for 5 seconds, tap \u201cStep 1\u201d to measure this phone, then reconnect and tap Step 2. Or just use the big + button."; return; }
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
@@ -802,6 +802,7 @@
     const idChanged = !!prev && prev.id !== r.id;
     if (!real && !idChanged) {
       if (prev && prev.sig === r.sig) return;
+      if (wap && wap.noteRouteChange && prev) wap.noteRouteChange("output class " + prev.cls + " -> " + r.cls);
       tlog.event(prev ? "browser output delay class changed " + prev.cls + " -> " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms); no device event, " + (wap && wap.mode === "calibrated" ? "verified total " + Math.round(wap.verifiedMs) + " ms HELD" : "automatic mode follows the browser") : "output at start: " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms), timing offset " + curOff() + " ms");
       if (!prev && !(wap && wap.mode === "calibrated") && restoreVerified(r, "start")) return;
       if (!prev && r.cls === "bt") routeMsg("Bluetooth speaker or car detected. Chrome only estimates its delay: fine-tune with + / \u2212 by ear if the drum hits sound doubled, then tap \u201CSounds right\u201D.");
