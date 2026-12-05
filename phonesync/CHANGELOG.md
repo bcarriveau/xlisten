@@ -1,3 +1,9 @@
+## 0.6.28 — preview: opt-in restricted cellular visitor listener
+
+- Separate HTTPS port (8444 by default), disabled unless enabled; forward WAN 8443 to 8444 rather than the local admin-capable listener.
+- Explicit visitor route allowlist, direct flat-file audio serving with symlink protection, request/connection/audio-rate limits and WebSocket origin and message checks.
+- Preserve local HTTPS and import functionality. Document public access and limitations.
+
 ## 0.6.27 — preview: xListen-themed music import page
 
 - Match the visitor player/status page dark navy palette, cards, blue controls, rounded inputs and responsive layout.

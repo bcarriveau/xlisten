@@ -88,6 +88,38 @@ certificate, nginx reloads within an hour; no restart is needed. If
 `ssl: true` but the files are missing, the add-on logs a warning and stays
 on HTTP so the show still works.
 
+## 3a. Optional cellular access (development preview)
+
+Local-only remains the default. For wireless Android Auto / visitors on mobile data,
+enable the separate restricted HTTPS listener in the add-on:
+
+```yaml
+cellular_enabled: true
+public_https_port: 8444
+```
+
+Keep local `https_port: 8443`, `ssl: true`, and your existing trusted certificate.
+On the router forward **WAN TCP 8443 → HA LAN IP TCP 8444**, NOT 8443 or 8099.
+Do not forward HA 8123, setup 8098, or any FPP/relay ports. Use a publicly reachable WAN IP
+and public DuckDNS record; keep the local DNS record pointing to HA for LAN visitors.
+The same QR URL works on both networks. Do not add a WAN rule until the restricted listener
+has been tested on the LAN. Disable the router rule when not running the show.
+
+The restricted listener allows only the visitor player, its required scripts/config,
+audio files (no symlinks, no directory listing), and the timing WebSocket. Status,
+debug, QR and standalone mic-test pages remain local. It has request and concurrent
+connection limits (32 per source IP, 128 total) and caps each audio response at
+256 KiB/s. Shared cellular NAT may cause limits to be reached earlier; limits do not
+guarantee total WAN bandwidth or prevent all abuse. Audio is accessible to anyone
+who knows a file URL; no authentication or DRM. Check that you have permission to
+make your audio available over the internet. Public WebSocket traffic shares the
+local timing server; message limits also apply on LAN.
+
+Test with Wi-Fi off: player page, music playback, Step 2, reconnect, and confirm
+/status.json, /status.html, /debug/callbacks.json, /qr.html and unknown paths return
+404 from cellular. Confirm local status still works. Cellular sync and router
+configuration require real-world verification.
+
 ## 4. Reaching it by name from the guest Wi-Fi
 The certificate is for a name, so phones must resolve that name to the HA
 host's **private** IP. Pick one of these:

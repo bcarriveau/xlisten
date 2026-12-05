@@ -34,6 +34,7 @@
 #include <sys/time.h>
 #include <algorithm>
 #include <thread>
+#include <unordered_map>
 #include <unistd.h>
 
 #include "Forward.h"
@@ -42,7 +43,7 @@
 #include "MiniServer.h"
 #include "SyncCore.h"
 
-#define PHONESYNC_VERSION "0.6.27"
+#define PHONESYNC_VERSION "0.6.28"
 
 using namespace phonesync;
 
@@ -192,8 +193,16 @@ int main(int argc, char** argv) {
         srv.sendWs(id, core.snapshotJson());
     };
     Telemetry tel;
-    srv.onWsClose = [&](int id) { tel.drop(id); };
+    // Bound application-level WebSocket requests (normal client: ~5/s at startup).
+    struct MsgBudget { double last = 0, tokens = 60; };
+    std::unordered_map<int, MsgBudget> budgets;
+    srv.onWsClose = [&](int id) { tel.drop(id); budgets.erase(id); };
     srv.onWsMessage = [&](int id, const std::string& msg) {
+        auto& budget = budgets[id]; const double now = steadyMs();
+        budget.tokens = std::min(60.0, budget.tokens + std::max(0.0, now - budget.last) * 0.03);
+        budget.last = now;
+        if (budget.tokens < 1 || msg.size() > 16384) return;
+        budget.tokens -= 1;
         if (tel.maybe(id, msg)) return;
         std::string r = core.handleClientMessage(msg);
         if (!r.empty()) srv.sendWs(id, r);

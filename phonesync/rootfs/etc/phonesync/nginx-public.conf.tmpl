@@ -1,0 +1,61 @@
+# Optional WAN-only visitor listener. Included inside http{}.
+limit_conn_zone $binary_remote_addr zone=xl_public_ip:1m;
+limit_conn_zone $server_port zone=xl_public_total:1m;
+limit_req_zone $binary_remote_addr zone=xl_public_requests:2m rate=10r/s;
+limit_req_zone $server_port zone=xl_public_all_requests:1m rate=50r/s;
+server {
+    listen %%PUBLIC_PORT%% ssl;
+    ssl_certificate %%CERT%%;
+    ssl_certificate_key %%KEY%%;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:XLPublicSSL:4m;
+    ssl_session_timeout 1h;
+    root /opt/phonesync/www;
+    default_type application/octet-stream;
+    server_tokens off;
+    autoindex off;
+    disable_symlinks on;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    limit_conn xl_public_ip 32;
+    limit_conn xl_public_total 128;
+    limit_conn_status 429;
+    limit_req zone=xl_public_requests burst=40 nodelay;
+    limit_req zone=xl_public_all_requests burst=100 nodelay;
+    limit_req_status 429;
+    client_header_timeout 10s;
+    client_body_timeout 10s;
+    client_max_body_size 1k;
+    keepalive_timeout 15s;
+    send_timeout 30s;
+    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    # No general fallback proxy: explicitly allow only listener resources.
+    location = / {
+        try_files /index.html =404;
+    }
+    location ~ ^/(index\.html|sync-engine\.js|webaudio-player\.js|calibrate\.js|auto-sync\.js|timing-log\.js|config\.json)$ {
+        try_files $uri =404;
+    }
+    # Audio served directly, not through the timing server. Flat audio files only.
+    # Never follow symlinks or expose directory listings, admin files, or partial imports.
+    location ~* "^/audio/([^./][^/]*\.(mp3|m4a|aac|ogg|wav|flac|oga|opus))$" {
+        alias %%MUSIC%%/$1;
+        max_ranges 1;
+        limit_rate 256k;
+    }
+    location = /ws {
+        if ($request_method != GET) { return 405; }
+        if ($http_upgrade = "") { return 400; }
+        if ($http_origin != "https://$http_host") { return 403; }
+        proxy_pass http://%%BACKEND%%;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 30s;
+    }
+    location / { return 404; }
+}

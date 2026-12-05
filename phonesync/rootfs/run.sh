@@ -14,6 +14,8 @@ HTTPS_PORT=$(cfg https_port)
 CERT="/ssl/$(cfg certfile)"
 KEY="/ssl/$(cfg keyfile)"
 DOMAIN=$(cfg domain)
+PUBLIC_PORT=$(cfg public_https_port)
+PUBLIC_PORT=${PUBLIC_PORT:-8444}
 CFG_JSON=/opt/phonesync/www/config.json
 
 mkdir -p "$MUSIC" 2>/dev/null || true
@@ -86,6 +88,16 @@ if [ "$TLS" = true ]; then
   sed -e "s|%%HTTPS_PORT%%|${HTTPS_PORT}|g" -e "s|%%CERT%%|${CERT}|g" \
       -e "s|%%KEY%%|${KEY}|g" -e "s|%%BACKEND%%|127.0.0.1:${BACKEND_PORT}|g" \
       /etc/phonesync/nginx.conf.tmpl > /etc/nginx/nginx.conf
+  # Separate listener: public WAN traffic must NEVER be forwarded to the local HTTPS port.
+  : > /etc/nginx/xlisten-public.conf
+  if cfg_true cellular_enabled; then
+    if python3 /usr/local/bin/render-public-nginx.py /etc/phonesync/nginx-public.conf.tmpl /etc/nginx/xlisten-public.conf "$PUBLIC_PORT" "$HTTPS_PORT" "$BACKEND_PORT" "$CERT" "$KEY" "$MUSIC"; then
+      bashio::log.info "Cellular visitor HTTPS on :${PUBLIC_PORT}; forward WAN TCP ${HTTPS_PORT} to this port ONLY."
+    else
+      : > /etc/nginx/xlisten-public.conf
+      bashio::log.warning "Cellular listener disabled: invalid configuration. Local playback remains available."
+    fi
+  fi
   nginx -t -q
   nginx
   bashio::log.info "HTTPS on :${HTTPS_PORT} (player + wss /ws) using ${CERT}"
