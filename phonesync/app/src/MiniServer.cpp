@@ -152,6 +152,13 @@ bool safeRelativePath(const std::string& rel) {
     }
 }
 
+bool audioFileAvailable(const std::string& musicDir, const std::string& rel) {
+    if (!safeRelativePath(rel) || !mimeFor(ext(rel), true)) return false;
+    const std::string path = musicDir + "/" + rel;
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && access(path.c_str(), R_OK) == 0;
+}
+
 std::string urlDecode(const std::string& s) {
     std::string o;
     for (size_t i = 0; i < s.size(); i++) {

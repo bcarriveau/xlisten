@@ -216,6 +216,8 @@
       this.rateUnsafe = false; this.rateUnsafeAt = 0; this.unsafeStrikes = 0;
       this.state = null;        // last "state" message
       this.loadedFile = null;
+      this.audioProbeFetch = opts.audioProbeFetch || (root.fetch && ((url, init) => root.fetch(url, init)));
+      this._audioProbe = null;
       this.errs = [];
       this.nudging = false;
       this.ef = null; this.lastDecisionAt = -1e9;
@@ -276,7 +278,7 @@
       } catch (e) { this._worker = null; }
     }
     stop() {
-      this.running = false;
+      this.running = false; this._audioProbe = null;
       if (this._worker) { try { this._worker.postMessage(0); this._worker.terminate(); } catch (e) {} try { root.URL.revokeObjectURL(this._workerUrl); } catch (e) {} this._worker = null; }
       clearInterval(this._tickTimer);
       clearInterval(this._telTimer);
@@ -344,7 +346,7 @@
     // Swap the audio backend at run time (Web Audio -> <audio> element fallback).
     setAudio(a) {
       try { this.audio.pause(); } catch (e) {}
-      this.audio = a; this._hookAudio(a); this.loadedFile = null; this.errs = []; this.lastSeekAt = -1e9; this.nudging = false;
+      this.audio = a; this._hookAudio(a); this.loadedFile = null; this._audioProbe = null; this.errs = []; this.lastSeekAt = -1e9; this.nudging = false;
       this.pendingSeekCheck = null; this.wasStalled = false;
       if (a.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; } else { this.seekLeadSec = 0.08; this.startLeadSec = 0.12; }
     }
@@ -531,6 +533,30 @@
       this._inTick = true; this._lastTickAt = this.now();
       try { this._tickBody(); } finally { this._inTick = false; }
     }
+    // Probe only failed/stuck loads, not healthy playback. HEAD avoids re-downloading the song.
+    // A confirmed 404/410 is retried cheaply every 15 s; a new track is never blocked.
+    _checkAudioUnavailable(file, a, now) {
+      let p = this._audioProbe;
+      if (!p || p.file !== file || p.audio !== a) this._audioProbe = p = { file, audio: a, missing: false, pending: false, next: 0 };
+      if (!this.audioProbeFetch) return false;
+      if (!p.pending && now >= p.next) {
+        p.pending = true; p.next = now + 15000;
+        const controller = typeof root.AbortController === "function" ? new root.AbortController() : null;
+        const init = { method: "HEAD", cache: "no-store" }; if (controller) init.signal = controller.signal;
+        let timer;
+        const timeout = new Promise((_, reject) => { timer = setTimeout(() => { if (controller) controller.abort(); reject(new Error("HEAD timeout")); }, 5000); });
+        Promise.race([Promise.resolve().then(() => this.audioProbeFetch(this.audioBase + encodePath(file), init)), timeout]).then(r => {
+          if (this._audioProbe !== p || this.loadedFile !== file || this.audio !== a || !this.state || this.state.file !== file) return;
+          if (r.status === 404 || r.status === 410) {
+            if (!p.missing) this.log("show audio unavailable (HTTP " + r.status + "): " + file);
+            p.missing = true; this.lastErr = null;
+          } else if (r.ok && p.missing) {
+            this.log("show audio available again: " + file); this.loadedFile = null; this._audioProbe = null;
+          }
+        }, () => {}).finally(() => { clearTimeout(timer); p.pending = false; if (this._audioProbe === p || this.loadedFile === null) this._wake("audio-probe"); });
+      }
+      return p.missing || p.pending;
+    }
     _tickBody() {
       const now = this.now();
       const pos = this.showPosition();
@@ -556,7 +582,7 @@
         this.rateUnsafe = false; this.stats.rateRetries++;   // one stall must not disable rate control for the whole session
       }
       if (st.file !== this.loadedFile) {
-        this.loadedFile = st.file;
+        this.loadedFile = st.file; this._audioProbe = null;
         this._songStart(now);
         this.prebuffered = false;
         a.src = this.audioBase + encodePath(st.file);
@@ -567,10 +593,14 @@
         return;
       }
       if (a.readyState < 1) {   // no metadata yet
-        if (this.o.watchdog && this.wd.loadingSince && now - this.wd.loadingSince > this.o.loadStuckMs) this._reanchor("load-stuck", { reload: true });
+        const stuck = this.o.watchdog && this.wd.loadingSince && now - this.wd.loadingSince > this.o.loadStuckMs;
+        if ((a.error || stuck || this._audioProbe) && this._checkAudioUnavailable(st.file, a, now)) {
+          this._status(this._audioProbe && this._audioProbe.missing ? "audio-unavailable" : "loading", null); return;
+        }
+        if (stuck) this._reanchor("load-stuck", { reload: true });
         this._status("loading", null); return;
       }
-      this.wd.loadingSince = 0;
+      this._audioProbe = null; this.wd.loadingSince = 0;
       if (this.o.watchdog && a.health) {   // the player's own consistency checks (context clock vs wall clock, output latency step)
         const why = a.health();
         if (why) this._reanchor(why);

@@ -67,9 +67,19 @@ std::string SyncCore::stateJsonLocked(double now) {
     return j;
 }
 
-std::string SyncCore::snapshotJson() {
-    std::lock_guard<std::mutex> l(m_lock);
-    return stateJsonLocked(m_clock());
+std::string SyncCore::snapshotJson(const std::function<bool(const std::string&)>& audioCheck) {
+    std::string json, file;
+    {
+        std::lock_guard<std::mutex> l(m_lock);
+        json = stateJsonLocked(m_clock());
+        if (audioCheck && m_playing) file = m_file;
+    }
+    // Check storage only on explicit status requests, outside the timeline lock.
+    if (!file.empty()) {
+        json.pop_back();
+        json += std::string(",\"audioAvailable\":") + (audioCheck(file) ? "true" : "false") + "}";
+    }
+    return json;
 }
 
 std::string SyncCore::helloJson(const std::string& audioBase, const std::string& version, int globalOffsetMs) {

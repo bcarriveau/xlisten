@@ -14,6 +14,8 @@
   #go { margin:28px 0; width:220px; height:220px; border-radius:50%; border:0; font-size:1.5rem; font-weight:700;
         background:radial-gradient(circle at 30% 30%, #ff5a5a, #b3001b); color:white; box-shadow:0 0 40px #b3001b88; }
   #go.on { background:radial-gradient(circle at 30% 30%, #47e07a, #0a8a3a); box-shadow:0 0 40px #0a8a3a88; }
+  #go.on.unavailable { background:radial-gradient(circle at 30% 30%, #a56b1d, #71400a); box-shadow:none; font-size:1.2rem; }
+  #track.unavailable { color:#ffb86b; opacity:1; font-weight:700; overflow-wrap:anywhere; }
   .card { width:100%; max-width:420px; background:#151c33; border-radius:14px; padding:14px 16px; margin:8px 0; box-sizing:border-box; }
   label { display:block; font-size:.9rem; opacity:.85; margin-bottom:6px; }
   input[type=range] { width:100%; }
@@ -207,8 +209,8 @@
     const cal = !!(wap && wap.mode === "calibrated"), sv = shownResidual(v);
     $("offv").textContent = (sv > 0 ? "+" : sv < 0 ? "\u2212" : "") + Math.abs(sv) + " ms";
     $("offdef").textContent = cal ? " \u00B7 verified total " + Math.round(wap.verifiedMs + v) + " ms held (browser says " + (wap.claimLatency == null ? "?" : Math.round(wap.claimLatency * 1000)) + " ms)" : (v === 0 ? " \u00B7 default" : "");
-    $("offreset").textContent = cal ? "Back to verified" : "Reset to 0";
-    $("offreset").disabled = v === 0;
+    $("offreset").textContent = "Reset to 0";
+    $("offreset").disabled = v === 0 && !cal;
     const pos = (x) => (Math.max(0, Math.min(100, (x - OFF_MIN) / (OFF_MAX - OFF_MIN) * 100))) + "%";
     $("offtick").style.left = pos(0); $("offdot").style.left = pos(sv);
   }
@@ -284,7 +286,12 @@
     tuning: Object.assign({ forceAudioBase: true, platform }, isIOS && PhoneSync.PROFILES ? PhoneSync.PROFILES.ios : {}),
     onStatus: (s) => {
       lastS = s;
+      const unavailable = s.mode === "audio-unavailable";
+      $("track").classList.toggle("unavailable", unavailable);
+      $("go").classList.toggle("unavailable", on && unavailable);
+      if (on) $("go").innerHTML = unavailable ? "Audio unavailable<br><small>tap to stop</small>" : "Listening<br><small>tap to stop</small>";
       $("track").textContent = !s.connected ? "Reconnecting…" :
+        unavailable ? "Show audio unavailable — waiting for the file or next song" :
         s.mode === "idle" ? "Waiting for the show…" :
         s.mode === "suspended" ? "Audio paused by the phone – reopening…" :
         s.mode === "blocked" ? "Tap the button to allow audio" :
@@ -534,7 +541,7 @@
     stopVehicleAudio("main player stopped");
     stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
-    on = false; $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
+    on = false; $("go").classList.remove("on", "unavailable"); $("track").classList.remove("unavailable"); $("go").innerHTML = "Tap to<br>listen";
     client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
@@ -921,7 +928,19 @@
   }
   // No free-drag control: changes are deliberate taps inside a panel that is closed by default.
   const curOff = () => parseInt($("offv").dataset.ms || "0", 10) || 0;
-  $("offreset").addEventListener("click", () => userSet(0, "reset"));
+  function resetUserTiming() {
+    if (cal && cal.busy) { calMsg("Cancel calibration before resetting timing.", "warn"); return; }
+    if (wap) invalidateSessionCalibration("Reset to 0 (user)");
+    else {
+      setOff(0, "reset");
+      calUndoFn = null; calPrev = null;
+      step2ConfirmButton(false); closeSyncPopup(); $("calact").hidden = true;
+      stepSt(2, "todo", "Run Step 2 again if needed."); calMsg("", "");
+    }
+    routeMsg("Timing reset to 0 — automatic playback timing. Step 1 stays saved.");
+    if (client) client.resync();
+  }
+  $("offreset").addEventListener("click", resetUserTiming);
   document.querySelectorAll("[data-d]").forEach((b) =>
     b.addEventListener("click", () => userSet(curOff() + parseInt(b.dataset.d, 10))));
 })();

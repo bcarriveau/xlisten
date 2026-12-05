@@ -43,7 +43,7 @@
 #include "MiniServer.h"
 #include "SyncCore.h"
 
-#define PHONESYNC_VERSION "0.6.29"
+#define PHONESYNC_VERSION "0.6.30"
 
 using namespace phonesync;
 
@@ -231,7 +231,7 @@ int main(int argc, char** argv) {
                    ",\"multisyncIgnoredWhileRelay\":" + std::to_string(in.multisyncIgnored.load()) + "}" +
                    ",\"relay\":" + relay.json(steadyMs()) +
                    ",\"phones\":" + tel.json() +
-                   ",\"multiSyncSending\":true,\"state\":" + core.snapshotJson() + "}";
+                   ",\"multiSyncSending\":true,\"state\":" + core.snapshotJson([&](const std::string& file) { return audioFileAvailable(music, file); }) + "}";
         return true;
     };
     std::string err;

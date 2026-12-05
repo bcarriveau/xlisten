@@ -208,7 +208,7 @@ private:
                        ",\"cbStats\":" + m_core.cbStatsJson() +
                        ",\"multiSyncSending\":" + (MultiSync::INSTANCE.isMultiSyncEnabled() ? "true" : "false") +
                        ",\"phones\":" + m_tel.json() +
-                       ",\"state\":" + m_core.snapshotJson() + "}";
+                       ",\"state\":" + m_core.snapshotJson([this](const std::string& file) { return phonesync::audioFileAvailable(m_musicDir, file); }) + "}";
             return true;
         };
         std::string err;

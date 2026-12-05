@@ -90,6 +90,7 @@ $playlist_section
 <div class="stat"><b id="count-unchanged">0</b><span>Unchanged</span></div>
 <div class="stat"><b id="count-existing">0</b><span>Already on HA</span></div>
 </div>
+<p id="missing-audio" class="error" role="status" hidden></p>
 <p id="status-message" role="status" aria-live="polite"></p>
 <div id="file-results" class="results" hidden></div>
 <details id="raw-details" open><summary>Import log</summary><div class="results"><pre id="import-status">$message</pre></div></details>
@@ -109,6 +110,9 @@ const fileResults=byId("file-results"), message=byId("status-message"), raw=byId
 const labels={"Imported":"count-imported","Updated":"count-updated","Unchanged":"count-unchanged","Already on HA":"count-existing"};
 let lastMessage=null;
 function render(data){
+  const missing=byId("missing-audio");
+  missing.hidden=!data.missing_audio;
+  missing.textContent=data.missing_audio?"Show audio unavailable: "+data.missing_audio+" — import the correct playlist when FPP is idle.":"";
   const text=String(data.message||"");
   const stopped=text.startsWith("Import stopped:");
   const finished=text.startsWith("Finished checking");

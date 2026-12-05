@@ -103,6 +103,7 @@ private:
 
 std::string wsAcceptKey(const std::string& clientKey);
 bool safeRelativePath(const std::string& rel);
+bool audioFileAvailable(const std::string& musicDir, const std::string& rel);
 std::string urlDecode(const std::string& s);
 
 } // namespace phonesync

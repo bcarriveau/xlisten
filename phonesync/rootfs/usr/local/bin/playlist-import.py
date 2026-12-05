@@ -227,7 +227,18 @@ class App:
         self.message = "Enter the FPP player's LAN IP to list playlists."
     def status(self):
         with self.lock:
-            return {"busy": self.busy, "message": self.message, "completed": self.completed, "total": self.total, "counts": dict(self.counts)}
+            result = {"busy": self.busy, "message": self.message, "completed": self.completed, "total": self.total, "counts": dict(self.counts)}
+        # Read the local timing server only; do not contact FPP or start an import here.
+        # The admin page can show the missing current song even before a playlist is selected.
+        try:
+            port = int(os.environ.get("XL_BACKEND_PORT", "8099"))
+            with OPENER.open(f"http://127.0.0.1:{port}/status.json", timeout=0.5) as r:
+                st = json.loads(r.read(4 * 1024 * 1024)).get("state", {})
+            if st.get("playing") and st.get("audioAvailable") is False:
+                result["missing_audio"] = st.get("file", "")
+        except Exception:
+            pass
+        return result
     def save(self):
         atomic_json(self.path, self.state)
     def run(self, host, playlists):

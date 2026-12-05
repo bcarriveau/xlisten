@@ -27,6 +27,7 @@
   <h1>🎄 Phone Sync status</h1>
   <p><a href="/">Open the player</a> · <a href="/qr.html">QR sign</a></p>
   <div class="now" id="now">–</div>
+  <div id="audio-warning" class="bad" role="status" style="font-weight:700;margin:0 0 12px;overflow-wrap:anywhere" hidden></div>
   <pre class="meta" id="meta">loading…</pre>
   <div class="ios-note" id="ios" style="font-size:1rem;margin-bottom:10px"></div>
   <div class="ios-note" id="wd" style="font-size:.9rem;margin-bottom:10px;color:#9fd3ff"></div>
@@ -78,6 +79,9 @@ async function poll() {
   document.getElementById("now").textContent = st.playing
     ? (st.file || "") + "  ·  " + (st.pos||0).toFixed(1) + " s"
     : "idle — waiting for the show";
+  const warning = document.getElementById("audio-warning");
+  warning.hidden = !(st.playing && st.audioAvailable === false);
+  warning.textContent = warning.hidden ? "" : "⚠ AUDIO UNAVAILABLE ON SERVER: " + st.file + " — check the music folder / playlist import. Cached clients may still play.";
   const src = (j.input && j.input.active) ? j.input.active : (j.server || "plugin");
   const m = j.cbStats && j.cbStats.media, q = j.cbStats && j.cbStats.seq;
   const rate = (c) => c && c.count > 1 && c.meanGapMs > 0 ? (1000/c.meanGapMs).toFixed(1) + "/s" : "–";

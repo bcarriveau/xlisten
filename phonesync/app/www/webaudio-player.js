@@ -495,6 +495,7 @@
       }, (e) => {
         if (gen !== this._gen) return;
         this._bytes.delete(url);
+        if (e && (e.httpStatus === 404 || e.httpStatus === 410)) { this.error = String(e.message); if (this.onReady) { try { this.onReady(); } catch (e2) {} } return; }
         if (e && e._net && attempt < 6) { setTimeout(() => { if (gen === this._gen) this._load(url, gen, attempt + 1); }, 1500); return; }
         this.error = String(e && e.message || e);
         this.decodeFails++;
@@ -521,7 +522,7 @@
     _fetchBytes(url) {
       if (!this._bytes.has(url)) {
         this._bytes.set(url, this.fetch(url).then((r) => {
-          if (r.ok === false) throw Object.assign(new Error("HTTP " + r.status), { _net: true });
+          if (r.ok === false) throw Object.assign(new Error("HTTP " + r.status), { _net: true, httpStatus: r.status });
           return r.arrayBuffer();
         }, (e) => { throw Object.assign(new Error(String(e && e.message || e)), { _net: true }); }));
       }

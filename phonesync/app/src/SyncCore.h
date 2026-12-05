@@ -66,7 +66,7 @@ public:
     void blank();
 
     // Current state as JSON (sent to a client right after it connects).
-    std::string snapshotJson();
+    std::string snapshotJson(const std::function<bool(const std::string&)>& audioCheck = {});
     std::string helloJson(const std::string& audioBase, const std::string& version, int globalOffsetMs = 0);
 
     // Handle one text message from a client.  Returns the reply ("" = none).

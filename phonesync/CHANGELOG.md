@@ -1,3 +1,10 @@
+## 0.6.30 — missing audio diagnostics and real Reset to 0
+
+- Status JSON checks the current audio file on demand, outside the timing lock. Status and HA import pages warn when the active song is unavailable on disk, even if a cached visitor can still play it.
+- Both player engines distinguish confirmed missing audio (HTTP 404/410) from slow loads. Show an amber unavailable button, stop load-stuck reanchors while absent, check availability every 15 seconds, and resume if the file appears or the next track starts. Web Audio stops its rapid internal retries on 404/410.
+- Reset to 0 now clears session verified compensation and manual offset, resets Step 2 confirmation and returns to automatic browser timing. Retains Step 1 baseline and global offset.
+- No HTTPS port, public listener, calibration math or FPP callback changes. FPP plugin version remains independent.
+
 ## Documentation refresh — 0.6.29 preview (no runtime change)
 
 - Refresh install, importer, cellular access, session-only calibration and field verification. Label historical captures and illustrative UI references.
