@@ -722,7 +722,7 @@
       "capture times    " + (!D.capTs ? "n/a" : D.capTs.available ? "yes: loop by capture time " + D.capTs.loops.join(" / ") + " ms, graph minus capture " + D.capTs.deltas.join(" / ") + " ms (max jump " + fmt(D.capTs.maxJumpMs) + ")" + "; rates: capture " + (D.capTs.captureSr || "?") + " Hz, graph " + (D.capTs.graphSr || "?") + " Hz" + (D.capTs.captureSr && D.capTs.graphSr && D.capTs.captureSr !== D.capTs.graphSr ? " (reference rebuilt at the capture rate)" : "") : "no (" + D.capTs.why + ")") + "   (informational, not applied)",
       "call-mode shift  " + (D.callShift ? "output delay fell " + fmt(D.callShift.shiftMs) + " when the mic opened; residual corrected for it " + fmt(D.callShift.correctedResidualMs) + "   (informational, not applied)" : "n/a"),
       "other peaks      " + (D.alts || "n/a") + "   (candidate alignments relative to the chosen one: beeps matched, strength)",
-      "applied          " + (D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
+      "applied          " + (D.appliedTotalMs != null ? "verified total " + D.appliedTotalMs + " ms (session)" : D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
       "bluetooth guess  " + (D.btLikely ? "yes" : "no") + "   ctx " + D.ctxRate + " Hz  base " + fmt(D.baseLatMs) + "  out " + fmt(D.ctxOutLatMs),
       "audio route      " + (D.route ? D.route.state + "   output delay before " + fmt(D.route.beforeMs) + ", mic open " + fmt(D.route.openMs) + ", during " + (D.route.duringMs || []).map(fmt).join(" / ") + ", after " + fmt(D.route.afterMs) + "   biggest change " + fmt(D.route.deltaMs) + "   device-change events " + D.route.eventsBefore + "+" + D.route.eventsDuring : "n/a"),
       "latency hint     " + (wap && actx ? actx._xlLatencyHint + " (requested " + latencyHint + ")" : "standard player") + "\n" +
@@ -831,9 +831,8 @@
     if (!secureOk() && !window.__xlSimRoom) { $("calact").hidden = true; return showInsecure(); }
     // 0.6.12: guided steps.  Step 2 needs step 1 and a Bluetooth / car route; step 1 needs the phone speaker.
     if (!window.__xlSimRoom && capSupported() && secureOk()) {
-      const rl = routeLatMs();
       if (mode === "own" && !capBaseReady()) { $("calact").hidden = true; stepSt(2, "bad", "Do step 1 first (once on this phone)."); calMsg(STEP1_TEXT, "warn"); return; }
-      if (mode === "own" && rl != null && rl < 90) { $("calact").hidden = true; stepSt(2, "bad", "This phone is playing through its own speaker. " + STEP2_TEXT); calMsg("", ""); return; }
+      // A small Chrome delay estimate is not proof of the phone speaker.
       // 0.6.13: do not refuse Step 1 here from the smoothed 25 s claim (it can still be Bluetooth after you just turned it off). Auto-sync waits, re-checks a fresh reading, and refuses only if that is still >= 130 ms.
     }
     if (mode === "own" && !window.__xlSimRoom && !btBaselineReady()) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = (capSupported() ? "One-time setup for this phone first: " : "This looks like a Bluetooth or car output. Step 1 first: ") + " turn Bluetooth off for 5 seconds, tap \u201cStep 1\u201d to measure this phone, then reconnect and tap Step 2. Or just use the big + button."; return; }

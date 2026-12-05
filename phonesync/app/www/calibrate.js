@@ -393,11 +393,9 @@
       if (!R.crossCheck.consistent) R.reasons.push("the Web Audio graph detector reads " + Math.round(gd) + " ms for the same differential (" + Math.round(Math.abs(gd - R.differentialMs)) + " ms apart): its clock includes the microphone's buffering; the capture-timestamp value is used");
     } else R.crossCheck = { graphDifferentialMs: null, diffMs: null, consistent: null };
     const pc = inp.preClaim;
-    // 0.6.12: compare only with a claim from the SAME route class (Bill: the reading before the mic was 53 ms = the phone speaker, playback had not reached Bluetooth yet)
-    const clsOf = (ms) => (ms >= 90 ? "bt" : "local"), mCls = R.totalMs >= 130 || R.differentialMs >= 80 ? "bt" : "local";
-    R.measuredClass = mCls;
-    if (pc && isFinite(pc.ms) && clsOf(pc.ms) !== mCls) { R.preClaimOtherClassMs = pc.ms; R.noCompare = "no Chrome " + (mCls === "bt" ? "Bluetooth" : "speaker") + " reading to compare yet (the reading before the mic, " + Math.round(pc.ms) + " ms, was from the " + (clsOf(pc.ms) === "bt" ? "Bluetooth" : "phone speaker") + " route)"; R.reasons.push(R.noCompare); }
-    else if (pc && isFinite(pc.ms)) { R.preClaimMs = pc.ms; R.preClaimStable = pc.stable !== false; R.preClaimSrc = pc.src || null; R.claimDiffMs = R.totalMs - pc.ms; }
+    // Delay magnitude is not a device identifier. The caller checks pre/post
+    // stability and device events; compare even a low claim with a high measured total.
+    if (pc && isFinite(pc.ms)) { R.preClaimMs = pc.ms; R.preClaimStable = pc.stable !== false; R.preClaimSrc = pc.src || null; R.claimDiffMs = R.totalMs - pc.ms; }
     const tidy = Math.round(R.totalMs);
     R.ok = true;
     R.action = R.claimDiffMs != null && Math.abs(R.claimDiffMs) < o.confirmMs ? "confirmed" : "apply";

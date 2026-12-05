@@ -732,11 +732,10 @@
     // Compare the post-mic claim with the measured route and with the pre-mic claim.  A changed output is never applied silently.
     _checkPostClaim(R) {
       const dec = R.capDecision, pc = R.postClaim; if (!dec) return;
-      const cls = (ms) => (ms >= 90 ? "bt" : "local");
       dec.postClaimMs = pc ? pc.ms : null;
       if (!pc) { R.reasons.push("no fresh Chrome reading after the microphone closed"); return; }
-      const why = cls(pc.ms) !== dec.measuredClass ? "after the test Chrome reports " + Math.round(pc.ms) + " ms, which is a " + (cls(pc.ms) === "bt" ? "Bluetooth" : "phone speaker") + " output; the measurement was of a " + (dec.measuredClass === "bt" ? "Bluetooth / car" : "phone speaker") + " output"
-        : dec.preClaimMs != null && Math.abs(pc.ms - dec.preClaimMs) > 40 ? "Chrome's reading changed from " + Math.round(dec.preClaimMs) + " ms before the test to " + Math.round(pc.ms) + " ms after it" : null;
+      // Compare actual claims, not a guessed physical output class.
+      const why = dec.preClaimMs != null && Math.abs(pc.ms - dec.preClaimMs) > 40 ? "Chrome's reading changed from " + Math.round(dec.preClaimMs) + " ms before the test to " + Math.round(pc.ms) + " ms after it" : null;
       if (why) { R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons = [why].concat(R.reasons || []); this._log("Auto-sync NOT applied: output changed after the test (" + why + "); measured total " + Math.round(dec.totalMs) + " ms; pre-mic claim " + (dec.preClaimMs == null ? "n/a" : Math.round(dec.preClaimMs)) + " ms, post-mic claim " + Math.round(pc.ms) + " ms"); return; }
       if (dec.noCompare || dec.preClaimMs == null) {   // the comparison the pre-mic reading could not give (Bill: 53 ms speaker reading), now from the same route
         dec.compareClaimMs = pc.ms; dec.compareSrc = "after the mic"; dec.claimDiffMs = dec.totalMs - pc.ms;
@@ -776,7 +775,7 @@
       const micMs = R.mic && R.micMs != null ? R.micMs : b.lInMs;
       const listen = !L ? null : { captures: results.map((r) => (r.deltaMs != null && r.offsetMs != null ? rnd(r.deltaMs) + " ms (" + r.level + ")" : "x: " + ((r.reasons && r.reasons[0]) || r.error || "no result"))), refZ: rnd(b.measure && b.measure.refZ), phoneZ: rnd(b.measure && b.measure.phoneZ), ratio: rnd(b.measure && b.measure.ratio), reference: b.reference || null, rawDeltas: results.map((r) => rnd(r.deltaMs)) };
       return { mode: R.mode, listen, engine: b.engine || R.engineName || null, rawLoopMs: rnd(avg("loopMs")), detection: R.detection || null, detects: results.map((r) => r.detect || "-"), engineClaimMs: rnd(avg("engineClaimMs")), browserLatMs: rnd(avg("browserLatMs")), claimSrc: b.claimSrc || null, residualMs: rnd(avg("rawMs")),
-        inMs: L ? null : rnd(micMs), inSource: L ? "not used" : R.mic && R.micMs != null ? "measured just now" : (b.lInSource || null), measuredMs: rnd(R.measuredMs), appliedMs: R.applied && R.offsetMs != null && !R.mic ? R.offsetMs : null,
+        inMs: L ? null : rnd(micMs), inSource: L ? "not used" : R.mic && R.micMs != null ? "measured just now" : (b.lInSource || null), measuredMs: rnd(R.measuredMs), appliedMs: R.applied && R.offsetMs != null && !R.mic ? R.offsetMs : null, appliedTotalMs: R.applied && R.appliedTotalMs != null ? R.appliedTotalMs : null,
         tries: results.map((r) => (L ? (r.deltaMs == null ? "x" : rnd(r.deltaMs)) : (r.rawMs == null ? "x" : rnd(r.rawMs)))), btLikely: L ? !!((rt.before && rt.before.med >= 90) || (mic && mic.btOut)) : !!b.btLikely, held: R.tuneByEar ? "early answer on Bluetooth" : R.needBaseline ? "Bluetooth/car: measure this phone with Bluetooth off first" : R.needMicCal ? "mic delay unknown" : R.implausible ? "implausible" : R.routeChanged ? "audio route changed" : R.noAutoApply ? "recorder not precise" : null,
         ctxRate: c.sampleRate || null, baseLatMs: rnd((c.baseLatency || 0) * 1000), ctxOutLatMs: rnd((c.outputLatency || 0) * 1000),
         micReportedMs: mic && mic.settings && typeof mic.settings.latency === "number" ? rnd(mic.settings.latency * 1000) : null, mic: (mic && mic.label) || "", echoCancel: mic && mic.settings ? mic.settings.echoCancellation : null, micSettings: AutoSync.settingsLine(mic && mic.settings), micRequested: mic && mic.requested ? AutoSync.settingsLine(Object.assign({}, mic.requested, { latency: mic.requested.latency && mic.requested.latency.ideal })) : null, micRetried: mic ? String(mic.retried || false) : null, micProcessing: !!(mic && mic.processing), spreadMs: rnd(R.spreadMs), claimSource: b.claim || null,

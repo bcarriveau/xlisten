@@ -1,3 +1,10 @@
+## 0.6.16 — allow low-claim car calibration after refresh
+
+- 0.6.15 Android Auto field test: 403.1 / 405.1 ms capture loops, 16/16 bursts, applied 405 ms total, user reported synchronized. Refresh then falsely refused Step 2 when the browser claim was below 90 ms.
+- Remove Step 2 low-claim gate and post-test latency-class rejection. Compare pre/post claims directly; retain >40 ms pre/post change guard, device-event checks, required baseline, mic configuration match, signal agreement and plausibility limits. Capture-loop math, baseline keys, Step 1 and default hint unchanged.
+- Bound +micheld diagnostic suffix and display applied verified total accurately.
+- Regression tests use the 405 ms field example, 50 ms and 89/91 ms claims and a large claim change. Physical repeatability pending.
+
 ## 0.6.15 — vehicle audio routing diagnostics and cancellation
 
 - Android Auto field tests: normal interactive music played, but standalone chirps were silent even without mic access. Manual offsets varied across sessions (interactive +360 / +445 ms; balanced +265 / about +500 ms). No claim that these are absolute physical delays.

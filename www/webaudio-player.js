@@ -353,7 +353,7 @@
       const ct = this.ctx.currentTime;
       if (this._micHold) {   // microphone open: never use the browser's claim
         const lat = this._verified != null ? this._verified : (this._micHold.claim != null ? this._micHold.claim : (this._claimLat || 0));
-        this.claimAt = this.perfNow(); this.audibleLatency = lat; this.clockPath += "+micheld"; return ct - lat;
+        this.claimAt = this.perfNow(); this.audibleLatency = lat; if (!this.clockPath.endsWith("+micheld")) this.clockPath += "+micheld"; return ct - lat;
       }
       this._followCtxTime();                                       // updates _claimLat (and the lock / stored paths as before)
       if (this._claimLat != null) { const t = this.perfNow(), l = this._ring[this._ring.length - 1]; if (!l || t - l.t >= 150) { this._ring.push({ t, ms: this._claimLat * 1000 }); if (this._ring.length > 400) this._ring.shift(); } }
