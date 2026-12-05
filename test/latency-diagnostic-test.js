@@ -33,7 +33,7 @@ assert.strictEqual(node("calmsg").parent,"calstep1");
 assert(node("calgo").disabled && !node("calmicbtn").disabled && node("calredo1").hidden);
 ui.busy(false);
 assert(!node("calgo").disabled && !node("calmicbtn").disabled && !node("calredo1").hidden);
-ui.setMode("own");ui.busy(true);
+ui.setMode("own");node("calgo")._confirmPending=true;ui.busy(true);assert(!node("calgo")._confirmPending);
 assert.strictEqual(node("calprog").parent,"calstep2");
 assert(node("calmicbtn").disabled && !node("calgo").disabled);
 console.log("latency diagnostic storage and UI wiring: PASS");

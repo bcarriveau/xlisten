@@ -30,22 +30,34 @@
   .hint { font-size:.85rem; opacity:.7; text-align:center; max-width:420px; }
   #calgo { width:100%; margin-top:10px; padding:12px; border-radius:10px; border:0; background:#2b5fd9; color:#fff; font-size:1.05rem; font-weight:600; }
   #calgo.busy { background:#6b2b2b; }
+  #calgo.confirm { background:#087b3d; color:white; font-weight:800; }
+  .sessionwarning { background:#35290e; color:#ffe49a; border:2px solid #e8b84c; border-radius:12px; padding:12px; font-size:1rem; font-weight:750; line-height:1.4; }
+  #syncdialog { width:min(360px,calc(100% - 48px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:2px solid #47e07a; border-radius:20px; background:#151c33; color:#fff; padding:22px; text-align:center; }
+  #syncdialog::backdrop { background:rgba(0,0,0,.78); }
+  #syncdialog h2 { color:#7be39b; font-size:1.5rem; margin:0 0 12px; }
+  #syncdialog button { width:100%; min-height:54px; background:#087b3d; color:white; font-size:1.1rem; font-weight:800; border:0; border-radius:12px; margin-top:12px; }
   #calmsg { margin:8px 0 0; min-height:1.2em; text-align:left; opacity:.9; }
   #calmsg.ok { color:#7be39b; } #calmsg.warn { color:#e8cf6b; } #calmsg.bad { color:#ff8a8a; }
   #calmore summary { font-size:.85rem; opacity:.75; margin-top:8px; cursor:pointer; }
   #calprog { height:4px; border-radius:2px; background:#26305a; margin-top:8px; overflow:hidden; display:none; }
   #calprog i { display:block; height:100%; width:0; background:#8ab4ff; transition:width .4s; }
-.calstep{border:1px solid #33406e;border-radius:14px;padding:12px;margin:10px 0}.calstep.locked{opacity:.55}.calhead{display:flex;align-items:center;gap:8px;font-size:1.05rem}.calnum{display:inline-flex;width:30px;height:30px;border-radius:50%;background:#3b4a8a;align-items:center;justify-content:center;font-weight:bold}.calonce{margin-left:auto;font-size:.75rem;opacity:.7}.calinstr{margin:8px 0;font-size:.95rem;line-height:1.35}.calbig{width:100%;min-height:52px;padding:12px;border-radius:12px;border:0;background:#26305a;color:#eef;font-size:1.05rem}.calst{margin:8px 0 0;font-size:.95rem}.calst.ok .calico{color:#6d6}.calst.bad .calico{color:#f86}.calst.run .calico{color:#8ab4ff}.calredo{font-size:.85rem;color:#8ab4ff}#cal3{padding:10px;border-radius:12px;background:#1c2648}#cal3 button{min-height:44px}
+.calstep{border:1px solid #33406e;border-radius:14px;padding:12px;margin:10px 0}.calstep.locked{opacity:.55}.calhead{display:flex;align-items:center;gap:8px;font-size:1.05rem}.calnum{display:inline-flex;width:30px;height:30px;border-radius:50%;background:#3b4a8a;align-items:center;justify-content:center;font-weight:bold}.calonce{margin-left:auto;font-size:.75rem;opacity:.7}.calinstr{margin:8px 0;font-size:.95rem;line-height:1.35}.calbig{width:100%;min-height:52px;padding:12px;border-radius:12px;border:0;background:#26305a;color:#eef;font-size:1.05rem}.calst{margin:8px 0 0;font-size:.95rem}.calst.ok .calico{color:#6d6}.calst.bad .calico{color:#f86}.calst.run .calico{color:#8ab4ff}.calredo{font-size:.85rem;color:#8ab4ff}
 </style>
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
   <div id="track">Not connected</div>
   <button id="go">Tap to<br>listen</button>
+  <dialog id="syncdialog" aria-labelledby="synctitle" aria-describedby="syncwarning">
+    <h2 id="synctitle">✓ Synchronization confirmed!</h2>
+    <p id="synctotal"></p>
+    <div class="sessionwarning" id="syncwarning">KEEP THIS PAGE OPEN.<br><br>Refresh, stop listening or reconnect your audio?<br><strong>RUN STEP 2 AGAIN.</strong><br><br>Step 1 stays saved.</div>
+    <button id="syncdismiss" type="button" autofocus>Got it — enjoy the show!</button>
+  </dialog>
 
   <div class="card" id="timing">
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
-    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The phone only estimates a Bluetooth speaker&rsquo;s or car&rsquo;s delay, so those may need a few tens of ms either way. When it sounds right, tap <b>Sounds right, confirm</b>: Web Audio holds that timing for this listening session. Refresh or reconnect your audio? Run Step 2 again.</p>
+    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The phone only estimates a Bluetooth speaker&rsquo;s or car&rsquo;s delay, so those may need a few tens of ms either way. When it sounds right, confirm the timing for this listening session. Refresh or reconnect your audio? Run Step 2 again.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
     <div id="offpanel">
       <div id="offbar" aria-hidden="true"><i id="offtick"></i><i id="offdot"></i></div>
@@ -69,14 +81,14 @@
       <div class="calstep" id="calstep2">
         <div class="calhead"><span class="calnum">2</span><b>Bluetooth / car</b><span class="calonce">each session</span></div>
         <p class="calinstr">Turn Bluetooth back on or reconnect Android Auto / CarPlay, start the show, then tap Step 2.</p>
-        <p class="calinstr"><b>Important:</b> Keep this page open. If you refresh, stop and restart listening, or reconnect your audio, run Step 2 again. Step 1 stays saved on this phone.</p>
+        <p class="sessionwarning">KEEP THIS PAGE OPEN.<br>If you refresh, stop and restart listening, or reconnect your audio, run Step 2 again. Step 1 stays saved on this phone.</p>
         <button id="calgo" type="button" class="calbig">Step 2: Auto-sync Bluetooth / car</button>
         <div id="calprog"><i></i></div>
         <p class="calst" id="cal2st"><span class="calico">○</span> <span id="cal2txt">Do step 1 first.</span></p>
         <p id="calmsg" class="hint"></p>
         <div class="row" id="calact" hidden><button type="button" id="calagain">Try again</button><button type="button" id="calundo">Undo</button></div>
       </div>
-      <div id="cal3" class="calst" hidden>Listen to the lights. Sounds right? <button type="button" id="calremember">Confirm synchronization</button> <a href="#" id="calundo3">Undo</a></div>
+
       <details id="caldetails"><summary>Details (numbers, method, recording)</summary>
         <p class="hint" style="margin:8px 0;font-size:.8rem">Plays two kinds of beeps and times them with the microphone&rsquo;s own capture clock; Bluetooth is compared with this phone&rsquo;s own speaker (step 1). If Chrome&rsquo;s own estimate is already right nothing changes; otherwise the measured delay is held for this listening session. Confirming does not save the vehicle timing across refreshes. <b>Car:</b> measure again whenever you start a new listening session or reconnect. The microphone is used for about 20&ndash;40 seconds; nothing is recorded or sent anywhere.</p>
         <pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre><div class="row" style="margin-top:8px"><button type="button" id="calwav" disabled>Save last mic recording (WAV)</button> <a href="mic-test.html" id="miclink" style="margin-left:10px;font-size:.85rem">Open the microphone test page</a></div><p class="hint" id="calwavmsg" style="margin:4px 0 0;font-size:.75rem">Saves the raw microphone recording of the last Auto-sync run to this phone&rsquo;s Downloads so it can be analyzed. Nothing is uploaded.</p>
@@ -312,26 +324,45 @@
   // are deliberately not read or written; the independent phone baseline stays saved.
   let calRouteId = null;
   const appliedClaimMs = () => (wap && wap.audibleLatency != null ? Math.round(wap.audibleLatency * 1000) : (wap ? null : 0));
+  function step2ConfirmButton(pending) {
+    const b = $("calgo"); b._confirmPending = !!pending;
+    b.classList.toggle("confirm", !!pending);
+    b.textContent = pending ? "✓ Sounds right — confirm synchronization" : "Step 2: Auto-sync Bluetooth / car";
+  }
+  function showSyncPopup(total) {
+    const d = $("syncdialog");
+    $("synctotal").textContent = total == null ? "Timing confirmed for this listening session." : "Timing confirmed for this session — " + total + " ms.";
+    if (d.open) return;
+    try { if (typeof d.showModal === "function") { d.showModal(); return; } } catch (e) {}
+    window.alert("Synchronization confirmed! KEEP THIS PAGE OPEN. If you refresh, stop listening or reconnect your audio, RUN STEP 2 AGAIN. Step 1 stays saved.");
+  }
+  function closeSyncPopup() { const d = $("syncdialog"); if (d.open && typeof d.close === "function") d.close(); }
+  $("syncdismiss").addEventListener("click", closeSyncPopup);
   async function verifyNow() {
-    if (!wap) return false;
-    if (!on || (cal && cal.busy)) { routeMsg("Start listening and finish calibration first."); return false; }
-    const applied = appliedClaimMs(); if (applied == null) { routeMsg("Start listening first, then confirm when it sounds right."); return false; }
+    if (!on || (cal && cal.busy)) { routeMsg("Start listening and finish calibration first."); calMsg("Start listening and finish calibration first.", "warn"); return false; }
+    const applied = appliedClaimMs(); if (applied == null) { routeMsg("Start listening first, then confirm when it sounds right."); calMsg("No current timing to confirm yet.", "warn"); return false; }
     const total = applied + curOff();
-    wap.setVerifiedMs(total, "Sounds right, confirmed for this session");
-    setOff(0, "Confirmed: manual change folded into the verified total");
-    calRouteId = curRoute ? curRoute.id : null;
+    if (wap) {
+      wap.setVerifiedMs(total, "Sounds right, confirmed for this session");
+      setOff(0, "Confirmed: manual change folded into the verified total");
+      calRouteId = curRoute ? curRoute.id : null;
+    }
     tlog.event("confirmed by ear: verified total " + total + " ms (session only; repeat Step 2 after refresh or reconnect)");
     routeMsg("Synchronization confirmed for this session (" + total + " ms). Keep this page open. Repeat Step 2 after refresh or reconnect.");
-    $("cal3").hidden = true;
+    step2ConfirmButton(false); $("calact").hidden = true;
+    calUndoFn = null; calPrev = null;
     stepSt(2, "ok", "Synchronization confirmed — " + total + " ms. Repeat Step 2 after refresh or reconnect.");
+    calMsg("Confirmed for this session. Keep this page open.", "ok");
+    showSyncPopup(wap ? total : null);
     return true;
   }
-  $("offverify").addEventListener("click", () => { verifyNow().catch(() => {}); });
+  function confirmClick() { verifyNow().catch((e) => { calMsg("Could not confirm timing: " + e, "bad"); routeMsg("Could not confirm timing. Try again."); }); }
+  $("offverify").addEventListener("click", confirmClick);
   function invalidateSessionCalibration(why) {
     if (!wap) return;
     wap.releaseVerified(why); calRouteId = null; setOff(0, why);
     calUndoFn = null; calPrev = null;
-    $("cal3").hidden = true; $("calact").hidden = true;
+    step2ConfirmButton(false); closeSyncPopup(); $("calact").hidden = true;
     stepSt(2, "todo", "Run Step 2 for this listening session.");
     calMsg("", "");
     routeMsg("Audio session changed. Run Step 2 again. Step 1 stays saved.");
@@ -553,6 +584,7 @@
     calQuietUntil = Date.now() + 15000;
     const isMic = calMode === "mic";
     $("calmicbtn").textContent = on && isMic ? "Cancel Step 1" : "Step 1: measure this phone";
+    $("calgo")._confirmPending = false; $("calgo").classList.toggle("confirm", false);
     $("calgo").textContent = on && !isMic ? "Cancel Step 2" : "Step 2: Auto-sync Bluetooth / car";
     $("calmicbtn").classList.toggle("busy", on && isMic);
     $("calgo").classList.toggle("busy", on && !isMic);
@@ -561,7 +593,7 @@
     $("calprog").style.display = on ? "block" : "none";
     if (on) {
       placeCalProgress(calMode);
-      $("calredo1").hidden = true; $("calact").hidden = true; $("cal3").hidden = true;
+      $("calredo1").hidden = true; $("calact").hidden = true;
       if (isMic) stepSt(2, "todo", "Finish step 1 first.");
       stepSt(isMic ? 1 : 2, "run", "Measuring… keep the phone still and quiet (about 20–40 s).");
     } else {
@@ -591,7 +623,7 @@
       if (!R.ok || !dec) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure it reliably (" + why + "). Nothing was changed."; return; }
       const dm = (v) => (v > 0 ? "+" : "") + Math.round(v), call = dec.callMode ? " The phone switched to call mode while the microphone was open, so check it by ear." : "";
       if (R.confirmed) { $("calact").hidden = true; $("calmsg").className = "hint ok"; $("calmsg").textContent = "Chrome\u2019s estimate is already right, nothing changed. Measured " + Math.round(dec.totalMs) + " ms; Chrome said " + Math.round(dec.compareClaimMs != null ? dec.compareClaimMs : dec.preClaimMs) + (dec.compareClaimMs != null ? " ms after the microphone closed (" : " ms before the microphone opened (") + dm(dec.claimDiffMs) + " ms apart)." + call; return; }
-      if (R.applied) { calUndoFn = R.undo; $("calundo").hidden = !R.undo; $("calmsg").className = "hint " + (R.level === "high" ? "ok" : "warn"); $("calmsg").textContent = "Measured " + Math.round(dec.totalMs) + " ms of delay; " + (dec.noCompare ? "no Chrome Bluetooth reading to compare yet (it will be compared once the show plays on Bluetooth)" : "Chrome said " + (dec.compareClaimMs != null ? Math.round(dec.compareClaimMs) + " ms after the test" : dec.preClaimMs == null ? "nothing usable" : Math.round(dec.preClaimMs) + " ms")) + (dec.claimDiffMs == null ? "" : " (" + dm(dec.claimDiffMs) + " ms apart)") + ". The player now holds " + R.appliedTotalMs + " ms for this speaker. Check by ear against the lights; if it sounds right tap \u201cSounds right, confirm\u201d (Timing box); Undo goes back. Keep this page open. Repeat Step 2 after refresh or reconnect." + call; return; }
+      if (R.applied) { calUndoFn = R.undo; $("calundo").hidden = !R.undo; $("calmsg").className = "hint " + (R.level === "high" ? "ok" : "warn"); $("calmsg").textContent = "Measured " + Math.round(dec.totalMs) + " ms of delay; " + (dec.noCompare ? "no Chrome Bluetooth reading to compare yet (it will be compared once the show plays on Bluetooth)" : "Chrome said " + (dec.compareClaimMs != null ? Math.round(dec.compareClaimMs) + " ms after the test" : dec.preClaimMs == null ? "nothing usable" : Math.round(dec.preClaimMs) + " ms")) + (dec.claimDiffMs == null ? "" : " (" + dm(dec.claimDiffMs) + " ms apart)") + ". The player now holds " + R.appliedTotalMs + " ms for this speaker. Check by ear against the lights; if it sounds right tap the green confirmation button in Step 2; Undo goes back. Keep this page open. Repeat Step 2 after refresh or reconnect." + call; return; }
       if (R.advisory) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Measured " + Math.round(dec.totalMs) + " ms of delay (Chrome said " + (dec.preClaimMs == null ? "?" : Math.round(dec.preClaimMs)) + " ms). Nothing was changed."; return; }
       return;
     }
@@ -727,19 +759,17 @@
     } else if (base) { if (!R || mode !== "mic") { const t = $("calmicnow").textContent; stepSt(1, "ok", /saved/i.test(t) ? "Done on this phone." : t || "Done on this phone."); } }
     else stepSt(1, "todo", "Not done yet.");
     if (!R || mode === "mic") { if (!$("cal2st").classList.contains("ok")) stepSt(2, step1Needed() ? "todo" : "todo", step1Needed() ? "Do step 1 first." : "Run Step 2 for this listening session."); return; }
-    $("cal3").hidden = true;
+    step2ConfirmButton(false);
     if (R.error === "cancelled") return stepSt(2, "todo", "Cancelled.");
     const dec = R.capDecision;
-    if (R.applied && dec) { stepSt(2, "ok", "Timing adjusted — " + Math.round(R.appliedTotalMs) + " ms. Check against the lights. Repeat Step 2 after refresh or reconnect."); $("cal3").hidden = false; return; }
-    if (R.confirmed) { stepSt(2, "ok", "Timing already close. Check against the lights. Repeat Step 2 after refresh or reconnect."); $("cal3").hidden = false; return; }
-    if (R.applied) { stepSt(2, "ok", "Timing adjusted."); $("cal3").hidden = false; return; }
+    if (R.applied && dec) { stepSt(2, "ok", "Timing adjusted — " + Math.round(R.appliedTotalMs) + " ms. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
+    if (R.confirmed) { stepSt(2, "ok", "Timing already close. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
+    if (R.applied) { stepSt(2, "ok", "Timing adjusted."); step2ConfirmButton(true); return; }
     if (R.outputChanged) return stepSt(2, "bad", "Output changed after the test, run Step 2 again.");
     if (R.needBaseline) return stepSt(2, "bad", "Do step 1 first (once on this phone).");
     stepSt(2, "bad", "Didn\u2019t work: " + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + ". Tap Step 2 again.");
   }
   $("calredo1").addEventListener("click", (e) => { e.preventDefault(); startCal("mic"); });
-  $("calremember").addEventListener("click", () => { verifyNow().catch(() => {}); });
-  $("calundo3").addEventListener("click", (e) => { e.preventDefault(); $("calundo").click(); $("cal3").hidden = true; stepSt(2, "todo", "Undone. Tap Step 2 to measure again."); });
   function startCal(mode, fell) {
     if (cal && cal.busy) { cal.abort(); return; }
     if (vehicleTest) { stopVehicleAudio("calibration requested"); }
@@ -769,12 +799,12 @@
       }
       window.__xlLastCal = R; if (fell && R.debug) R.debug.fellBackFrom = fell; calReadout(R); if (mode === "mic") showMicResult(R); else showResult(R, mode); calUi(R, mode); }, (e) => { calBusy(false); stepSt(mode === "mic" ? 1 : 2, "bad", "Auto-sync failed: " + e); calMsg("Auto-sync failed: " + e, "bad"); });
   }
-  $("calgo").addEventListener("click", () => startCal("auto"));
+  $("calgo").addEventListener("click", () => { if ($("calgo")._confirmPending && !(cal && cal.busy)) confirmClick(); else startCal("auto"); });
   $("calbeeps").addEventListener("click", () => startCal("own"));
   $("callisten").addEventListener("click", () => startCal("listen"));
   $("calmicbtn").addEventListener("click", () => startCal("mic")); micNow(); setTimeout(() => calUi(), 0);
   $("calagain").addEventListener("click", () => startCal("auto"));
-  $("calundo").addEventListener("click", () => { if (calUndoFn) { const f = calUndoFn; calUndoFn = null; f(); calMsg("Back to what you had before Auto-sync.", "ok"); $("calundo").hidden = true; tlog.event("Auto-sync result undone (user)"); return; } if (calPrev != null) { setOff(calPrev, "auto-sync undo"); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
+  $("calundo").addEventListener("click", () => { step2ConfirmButton(false); stepSt(2, "todo", "Undone. Tap Step 2 to measure again."); if (calUndoFn) { const f = calUndoFn; calUndoFn = null; f(); calMsg("Back to what you had before Auto-sync.", "ok"); $("calundo").hidden = true; tlog.event("Auto-sync result undone (user)"); return; } if (calPrev != null) { setOff(calPrev, "auto-sync undo"); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
   // ---- audio route monitoring (session-only calibration) ----
   const routeLatMs = () => (window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null));
   let curRoute = null, routePoll = null, routeCand = null;

@@ -1,3 +1,10 @@
+## 0.6.18 — visible Step 2 confirmation
+
+- After a successful Step 2, its existing blue button becomes a green confirmation button. No separate lower confirmation block or scrolling to the manual controls. Try again and Undo remain available before confirmation.
+- Both the Step 2 button and manual confirmation show a modal acknowledgement with a high-contrast, bold repeat-Step-2 warning and a Got it button. Confirmation never stops or restarts music.
+- Reset/cancel/new measurement restore the blue measurement button; detected session invalidation closes stale success dialogs. Confirmation errors are visible rather than silently swallowed.
+- No changes to calibration math, stored phone baseline or audio session policy. Software UI/state tests; phone rendering still needs verification.
+
 ## 0.6.17 — clarify session-only calibration
 
 - Step 2 required after refresh, stop/restart, or detected audio reconnection. Step 1 baseline stays saved per audio configuration.
