@@ -590,6 +590,7 @@
             } else {
               this._trace("offset-applied");
               this.d.setOffsetMs(R.offsetMs);
+              R.applied = true;
               R.routeSig = AutoSync.routeSig(mic && mic.outLabels, rt.before.med);
               // 0.6.8: nothing is stored per output by Auto-sync (verified timing is session-only)
               R.debug.appliedMs = R.offsetMs;

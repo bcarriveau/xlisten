@@ -1,3 +1,9 @@
+## 0.6.21 — successful standard-player measurements are not failures
+
+- Accepted no-correction measurements with the recommended offset already active now display "Already in sync — no adjustment needed", followed by the existing settling countdown and confirmation.
+- Advisory measurements that recommend a different offset report measurement complete, not applied; they do not falsely claim synchronization. Actual legacy offset application now explicitly marks the result applied.
+- Failed, cancelled and route-changed measurements remain failures. No change to calibration thresholds, engine selection, or default measure-only legacy policy.
+
 ## 0.6.20 — truthful Step 1 status on desktop and fallback engines
 
 - Distinguish actual saved baseline from the legacy permission to proceed without one. An unmeasured optional baseline displays "Not measured — optional for this playback mode", never a completed check mark or Redo link.
