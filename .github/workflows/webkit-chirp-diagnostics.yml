@@ -1,0 +1,38 @@
+name: WebKit chirp diagnostics
+on:
+  push:
+    branches: ["diagnostic/safari-webkit"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac-webkit:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install webkit
+      - run: node test/webkit-chirp-test.js
+  mobile-simulation:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            engine: webkit
+          - os: ubuntu-24.04
+            engine: chromium
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save --package-lock=false playwright@1.51.1 ws@8.18.0
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: node test/mobile-browser-sim.js ${{ matrix.engine }}
