@@ -1,3 +1,10 @@
+## 0.6.17 — clarify session-only calibration
+
+- Step 2 required after refresh, stop/restart, or detected audio reconnection. Step 1 baseline stays saved per audio configuration.
+- Replace Remember this with confirmation for this session. Web Audio no longer saves or restores vehicle profiles (old profiles left untouched but ignored); named and unnamed outputs use the same session policy.
+- Keep calibration through songs and visibility changes; clear on stop, audio clock reset, manual compensation reset or detected device change outside the mic quiet window. No claim-magnitude route inference for invalidation. Undetected reconnects still require manual Step 2.
+- Capture math unchanged; legacy element-player manual offsets unchanged. Software tests only; physical repeatability pending.
+
 ## 0.6.16 — allow low-claim car calibration after refresh
 
 - 0.6.15 Android Auto field test: 403.1 / 405.1 ms capture loops, 16/16 bursts, applied 405 ms total, user reported synchronized. Refresh then falsely refused Step 2 when the browser claim was below 90 ms.

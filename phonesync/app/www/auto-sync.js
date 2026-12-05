@@ -591,7 +591,7 @@
               this._trace("offset-applied");
               this.d.setOffsetMs(R.offsetMs);
               R.routeSig = AutoSync.routeSig(mic && mic.outLabels, rt.before.med);
-              // 0.6.8: nothing is stored per output by Auto-sync (only "Sounds right, remember this" stores a verified value)
+              // 0.6.8: nothing is stored per output by Auto-sync (verified timing is session-only)
               R.debug.appliedMs = R.offsetMs;
             }
           }
@@ -754,7 +754,7 @@
         return;
       }
       if (typeof d.applyVerified === "function") {
-        try { const u = d.applyVerified(dec.applyTotalMs, { measuredMs: dec.totalMs, noCompare: dec.noCompare || null, preClaimMs: dec.preClaimMs, postClaimMs: dec.postClaimMs, compareSrc: dec.compareSrc || null, diffMs: dec.claimDiffMs, differentialMs: dec.differentialMs, callMode: !!dec.callMode, level: dec.level }); R.undo = typeof u === "function" ? u : null; R.applied = true; R.appliedTotalMs = dec.applyTotalMs; this._log(line + " -> APPLIED as the verified total " + dec.applyTotalMs + " ms (calibrated mode, this session; 'Sounds right' keeps it)"); }
+        try { const u = d.applyVerified(dec.applyTotalMs, { measuredMs: dec.totalMs, noCompare: dec.noCompare || null, preClaimMs: dec.preClaimMs, postClaimMs: dec.postClaimMs, compareSrc: dec.compareSrc || null, diffMs: dec.claimDiffMs, differentialMs: dec.differentialMs, callMode: !!dec.callMode, level: dec.level }); R.undo = typeof u === "function" ? u : null; R.applied = true; R.appliedTotalMs = dec.applyTotalMs; this._log(line + " -> APPLIED as the verified total " + dec.applyTotalMs + " ms (calibrated mode, this session; repeat Step 2 after refresh or reconnect)"); }
         catch (e) { R.applied = false; R.reasons.push("could not apply: " + e); this._log(line + " -> not applied (" + e + ")"); }
       } else { R.advisory = true; R.suggestedTotalMs = dec.applyTotalMs; this._log(line + " -> advisory only (nothing applied): suggested verified total " + dec.applyTotalMs + " ms"); }
     }

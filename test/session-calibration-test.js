@@ -1,0 +1,11 @@
+const assert=require("assert"),fs=require("fs");
+const h=fs.readFileSync(__dirname+"/../www/index.html","utf8");
+assert(!/restoreVerified|unnamedTick|saveUnnamed|verPut/.test(h));
+assert(h.includes("If you refresh, stop and restart listening, or reconnect your audio, run Step 2 again."));
+assert(h.includes("Step 1 stays saved"));
+const nodes={};const $=id=>nodes[id]||(nodes[id]={hidden:false,addEventListener(){}});
+let total=421, offset=3, status="", msg="";
+const w={audibleLatency:.421,setVerifiedMs(v){total=v;},releaseVerified(){total=null;}};
+const body=h.slice(h.indexOf("  let calRouteId = null;"),h.indexOf("  function undoCal("));
+const ui=new Function("$","wap","setOff","curOff","stepSt","routeMsg","calMsg","tlog", "let on=true,cal=null,curRoute=null,calUndoFn=null,calPrev=null;"+body+";return {verifyNow,invalidateSessionCalibration};")($,w,v=>offset=v,()=>offset,(n,k,t)=>status=t,t=>msg=t,()=>{},{event(){}});
+(async()=>{assert(await ui.verifyNow());assert.strictEqual(total,424);assert.strictEqual(offset,0);assert(status.includes("after refresh or reconnect"));ui.invalidateSessionCalibration("test");assert.strictEqual(total,null);assert.strictEqual(offset,0);assert(status.includes("Run Step 2"));assert(msg.includes("Step 1 stays saved"));assert(h.includes('invalidateSessionCalibration("listening stopped")'));assert(h.includes('invalidateSessionCalibration("audio output changed")'));assert(!h.includes("keepVer"));console.log("session calibration policy: PASS");})().catch(e=>{console.error(e);process.exit(1);});
