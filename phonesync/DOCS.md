@@ -165,7 +165,7 @@ Minus (−) means the phone plays later (the sound is early).
   If the phone is **ahead** of the radio (the radio sounds later), enter a **negative** number (phones play later); if the phone is **behind**,
   a positive one. Start at 0 and move in steps of 20-40 ms. PulseMesh calls the same thing a source "playback offset" (they suggest starting around 80 ms because
   phones tend to run ahead of a Pi sound card or FM chain). Every phone gets it automatically; per-phone Bluetooth tuning is on top of it.
-- Auto-sync (Beta) can apply a capture-based measured total; the standard player may be advisory. See section 7.
+- Auto-sync can apply a capture-based measured total; the standard player may be advisory. See section 7.
 
 ## 6. Microphone test (does this phone hear its own beeps?)
 Open `/mic-test.html` on the local secure player address (not the restricted public listener) (use the **https** one, port 8443, otherwise the browser refuses the microphone). It is also linked under *Details* in the Auto-sync box. It does not use the show, the sync engine or any offset, and nothing is uploaded or applied. Run in this order and press **Copy report** / **Download WAV** on each result:
@@ -178,7 +178,7 @@ Test signals: the short sweep Auto-sync uses today, a longer low sweep and a cod
 
 ## 7. Measuring a Bluetooth speaker or car (Chrome on Android)
 
-Open **Auto-sync (Beta)** under Timing. Use trusted HTTPS and park before calibration.
+**Auto-sync** is expanded by default under Timing. Use trusted HTTPS and park before calibration.
 
 1. **Step 1: measure this device.** Disconnect Bluetooth/Android Auto/CarPlay and use the phone speaker. The baseline stays saved for that configuration.
 2. Reconnect the car or speaker, start listening and tap **Step 2: Auto-sync Bluetooth / car**. Two independent signals estimate total output delay. The player may apply the measured total or leave already-close timing unchanged.

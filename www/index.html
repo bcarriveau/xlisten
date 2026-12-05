@@ -72,7 +72,7 @@
       </div>
       <div class="row" style="margin-top:8px"><button type="button" id="offreset">Reset to 0</button><button type="button" id="offverify">Sounds right, confirm</button></div>
     </div>
-    <details id="calbeta" style="margin-top:12px"><summary style="cursor:pointer;opacity:.8">Auto-sync (Beta)</summary>
+    <details id="calbeta" open style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Auto-sync</summary>
     <div id="cal">
       <p class="hint" style="margin:8px 0">Lets the phone measure how late your Bluetooth speaker or car plays, so the music lines up with the lights. Two steps; step 1 once per audio configuration.</p>
       <div class="calstep" id="calstep1">
@@ -671,7 +671,7 @@
     if (R.advisory && timingAlreadyClose(R)) { calMsg("Already in sync — no adjustment needed (measured " + sgn(Math.round(R.measuredMs)) + " ms). Check against the lights.", "ok"); $("calact").hidden = false; return; }
     if (R.advisory) {   // 0.6.7: Auto-sync only measures; the timing is never changed by it
       $("calmsg").className = "hint warn";
-      $("calmsg").textContent = "Beta, measure only: this phone and speaker look about " + sgn(Math.round(R.suggestedMs == null ? R.offsetMs : R.suggestedMs)) + " ms off (" + (R.level === "high" ? "high" : "medium") + " confidence). Nothing was changed. Use the + and \u2212 buttons and your ears (one drum hit = in sync)." + (R.reasons && R.reasons[0] && R.level !== "high" ? " " + R.reasons[0] + "." : "");
+      $("calmsg").textContent = "Measurement only: this phone and speaker look about " + sgn(Math.round(R.suggestedMs == null ? R.offsetMs : R.suggestedMs)) + " ms off (" + (R.level === "high" ? "high" : "medium") + " confidence). Nothing was changed. Use the + and \u2212 buttons and your ears (one drum hit = in sync)." + (R.reasons && R.reasons[0] && R.level !== "high" ? " " + R.reasons[0] + "." : "");
       $("calact").hidden = true; return;
     }
     $("calundo").hidden = false; calPrev = R.previousOffsetMs;

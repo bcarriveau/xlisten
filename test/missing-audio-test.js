@@ -1,0 +1,25 @@
+const assert=require("assert"), fs=require("fs");
+const {PhoneSyncClient}=require("../www/sync-engine.js");
+const h=fs.readFileSync(__dirname+"/../www/index.html","utf8");
+(async()=>{
+let now=1000,status=404,probes=0,mode="",loads=0;
+const a={readyState:0,paused:true,playbackRate:1,error:null,load(){loads++;},pause(){}};
+const c=new PhoneSyncClient({audio:a,now:()=>now,wsUrl:"fake",audioProbeFetch:async(url,init)=>{assert.strictEqual(init.method,"HEAD");assert.strictEqual(init.cache,"no-store");probes++;return {status,ok:status===200};},onStatus:s=>mode=s.mode});
+c.state={file:"Missing Song.mp3",playing:true};c.showPosition=()=>1;c._tick();
+a.error={code:4};c._tick();
+for(let i=0;i<12;i++)await null;
+c._tick();assert.strictEqual(mode,"audio-unavailable");assert.strictEqual(probes,1);
+now+=10000;c._tick();assert.strictEqual(c.stats.reanchors,0);assert.strictEqual(loads,1);
+status=200;now+=6000;c._tick();for(let i=0;i<12;i++)await null;
+c._tick();assert.strictEqual(loads,2);assert.strictEqual(mode,"loading");assert.strictEqual(probes,2);
+a.error=null;a.readyState=4;a.duration=30;a.play=()=>{a.paused=false;return Promise.resolve();};
+c._tick();assert.strictEqual(c._audioProbe,null);
+c.state={file:"next.mp3",playing:true};c._tick();assert.strictEqual(loads,3);
+assert(h.includes('id="calbeta" open'));assert(!h.includes("Auto-sync (Beta)"));
+const body=h.slice(h.indexOf("  function resetUserTiming()"),h.indexOf('  $("offreset").addEventListener'));
+let reset=0,offset=80,seek=0,msg="";
+const nodes={};const $=id=>nodes[id]||(nodes[id]={});
+const resetFn=new Function("$","cal","wap","invalidateSessionCalibration","setOff","step2ConfirmButton","closeSyncPopup","stepSt","calMsg","routeMsg","client","let calUndoFn=null,calPrev=null;"+body+";return resetUserTiming;")($,null,{},()=>{reset++;offset=0},v=>offset=v,()=>{},()=>{},()=>{},()=>{},v=>msg=v,{resync(){seek++;}});
+resetFn();assert.strictEqual(reset,1);assert.strictEqual(offset,0);assert.strictEqual(seek,1);assert(msg.includes("Step 1 stays saved"));
+console.log("Missing audio recovery, reset and expanded Auto-sync: PASS");
+})().catch(e=>{console.error(e);process.exit(1);});
