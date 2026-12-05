@@ -230,6 +230,12 @@ class App:
         atomic_json(self.path, self.state)
     def run(self, host, playlists):
         try:
+            # Check the actual destination mount before requesting any audio.
+            try:
+                with tempfile.NamedTemporaryFile(dir=self.music, prefix=".xlisten-write-check-"):
+                    pass
+            except OSError as e:
+                raise RuntimeError(f"Cannot write to HA music folder {self.music}. Check the add-on storage permissions and restart it after updating. ({e.strerror})") from e
             fpp = FPP(host)
             files, warnings = fpp.plan(playlists)
             with self.lock:

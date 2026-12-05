@@ -1,5 +1,5 @@
 name: FPP Phone Sync
-version: "0.6.24"
+version: "0.6.25"
 slug: phonesync
 description: >-
   Local PulseMesh-style phone audio for Falcon Player shows. Serves the show
@@ -22,9 +22,9 @@ panel_title: xListen setup
 panel_icon: mdi:playlist-music
 panel_admin: true
 map:
-  - ssl
-  - media
-  - share
+  - ssl:ro
+  - media:rw
+  - share:rw
 options:
   music_dir: /media/phonesync
   http_enabled: true

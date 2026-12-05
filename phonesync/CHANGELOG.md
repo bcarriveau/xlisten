@@ -1,3 +1,9 @@
+## 0.6.25 — preview: writable HA music storage
+
+- Mount media and share read-write so the importer can create and atomically publish audio files in the configured music directory. Keep SSL certificates read-only.
+- Check destination writability before contacting FPP for an import; report a clear storage-permission error instead of attempting a download.
+- Add a packaging regression check for the importer’s required writable mounts.
+
 ## 0.6.24 — preview: support FPP chunked audio downloads
 
 - Use FPP `/api/files/Music` `sizeBytes` as the expected download length; FPP's normal download route can omit Content-Length. If the header exists, require it to agree with the listing.
