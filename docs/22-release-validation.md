@@ -39,6 +39,15 @@ node test/step1-status-test.js
 
 Use Safari/default engine on an iPhone, then test Bluetooth, wired CarPlay, wireless CarPlay over cellular, screen lock and track changes. On Android, test wireless Android Auto over cellular in a real vehicle. For both platforms, record route, network, browser/device, calibration Details, timing log and audible comparison against the lights. Preserve the speaker baseline for a fixed audio configuration; repeat Step 2 after refresh or reconnect. No additional adjustments should be made while driving.
 
+## Future enhancement — looping pre-show calibration sequence
+
+Planned, not implemented (December 5, 2026). Create an xLights sequence with matching audio and run it on a repeating FPP pre-show playlist before the main show. Give visitors time to scan the QR code, start listening, and complete Auto-sync Steps 1 and 2 while parked.
+
+- Use mostly static lighting with an easy-to-see prop pulse synchronized to a distinct drumbeat or other repeatable audio marker, so visitors can check and fine-tune timing against the lights.
+- Include the sequence's audio in the normal xListen music import/storage workflow.
+- Keep the setup loop running until the main show starts. Verify the transition into the main playlist retains the session's confirmed timing without requiring recalibration or manual restart.
+- Keep this optional and separate from normal calibration and playback. Finish Android and Apple browser compatibility work first; sequence duration, music, props and exact scheduling remain to be decided.
+
 ## Screenshots
 
 See [image provenance and regeneration](images/README.md). Do not publish actual visitor names, public addresses, tokens or private diagnostic information in screenshots. The reference SVGs are illustrations, not evidence of successful real-device testing.
