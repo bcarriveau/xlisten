@@ -45,6 +45,21 @@
   // normal: echoCancellation / noiseSuppression / autoGainControl asked as plain false (the browser may silently pick something else).
   // strict: {exact: false} for all three: the browser must meet them or refuse with OverconstrainedError.  A refusal is reported (which constraint)
   // and the call then falls back to the plain request, so the caller can show both what was refused and what was actually granted.
+  // AudioSession is optional. WebKit can retain its voice-call category after the mic closes.
+  // Never request play-and-record explicitly on Android; allow its own capture routing policy.
+  function setAudioSession(type, nav) {
+    try { const n = nav || root.navigator; if (n && n.audioSession) { n.audioSession.type = type; return true; } } catch (_) {}
+    return false;
+  }
+  function prepareCaptureSession(nav) {
+    const n = nav || root.navigator;
+    if (!n) return false;
+    const ua = n.userAgent || "";
+    return (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && n.maxTouchPoints > 1)) && setAudioSession("play-and-record", n);
+  }
+  function stopMicStream(stream) {
+    try { if (stream) for (const track of stream.getTracks()) { try { track.stop(); } catch (_) {} } } catch (_) {}
+  }
   const MIC_BASE = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, latency: { ideal: 0 } };
   async function getMic(extra, strict) {
     const gum = (a) => navigator.mediaDevices.getUserMedia({ audio: a });
@@ -139,7 +154,7 @@
         }
       } catch (e) { T.err = String(e); }
     })();
-    T.stop = () => { stopped = true; try { reader.cancel(); } catch (e) {} try { clone.stop(); } catch (e) {} };
+    T.stop = () => { if (stopped) return; stopped = true; try { const p = reader.cancel(); if (p && p.catch) p.catch(() => {}); } catch (e) {} try { clone.stop(); } catch (e) {} };
     return T;
   }
   // Where the beeps start in the capture-timestamped audio: returns the estimated capture time (performance.now() ms) of the first beep.
@@ -229,6 +244,7 @@
       let stream = null, direct = false, strictInfo = null;
       const strict = !!this.d.micStrict;
       try {
+      try {
         const d0 = await navigator.mediaDevices.enumerateDevices();
         const p0 = d0.some((x) => x.kind === "audioinput" && x.label) ? XL.pickMic(d0) : null;
         if (p0 && p0.deviceId && !p0.btOnly) { const g = await getMic({ deviceId: { exact: p0.deviceId } }, strict); stream = g.stream; strictInfo = g.info; direct = true; }
@@ -243,7 +259,7 @@
         const cur = stream.getAudioTracks()[0], curId = cur && cur.getSettings && cur.getSettings().deviceId;
         if (pick.deviceId && pick.deviceId !== curId && curId !== undefined) {
           const g2 = await getMic({ deviceId: { exact: pick.deviceId } }, strict), s2 = g2.stream; strictInfo = g2.info;
-          stream.getTracks().forEach((t) => t.stop()); stream = s2; note = "using the phone's own microphone";
+          stopMicStream(stream); stream = s2; note = "using the phone's own microphone";
         } else if (pick.btOnly) note = "only a Bluetooth microphone is available: the car/headset may switch to call quality during the test";
       } catch (e) { note = "could not choose a microphone: " + e; }
       const tr = stream.getAudioTracks()[0];
@@ -254,6 +270,7 @@
       }
       const processing = settings.echoCancellation === true || settings.noiseSuppression === true || settings.autoGainControl === true;
       return { stream, note, settings, label: (tr && tr.label) || "", pick, btOut, outLabels, requested: base, retried, processing, strict: strictInfo, report: micReport(strictInfo, settings) };
+      } catch (e) { stopMicStream(stream); throw e; }
     }
     // The track settings as one short line (what Chrome says it really did), for the readout and status.json.
     static settingsLine(st) {
@@ -490,7 +507,7 @@
       this.busy = true; this.aborted = false; this._simMicOpen = false;
       const R = { ok: false, mode, engineName: null, level: "low", applied: false, offsetMs: null, reasons: [], attempts: [] };
       const rt = R.route = { verifiable: true, changed: false, eventsBefore: 0, eventsDuring: 0, why: [] };
-      let mic = null, devHandler = null, phase = "before", micHeld = false;
+      let mic = null, devHandler = null, phase = "before", micHeld = false, captureSession = false;
       const engine0 = this.d.getEngine ? this.d.getEngine() : null; R.engineName = engine0;
       try {
         if (!AutoSync.secure() && !this.d.simRoom) { R.error = "insecure"; R.reasons.push("the microphone needs the secure (https) address"); return R; }
@@ -514,6 +531,7 @@
         if (this._capFlowActive) { R.preClaim = this._preClaim(rt.before, mode === "own"); try { this.d.wap.holdForMic(true); micHeld = true; } catch (e) {} }
         this._say("Allow the microphone when your phone asks", 0.05);
         this._audioSnapshot("calibration before mic");
+        if (!this.d.simRoom) { captureSession = true; prepareCaptureSession(); }
         mic = await this._openMic(); this._check(); this._simMicOpen = true;
         this._audioSnapshot("calibration mic opened");
         R.micNote = mic.note || ""; R.micLabel = mic.label || ""; R.echoCancellation = mic.settings && mic.settings.echoCancellation;
@@ -539,7 +557,9 @@
         phase = "after";
         rt.micEnd = this._micState(mic);          // while it is still open: compared with how it started, in _evalRoute
         // close the microphone BEFORE anything is changed, let the output settle, look at the route again
-        this._closeMic(mic); this._simMicOpen = false; this._mute(false);
+        this._closeMic(mic); this._simMicOpen = false;
+        if (captureSession) setAudioSession("playback");
+        this._mute(false);
         if (micHeld) { try { this.d.wap.holdForMic(false); } catch (e) {} micHeld = false; }
         this._say("Checking the audio output again...", 0.92);
         await sleep(1000); this._check();
@@ -609,9 +629,12 @@
         if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) { R.error = "mic-denied"; R.reasons.push("the microphone is blocked: allow it for this site, then try again"); }
         else if (e && e.name === "NotFoundError") { R.error = "no-mic"; R.reasons.push("no microphone found"); }
       } finally {
-        this._mute(false); this._simMicOpen = false;
+        this._simMicOpen = false;
         try { if (devHandler) navigator.mediaDevices.removeEventListener("devicechange", devHandler); } catch (e) {}
-        this._closeMic(mic); if (micHeld) { try { this.d.wap.holdForMic(false); } catch (e) {} }
+        this._closeMic(mic);
+        if (captureSession) setAudioSession("playback");
+        this._mute(false);
+        if (micHeld) { try { this.d.wap.holdForMic(false); } catch (e) {} }
         if (this._ce) { try { this._ce.pause(); } catch (e) {} this._ce = null; }
         if (this._ownCtx && this.ctx) { try { this.ctx.close(); } catch (e) {} this.ctx = null; this._ownCtx = false; }
         this.busy = false;
@@ -619,7 +642,7 @@
       return R;
     }
     _trace(n) { try { if (this.d.trace) this.d.trace(n); } catch (e) {} }
-    _closeMic(mic) { if (mic) mic.closing = true; this._trace("mic-closed"); try { if (mic && mic.stream) mic.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} }
+    _closeMic(mic) { if (mic) mic.closing = true; this._trace("mic-closed"); stopMicStream(mic && mic.stream); }
 
     // Two readings that agree (within 30 ms) are required.  Take the closest agreeing pair.
     _combine(results, agreeMs) {
@@ -1019,6 +1042,6 @@
     }
   }
 
-  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, getMic, micReport, workletReady, MIC_BASE, get workletLoads() { return workletLoads; } };
+  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, getMic, micReport, workletReady, MIC_BASE, setAudioSession, prepareCaptureSession, stopMicStream, get workletLoads() { return workletLoads; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLAutoSync = api;
 })(typeof self !== "undefined" ? self : this);

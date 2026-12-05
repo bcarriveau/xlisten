@@ -1,3 +1,8 @@
+## 0.6.32 — microphone session cleanup
+
+- Explicitly request capture mode on supported Apple browsers and restore playback mode after calibration or microphone diagnostics, including failed/cancelled tests. Release every capture track and close diagnostic sessions before expensive analysis; close on errors as well. Older browsers without AudioSession remain supported by the existing path.
+- This addresses session cleanup only; physical microphone/Bluetooth routing and legacy iPad calibration remain unverified. No calibration math or offsets changed.
+
 ## 0.6.31 — playback indicator and verified timing button
 
 - Visitor player uses simple Loading audio, Buffering and Playing labels, with separate connection, idle and error messages only when needed. Shows actual HTML audio buffered ranges and track position; Web Audio shows full buffer only once decoded. No timing or transport changes.

@@ -1,0 +1,20 @@
+// Test optional audio session API and release of every mic track on cleanup.
+const assert = require("node:assert/strict");
+const { setAudioSession, prepareCaptureSession, stopMicStream } = require("../www/auto-sync.js");
+const ios = { userAgent:"iPad", audioSession:{type:"playback"} };
+assert.equal(prepareCaptureSession(ios),true);
+assert.equal(ios.audioSession.type,"play-and-record");
+assert.equal(setAudioSession("playback",ios),true);
+assert.equal(ios.audioSession.type,"playback");
+const ipadDesktop = {userAgent:"Macintosh",maxTouchPoints:5,audioSession:{type:"playback"}};
+assert.equal(prepareCaptureSession(ipadDesktop),true);
+const android = {userAgent:"Android Chrome",audioSession:{type:"playback"}};
+assert.equal(prepareCaptureSession(android),false);
+assert.equal(android.audioSession.type,"playback");
+assert.equal(setAudioSession("playback",{}),false);
+assert.equal(setAudioSession("playback",{get audioSession(){throw Error("blocked");}}),false);
+let stopped=0;
+stopMicStream({getTracks:()=>[{stop(){throw Error("track ended");}},{stop(){stopped++;}}]});
+assert.equal(stopped,1);
+stopMicStream(null);
+console.log("Audio session restoration and microphone cleanup: PASS");

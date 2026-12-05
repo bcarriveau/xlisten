@@ -146,22 +146,37 @@
   }
 
   // ------------------------------------------------------------------ opening the microphone and recording
+  let activeSession = null;
   async function openSession() {
     const c = getCtx(), strict = $("mic").value === "strict";
-    let stream, info, how;
+    let stream, info, how, rec, cap;
+    try {
     if (SIM) { const bus = simBus(c); stream = bus.newStream(); /* a fresh stream per session, like getUserMedia */ info = { strict, ok: strict ? true : null, error: null }; }
-    else { const g = await AS.getMic({}, strict); stream = g.stream; info = g.info; }
+    else { AS.prepareCaptureSession(); const g = await AS.getMic({}, strict); stream = g.stream; info = g.info; }
     const tr = stream.getAudioTracks()[0], settings = tr && tr.getSettings ? Object.assign({}, tr.getSettings()) : {};
     if (SIM && SIM.settings) Object.assign(settings, SIM.settings);
     let caps = null; try { caps = tr.getCapabilities ? tr.getCapabilities() : null; } catch (e) {}
     let outs = []; try { const d = await navigator.mediaDevices.enumerateDevices(); outs = d.filter((x) => x.kind === "audiooutput" && x.label).map((x) => x.label); } catch (e) {}
-    const rec = await AS.startRecorder(c, stream), cap = AS.startCaptureTap(stream), maps = { ctx: [], perf: [] };
+    rec = await AS.startRecorder(c, stream); cap = AS.startCaptureTap(stream); const maps = { ctx: [], perf: [] };
     const samp = setInterval(() => { maps.ctx.push(c.currentTime); maps.perf.push(perfNow()); }, 20);
     const lat = []; const latT = setInterval(() => lat.push(outLatency(c)), 100);
     const S = { c, stream, tr, settings, caps, info, rec, cap, maps, lat, outs, label: (tr && tr.label) || "", t0perf: perfNow(), strict,
       end() { clearInterval(samp); clearInterval(latT); try { cap.stop && cap.stop(); } catch (e) {} } };
-    S.close = () => { S.end(); try { rec.stop(); } catch (e) {} try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {} };
+    let closed = false;
+    S.close = () => {
+      if (closed) return; closed = true;
+      S.end(); try { rec.stop(); } catch (e) {}
+      AS.stopMicStream(stream); if (!SIM) AS.setAudioSession("playback");
+      if (activeSession === S) activeSession = null;
+    };
+    activeSession = S;
     return S;
+    } catch (e) {
+      try { if (cap && cap.stop) cap.stop(); } catch (_) {}
+      try { if (rec) rec.stop(); } catch (_) {}
+      AS.stopMicStream(stream); if (!SIM) AS.setAudioSession("playback");
+      throw e;
+    }
   }
   // what the browser claims about the output delay right now: [outputLatency, via getOutputTimestamp] in seconds (null when not available)
   function outLatency(c) {
@@ -315,7 +330,9 @@
   // ------------------------------------------------------------------ runs
   async function finish(S, mode, title, names, plan, tStart, extra) {
     S.end(); await sleep(250);                 // let the last chunks arrive
-    const a = AS.assemble(S.rec), fs = S.rec.fs, stats = XL.recStats(a.samples, fs);
+    const a = AS.assemble(S.rec), fs = S.rec.fs;
+    S.close();  // release microphone and restore playback BEFORE expensive analysis
+    const stats = XL.recStats(a.samples, fs);
     const cap = capAnalysisSafe(S, names, mode, tStart, plan);   // independent of the detection below
     let det = [], claim = { ol: null, ts: null, base: 0 }, claimMs = null;
     if (mode !== "voice") {
@@ -329,7 +346,7 @@
     const now = new Date(), R = Object.assign({ no: ++runNo, mode, title, when: now.toString(), stamp: now.toISOString().replace(/[:.]/g, "-").slice(0, 19), stats, det, cap, capLines: [], fs, samples: a.samples, settings: S.settings, caps: S.caps, strict: S.strict, strictInfo: S.info, label: S.label, outs: S.outs, recKind: S.rec.kind, workletError: S.rec.workletError || null, gaps: a.gaps, maxGapMs: a.maxGapMs, marks, claim, claimMs, btNote: btNote(S.outs) }, extra || {});
     R.capLines = !cap ? [] : cap.available ? ["capture times    " + cap.chunks + " chunks @ " + cap.rate + " Hz"].concat(cap.per.map((c) => "capture " + c.name.padEnd(9) + (c.ok ? "FOUND  " + c.nBursts + "/8 beeps, max jump " + f1(c.maxJumpMs) + " ms" + (c.loopMs != null ? ", loop by capture time " + f1(c.loopMs, 0) + " ms" : "") : "not found: " + c.why))) : ["capture times    unavailable: " + cap.why];
     R.wav = AS.wavUrl(a.samples, fs); R.report = reportText(R);
-    S.close(); showEnv(); present(R);
+    showEnv(); present(R);
     return R;
   }
   function capAnalysisSafe(S, names, mode, tStart, plan) { try { return mode === "voice" ? capAnalysis(S, [], mode) : capAnalysis(S, names, mode, tStart, plan); } catch (e) { return { available: false, why: "error: " + e, per: [] }; } }
@@ -340,7 +357,7 @@
     try { await fn(); } catch (e) {
       const n = e && e.name, msg = n === "NotAllowedError" ? "The microphone was refused (permission). Allow it in the browser's site settings and try again." : n === "NotFoundError" ? "No microphone was found." : n === "NotReadableError" ? "The microphone is in use by another app or could not be opened." : "Failed: " + (e && e.message || e);
       say(msg + (n ? " [" + n + "]" : ""), "bad");
-    } finally { setBusy(false); }
+    } finally { if (activeSession) activeSession.close(); setBusy(false); }
   }
 
   $("bVoice").onclick = () => guard("voice", async () => {
