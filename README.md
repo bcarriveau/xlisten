@@ -3,11 +3,11 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-## Where we are (v0.6.11)
+## Where we are (v0.6.12)
 
 **Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
 run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.11** (the FPP plugin stays 0.5.0).
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.12** (the FPP plugin stays 0.5.0).
 
 | Area | State |
 |---|---|

@@ -26,7 +26,7 @@ async function open(browser, ua, room, url) {
 }
 const runCal = async (page, mode, waitMs) => {
   if (!(await page.evaluate(() => document.getElementById("calbeta").open))) await page.click("#calbeta > summary");   // Auto-sync is under "Auto-sync (Beta)" since 0.6.5
-  if (mode === "listen" || mode === "own") { if (!(await page.evaluate(() => document.getElementById("calmore").open))) await page.click("#calmore summary"); await page.click(mode === "listen" ? "#callisten" : "#calbeeps"); } else await page.click("#calgo");   // "auto" = the one big button
+  if (mode === "listen" || mode === "own") { if (!(await page.evaluate(() => document.getElementById("calmore").open))) { await page.evaluate(() => { document.getElementById("caldetails").open = true; }); await page.click("#calmore summary"); } await page.click(mode === "listen" ? "#callisten" : "#calbeeps"); } else await page.click("#calgo");   // "auto" = the one big button
   await page.waitForFunction(() => window.__xlLastCal, null, { timeout: waitMs || 60000 });
   return page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; return { ok: r.ok, level: r.level, offsetMs: r.offsetMs, measuredMs: r.measuredMs, rawMs: r.rawMs, noCorrection: r.noCorrection, applied: r.applied, error: r.error,
     reasons: r.reasons, routeChanged: r.routeChanged, noAutoApply: r.noAutoApply, confidence: r.confidence, debug: r.debug, estimated: r.estimated, attempts: r.attempts, engine: r.engine, outLatMs: r.outLatMs, deltaMs: r.deltaMs, reference: r.reference, measure: r.measure, previous: r.previousOffsetMs, msg: document.getElementById("calmsg").textContent, off: document.getElementById("offv").textContent, uncMs: r.uncMs, agreed: r.agreed, recPeak: r.first && r.first.recPeak, recSec: r.first && r.first.recSec, micLabel: r.micLabel, micNote: r.micNote }; });
@@ -254,7 +254,7 @@ const runCal = async (page, mode, waitMs) => {
   // ---- microphone permission refused ---------------------------------------------------------------------------------------------------
   if (want("denied")) {
     const { ctx, page } = await open(browser, ANDROID, null);
-    await page.evaluate(() => { document.getElementById("calbeta").open = true; }); await page.click("#calgo"); await page.waitForFunction(() => window.__xlLastCal || /Couldn|blocked|failed/.test(document.getElementById("calmsg").textContent), null, { timeout: 20000 });
+    await page.evaluate(() => { document.getElementById("calbeta").open = true; }); await page.click("#calmicbtn"); await page.waitForFunction(() => window.__xlLastCal || /Couldn|blocked|failed/.test(document.getElementById("calmsg").textContent), null, { timeout: 20000 });
     const msg = await page.evaluate(() => document.getElementById("calmsg").textContent);
     console.log(`microphone refused/unavailable: "${msg}"`);
     check(/Couldn|blocked|failed|microphone/i.test(msg), "a clear message when the microphone is not available");
@@ -397,11 +397,11 @@ const runCal = async (page, mode, waitMs) => {
       await page.click("#go"); await page.waitForTimeout(7000);
       const runCap = async (which) => {
         if (!(await page.evaluate(() => document.getElementById("calbeta").open))) await page.click("#calbeta > summary");
-        if (which === "own") { if (!(await page.evaluate(() => document.getElementById("calmore").open))) await page.click("#calmore summary"); await page.click("#calbeeps"); } else await page.click("#calmicbtn");
+        if (which === "own") { if (!(await page.evaluate(() => document.getElementById("calmore").open))) { await page.evaluate(() => { document.getElementById("caldetails").open = true; }); await page.click("#calmore summary"); } await page.click("#calbeeps"); } else await page.click("#calmicbtn");
         await page.waitForFunction(() => window.__xlLastCal, null, { timeout: 150000 });
         return page.evaluate(() => { const r = window.__xlLastCal; window.__xlLastCal = null; const w = window.phonesync.wap, d = r.debug || {};
           return { ok: r.ok, level: r.level, capFlow: r.capFlow, dec: r.capDecision || null, base: r.capBase || null, confirmed: !!r.confirmed, applied: !!r.applied, appliedTotal: r.appliedTotalMs, routeChanged: !!r.routeChanged, needBaseline: !!r.needBaseline, reasons: r.reasons, signals: Array.isArray(r.attempts) ? r.attempts.map((a) => a.signal) : [],
-            mode: w.mode, verified: w.verifiedMs, applWap: w.audibleLatency, msg: document.getElementById("calmsg").textContent, dbg: document.getElementById("caldbg").textContent, undoShown: !document.getElementById("calundo").hidden, cf: d.capFlow, saved: localStorage.getItem("phonesync.capBase.v1"), callShift: r.route && r.route.callShiftMs }; });
+            mode: w.mode, verified: w.verifiedMs, applWap: w.audibleLatency, msg: document.getElementById("calmsg").textContent, dbg: document.getElementById("caldbg").textContent, undoShown: !document.getElementById("calundo").hidden, st2: document.getElementById("cal2st").textContent, cal3: !document.getElementById("cal3").hidden, cf: d.capFlow, saved: localStorage.getItem("phonesync.capBase.v1"), callShift: r.route && r.route.callShiftMs }; });
       };
       console.log("no speaker baseline yet");
       let r = await runCap("own");
@@ -411,30 +411,62 @@ const runCal = async (page, mode, waitMs) => {
       console.log("  " + JSON.stringify({ ok: r.ok, base: r.base, signals: r.signals, reasons: r.reasons }));
       check(r.ok && r.base && r.base.loopMs > 90 && r.base.loopMs < 130 && r.base.signals.length === 2 && r.base.signals[0] !== r.base.signals[1], "baseline saved from two different signals: loop " + (r.base && r.base.loopMs) + " ms (38 ms of room delay + ~72 ms of the simulated player/capture path)");
       check(r.saved && JSON.parse(r.saved).label !== undefined && /two signals|capture/.test(r.dbg) , "stored with its strict capture setup; Details shows the capture method");
+      const ui1 = await page.evaluate(() => ({ c: document.getElementById("cal1st").className, t: document.getElementById("cal1st").textContent, redo: !document.getElementById("calredo1").hidden }));
+      check(/ok/.test(ui1.c) && /Done on this phone/.test(ui1.t) && ui1.redo, "Step 1 card shows the done checkmark and 'Redo step 1' (" + ui1.t.trim() + ")");
       const claimSpeaker = r.base && r.base.claimMs;
       console.log("Bluetooth tap, loop 332 ms, the claim falls while the mic is open");
-      await page.evaluate(() => { window.__xlSimRoom.extraDelayMs = 332; window.__xlSimRoom.routeJumpMs = -280; window.__realPre = window.phonesync.wap.preMicClaim.bind(window.phonesync.wap); window.phonesync.wap.preMicClaim = () => ({ ms: 135, n: 60, rangeMs: 4, stable: true, src: "playback" }); });   // Chrome claimed 135 before the mic: wrong (true ~324)
+      await page.evaluate(() => { window.__xlSimRoom.extraDelayMs = 332; window.__xlSimRoom.routeJumpMs = -280; window.__realPre = window.phonesync.wap.preMicClaim.bind(window.phonesync.wap); window.phonesync.wap.preMicClaim = () => ({ ms: 135, n: 60, rangeMs: 4, stable: true, src: "playback" }); window.phonesync.wap.freshClaim = () => ({ ms: 140, n: 30, rangeMs: 5 }); });   // Chrome claimed 135 before the mic: wrong (true ~324)
       r = await runCap("own");
-      console.log("  " + JSON.stringify({ ok: r.ok, level: r.level, diff: r.dec && r.dec.differentialMs, total: r.dec && r.dec.totalMs, claimDiff: r.dec && r.dec.claimDiffMs, action: r.dec && r.dec.action, mode: r.mode, verified: r.verified, signals: r.signals, route: r.routeChanged, callShift: r.callShift }));
+      console.log("  " + JSON.stringify({ ok: r.ok, level: r.level, diff: r.dec && r.dec.differentialMs, total: r.dec && r.dec.totalMs, claimDiff: r.dec && r.dec.claimDiffMs, action: r.dec && r.dec.action, mode: r.mode, verified: r.verified, signals: r.signals, route: r.routeChanged, callShift: r.callShift, reasons: r.reasons, loops: r.dec && r.dec.readings }));
       check(r.ok && !r.routeChanged, "the call-mode drop of Chrome's claim (" + r.callShift + " ms) does not refuse the measurement");
-      check(r.dec && Math.abs(r.dec.differentialMs - 294) < 12, "differential Bluetooth - speaker = " + (r.dec && r.dec.differentialMs.toFixed(1)) + " ms (294)");
+      check(r.dec && Math.abs(r.dec.differentialMs - 294) < 30, "differential Bluetooth - speaker = " + (r.dec && r.dec.differentialMs.toFixed(1)) + " ms (294; the simulated room's capture path varies by up to ~25 ms between a baseline run and a later run, within one run the two signals agree within a few ms)");
       check(r.dec && Math.abs(r.dec.totalMs - (r.dec.differentialMs + (claimSpeaker || 0))) < 0.5, "total = differential + the speaker's own claim " + claimSpeaker + " = " + (r.dec && r.dec.totalMs.toFixed(1)));
       check(r.dec && r.dec.action === "apply" && r.applied && r.mode === "calibrated" && Math.abs(r.verified - r.appliedTotal) < 0.6 && Math.abs(r.applWap * 1000 - r.verified) < 1, "Chrome said 135 ms before the mic: the measured total " + r.appliedTotal + " ms is the verified total (calibrated mode, player holds " + (r.verified && r.verified.toFixed(0)) + ")");
       check(r.dec.signals && r.dec.signals[0] !== r.dec.signals[1] && r.undoShown, "two different signals agreed (" + (r.dec.signals || []).join(" + ") + "), Undo is offered");
       check(/capture timestamps/.test(r.dbg) && /decision         APPLIED/.test(r.dbg) && /claim before mic/.test(r.dbg), "Details shows the capture method, the claim before the mic and the decision");
       check(/Measured \d+ ms of delay; Chrome said 135 ms/.test(r.msg) && /Car: re-measure/.test(r.msg), "the message says measured / Chrome said / difference and the car note: " + r.msg.slice(0, 120));
       await page.click("#calundo"); const afterUndo = await page.evaluate(() => ({ mode: window.phonesync.wap.mode, msg: document.getElementById("calmsg").textContent }));
+      check(/behind; fixed/.test(r.st2 || ""), "Step 2 card: " + r.st2);
       check(afterUndo.mode === "automatic" && /Back to what you had/.test(afterUndo.msg), "Undo returns to automatic mode");
       console.log("Bluetooth tap again, Chrome's pre-mic claim 305 ms (the real one): confirmed, nothing changes");
-      await page.evaluate(() => { window.phonesync.wap.preMicClaim = () => ({ ms: 305, n: 60, rangeMs: 4, stable: true, src: "playback" }); });
+      await page.evaluate(() => { window.phonesync.wap.preMicClaim = () => ({ ms: 305, n: 60, rangeMs: 4, stable: true, src: "playback" }); window.phonesync.wap.freshClaim = () => ({ ms: 308, n: 30, rangeMs: 5 }); });
       const claimBase = claimSpeaker || 0;
       await page.evaluate((c) => { window.__xlSimRoom.extraDelayMs = Math.max(0, 305 - c + 38 + 8); }, claimBase);   // total = loop - 38 + speaker claim = 305 + 8 -> 8 ms from Chrome's claim
       r = await runCap("own");
       console.log("  " + JSON.stringify({ ok: r.ok, total: r.dec && r.dec.totalMs, claimDiff: r.dec && r.dec.claimDiffMs, action: r.dec && r.dec.action, mode: r.mode }));
       check(r.ok && r.dec.action === "confirmed" && r.confirmed && !r.applied && r.mode === "automatic" && !r.undoShown, "within 25 ms of Chrome's claim: confirmed, automatic mode kept, nothing applied");
       check(/Chrome\u2019s estimate is already right, nothing changed/.test(r.msg) || /already right, nothing changed/.test(r.msg), "message: " + r.msg.slice(0, 100));
+      console.log("output changed after the test (pre 305, post 135): not applied");
+      await page.evaluate(() => { window.phonesync.wap.freshClaim = () => ({ ms: 135, n: 30, rangeMs: 5 }); });
+      r = await runCap("own");
+      check(!r.ok && !r.applied && r.mode === "automatic" && /Output changed after the test, run Step 2 again/.test(r.msg) && /run Step 2 again/.test(r.st2), "post-mic claim 135 vs pre-mic 305: not applied, 'Output changed after the test, run Step 2 again' (" + r.msg.slice(0, 90) + ")");
       await ctx.close();
     }
+  }
+  // ---- 0.6.12: a verified total for an UNNAMED output survives a refresh (Bill: Chrome ~150 ms, verified 223 ms) -------------------------------
+  if (only === "unnamed") {
+    const { ctx, page } = await open(browser, ANDROID, null, `http://127.0.0.1:${PORT}/?debug=1`);
+    const fake = (ms) => page.evaluate((m) => { const w = window.phonesync.wap; w.stableClaim = () => (m == null ? null : { ms: m, spanMs: 20000, n: 200, src: "ts" }); }, ms);
+    const st = () => page.evaluate(() => ({ mode: window.phonesync.wap.mode, ver: window.phonesync.wap.verifiedMs, off: document.getElementById("offv").dataset.ms | 0, msg: document.getElementById("routemsg").textContent, yes: !!document.getElementById("unnamedyes"), prof: localStorage.getItem("phonesync.unnamedVer.v1"), ev: window.__xlTlog.events.map((e) => e.text).filter((x) => /unnamed|UNNAMED|RESTORED/.test(x)) }));
+    await page.click("#go"); await fake(null); await page.waitForTimeout(6000);
+    await fake(155);
+    // by ear: Bill dialled in the missing part, then "Sounds right, remember this"
+    const applied = await page.evaluate(() => Math.round(window.phonesync.wap.audibleLatency * 1000));
+    for (let i = 0; i < 20 && (await st()).off < 223 - applied - 4; i++) await page.click('button[data-d="5"]');
+    await page.click("#offverify"); await page.waitForTimeout(800);
+    let r = await st(); const total = r.ver;
+    check(r.mode === "calibrated" && r.prof && JSON.parse(r.prof).length === 1 && JSON.parse(r.prof)[0].claimMs === 155 && JSON.parse(r.prof)[0].totalMs === Math.round(total) && /Remembered/.test(r.msg), "Sounds right on an unnamed Bluetooth output: stored (total " + total + " ms, claim 155): " + r.msg.slice(0, 90));
+    const reload = async (claim) => { await page.reload(); await page.click("#go"); await fake(null); await page.waitForTimeout(4000); await fake(claim); await page.waitForTimeout(2500); return st(); };
+    r = await reload(150);
+    check(r.mode === "calibrated" && Math.abs(r.ver - total) < 0.5 && r.off === 0 && /Recognised this speaker/.test(r.msg) && r.ev.some((x) => /RESTORED/.test(x)), "refresh, Chrome now 150 ms: restored automatically to " + r.ver + " ms, logged (" + r.msg.slice(0, 70) + ")");
+    r = await reload(300);
+    check(r.mode === "automatic" && r.yes && /Same speaker as last time/.test(r.msg) && /Use \d+ ms/.test(r.msg), "refresh, Chrome now 300 ms: only a prompt, still automatic (" + r.msg.slice(0, 60) + ")");
+    await page.click("#unnamedno"); await page.waitForTimeout(300); r = await st(); check(r.mode === "automatic", "No: nothing applied");
+    r = await reload(300); await page.click("#unnamedyes"); await page.waitForTimeout(300); r = await st();
+    check(r.mode === "calibrated" && Math.abs(r.ver - total) < 0.5 && JSON.parse(r.prof).length === 2, "Yes: " + r.ver + " ms applied, the new claim stored as a second fingerprint");
+    r = await reload(40);
+    check(r.mode === "automatic" && !r.yes && r.ev.some((x) => /phone speaker: nothing to restore/.test(x)), "refresh on the phone speaker (40 ms): nothing restored, nothing asked");
+    await ctx.close();
   }
   // ---- 0.6.7: Reset audio clock (new AudioContext, no page refresh) ----------------------------------------------------------------------
   if (only === "clock") {

@@ -369,6 +369,7 @@
   function decideCapture(inp, o) {
     o = Object.assign({}, CAP_LIMITS, o || {});
     const R = { ok: false, level: "low", action: "none", reasons: [], needBaseline: false, loopMs: null, spreadMs: null, differentialMs: null, totalMs: null, claimDiffMs: null, preClaimMs: null, crossCheck: null };
+    if (!inp.base || !isFinite(inp.base.loopMs)) { R.needBaseline = true; R.reasons.push("this phone's speaker baseline is missing (do the one-time speaker step first)"); return R; }   // 0.6.12: checked first
     const good = capGood(inp.readings, o);
     R.nGood = good.length;
     if (good.length < 2) { R.reasons.push(good.length ? "only one clean capture-timestamp reading (" + Math.round(good[0].loopMs) + " ms): two are needed" : "no clean capture-timestamp reading"); return R; }
@@ -378,7 +379,6 @@
     if (pair.d > o.agreeMs) { R.reasons.push("the readings disagree (" + good.map((r) => (r.signal ? r.signal + " " : "") + Math.round(r.loopMs) + " ms").join(", ") + "): noise, movement or an unsteady link. Nothing was changed"); return R; }
     R.loopMs = (pair.a.loopMs + pair.b.loopMs) / 2; R.signals = [pair.a.signal, pair.b.signal];
     const base = inp.base;
-    if (!base || !isFinite(base.loopMs)) { R.needBaseline = true; R.reasons.push("this phone's speaker baseline is missing (do the one-time speaker step first)"); return R; }
     if (base.loopMs > o.baseMaxLoopMs) { R.needBaseline = true; R.reasons.push("the saved speaker baseline (" + Math.round(base.loopMs) + " ms) is too long to be the phone's own speaker: measure it again with Bluetooth off"); return R; }
     R.baseLoopMs = base.loopMs;
     R.differentialMs = R.loopMs - base.loopMs;
@@ -393,15 +393,19 @@
       if (!R.crossCheck.consistent) R.reasons.push("the Web Audio graph detector reads " + Math.round(gd) + " ms for the same differential (" + Math.round(Math.abs(gd - R.differentialMs)) + " ms apart): its clock includes the microphone's buffering; the capture-timestamp value is used");
     } else R.crossCheck = { graphDifferentialMs: null, diffMs: null, consistent: null };
     const pc = inp.preClaim;
-    if (pc && isFinite(pc.ms)) { R.preClaimMs = pc.ms; R.preClaimStable = pc.stable !== false; R.preClaimSrc = pc.src || null; R.claimDiffMs = R.totalMs - pc.ms; }
+    // 0.6.12: compare only with a claim from the SAME route class (Bill: the reading before the mic was 53 ms = the phone speaker, playback had not reached Bluetooth yet)
+    const clsOf = (ms) => (ms >= 90 ? "bt" : "local"), mCls = R.totalMs >= 130 || R.differentialMs >= 80 ? "bt" : "local";
+    R.measuredClass = mCls;
+    if (pc && isFinite(pc.ms) && clsOf(pc.ms) !== mCls) { R.preClaimOtherClassMs = pc.ms; R.noCompare = "no Chrome " + (mCls === "bt" ? "Bluetooth" : "speaker") + " reading to compare yet (the reading before the mic, " + Math.round(pc.ms) + " ms, was from the " + (clsOf(pc.ms) === "bt" ? "Bluetooth" : "phone speaker") + " route)"; R.reasons.push(R.noCompare); }
+    else if (pc && isFinite(pc.ms)) { R.preClaimMs = pc.ms; R.preClaimStable = pc.stable !== false; R.preClaimSrc = pc.src || null; R.claimDiffMs = R.totalMs - pc.ms; }
     const tidy = Math.round(R.totalMs);
     R.ok = true;
     R.action = R.claimDiffMs != null && Math.abs(R.claimDiffMs) < o.confirmMs ? "confirmed" : "apply";
     if (R.action === "apply") R.applyTotalMs = tidy;
-    const strong = pair.d <= o.closeMs && (pair.a.nBursts == null || (pair.a.nBursts >= 7 && pair.b.nBursts >= 7)) && !(R.crossCheck && R.crossCheck.consistent === false) && !!pc && R.preClaimStable;
+    const strong = pair.d <= o.closeMs && (pair.a.nBursts == null || (pair.a.nBursts >= 7 && pair.b.nBursts >= 7)) && !(R.crossCheck && R.crossCheck.consistent === false) && R.preClaimMs != null && R.preClaimStable;
     R.level = strong ? "high" : "ok";
     if (!pc) R.reasons.push("no claim from normal playback was available before the microphone opened (start listening first for a better comparison)");
-    else if (!R.preClaimStable) R.reasons.push("the claim before the microphone opened was not steady (range " + (pc.rangeMs != null ? pc.rangeMs + " ms" : "?") + ")");
+    else if (R.preClaimMs != null && !R.preClaimStable) R.reasons.push("the claim before the microphone opened was not steady (range " + (pc.rangeMs != null ? pc.rangeMs + " ms" : "?") + ")");
     if (inp.callShiftMs != null && Math.abs(inp.callShiftMs) > 40) R.callMode = true;
     return R;
   }

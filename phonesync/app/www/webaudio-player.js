@@ -285,9 +285,26 @@
       this._latEvent("claim reads distrusted for 3 s (" + R.qWhy + "); held claim " + (R.held == null ? "none yet" : Math.round(R.held * 1000) + " ms"));
     }
     _rcState() { return this._rc || (this._rc = { s: [], held: null, srcKey: null, quarantineUntil: 0, qWhy: "", qIgnored: 0, lowSince: 0, stepSince: 0, lastAdd: -1e9, lowLog: -1e9 }); }
+    // 0.6.12: the smoothed claim once it can be trusted for recognising a speaker: not in the 3 s distrust window, >= 8 s of reads in the window
+    // (so a 142 <-> 170 flicker is already its median).  Runs in calibrated mode too (the claim is still read, only not applied).
+    stableClaim() {
+      const R = this._rc; if (!R || R.held == null || !R.s.length) return null;
+      const now = this.perfNow(); if (now < R.quarantineUntil) return null;
+      const span = now - R.s[0].t; if (span < 8000 || R.s.length < 40) return null;
+      return { ms: R.held * 1000, spanMs: span, n: R.s.length, src: R.srcKey };
+    }
+    // 0.6.12 (review): a FRESH reading of the claim, e.g. right after Auto-sync closed the microphone: the median of the reads in the last winMs that
+    // came after the distrust window (never the held long-window value).  Reads that the Bluetooth rule is ignoring (under 100 ms) are reported as low.
+    freshClaim(winMs) {
+      const R = this._rc; if (!R) return null; const now = this.perfNow(); if (now < R.quarantineUntil) return null;
+      if (R.lowSince && now - R.lowSince > 1500 && R.lastRaw != null) return { ms: R.lastRaw, n: 1, low: true };
+      const from = Math.max(now - (winMs || 3000), R.quarantineUntil), v = R.s.filter((x) => x.t >= from).map((x) => x.v).sort((a, b) => a - b);
+      if (v.length < 10) return null;
+      return { ms: v[v.length >> 1], n: v.length, rangeMs: v[v.length - 1] - v[0] };
+    }
     get claimIgnored() { return this._claimIgnored || 0; }
     _robustClaim(lat, src, now) {
-      const R = this._rcState(), ms = lat * 1000, med = (a) => { const q = a.slice().sort((x, y) => x - y); return q[q.length >> 1]; };
+      const R = this._rcState(), ms = lat * 1000; R.lastRaw = ms; const med = (a) => { const q = a.slice().sort((x, y) => x - y); return q[q.length >> 1]; };
       if (R.srcKey !== src) { R.s = []; R.srcKey = src; R.stepSince = 0; R.held = null; R.lowSince = 0; }               // the two sources never share one window
       if (now < R.quarantineUntil) { R.qIgnored++; this._claimIgnored = (this._claimIgnored || 0) + 1; return R.held != null ? R.held : lat; }
       if (R.qIgnored) { this._latEvent("ignored " + R.qIgnored + " claim reads in the 3 s after " + R.qWhy + " (last one " + Math.round(ms) + " ms)"); R.qIgnored = 0; }

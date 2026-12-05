@@ -148,7 +148,10 @@
     if (T.err) return { ok: false, why: "reader error: " + T.err };
     if (!T.chunks.length) return { ok: false, why: "no audio from the processor" };
     if (!(Math.abs(T.firstLagMs) < 3000)) return { ok: false, why: "timestamps are not page-relative (" + Math.round(T.firstLagMs) + " ms off)" };
-    const sr = T.chunks[0].sr; if (sr !== fs) return { ok: false, why: "processor rate " + sr + " Hz differs from " + fs + " Hz" };
+    // 0.6.12 (review): the processor may deliver 44.1 kHz while the graph runs at 48 kHz.  0.6.11 gave up ("processor rate differs") although the mic
+    // heard the beeps.  Now the reference signal is rebuilt at the capture rate (same timing in seconds); all capture times are per-chunk in ms.
+    const sr = T.chunks[0].sr; if (T.chunks.some((c) => c.sr !== sr)) return { ok: false, why: "the processor changed its sample rate during the capture", captureSr: sr, graphSr: fs };
+    if (sr !== fs) { try { train = XL.makeSignal(train.name || "sweep120", sr); } catch (e) { return { ok: false, why: "could not rebuild the test signal at " + sr + " Hz: " + e, captureSr: sr, graphSr: fs }; } }
     let n = 0; for (const c of T.chunks) n += c.data.length;
     const all = new Float32Array(n), starts = []; let o = 0, maxJumpMs = 0;
     for (let i = 0; i < T.chunks.length; i++) {
@@ -158,9 +161,9 @@
     // expectPerf == null (0.6.10, mic test page): no expectation, search the whole capture
     const idx0 = expectPerf == null ? 0 : (expectPerf - T.chunks[0].ts) / 1000 * sr;
     const m = XL.locateTrain(all, sr, train, expectPerf == null ? { searchLo: 0, searchHi: Infinity } : { searchLo: Math.max(0, idx0 - 0.3 * sr), searchHi: idx0 + 2.0 * sr });
-    if (!m.ok) return { ok: false, why: "beeps not found in the capture-timestamped audio (" + ((m.reasons && m.reasons[0]) || "?") + ")" };
+    if (!m.ok) return { ok: false, captureSr: sr, graphSr: fs, why: "beeps not found in the capture-timestamped audio (" + ((m.reasons && m.reasons[0]) || "?") + ")" };
     let k = 0; while (k + 1 < starts.length && starts[k + 1] <= m.lagSamples) k++;
-    return { ok: true, perf: T.chunks[k].ts + (m.lagSamples - starts[k]) / sr * 1000, maxJumpMs, nBursts: m.nBursts, chunks: T.chunks.length, snrDb: m.snrDb, trainZ: m.trainZ };
+    return { ok: true, captureSr: sr, graphSr: fs, resampled: sr !== fs, perf: T.chunks[k].ts + (m.lagSamples - starts[k]) / sr * 1000, maxJumpMs, nBursts: m.nBursts, chunks: T.chunks.length, snrDb: m.snrDb, trainZ: m.trainZ };
   }
   function assemble(rec) {
     const ch = rec.chunks.slice().sort((a, b) => a.t - b.t), fs = rec.fs;
@@ -286,6 +289,40 @@
     }
     _needTwoSignals() { const d = this.d; return !!this._capFlowActive && !(d.signal && d.signal !== "auto" && XL.SIGNALS[d.signal]); }
     _log(text) { try { if (this.d.log) this.d.log(text); } catch (e) {} }
+    // ---- 0.6.12: verified totals for UNNAMED outputs (Chrome on Android gives most Bluetooth speakers and cars no name).  A profile is recognised
+    // by a fingerprint: route class + Chrome's smoothed claim when it was verified (+ channels, sample rate, baseLatency, any label / groupId).
+    // Restore automatically only when the class (and any label / groupId) matches and the claim is within 25 ms; a same-class but different claim
+    // only ever PROMPTS ("Same speaker as last time?").  The phone speaker ("local") never uses this: 0 is right there.  Up to 5, newest first.
+    static unnamedKey() { return "phonesync.unnamedVer.v1"; }
+    static UNNAMED() { return { matchMs: 25, max: 5, replaceMs: 25 }; }
+    static loadUnnamed(store) { try { const st = store || (typeof localStorage !== "undefined" ? localStorage : null); const v = JSON.parse((st && st.getItem(AutoSync.unnamedKey())) || "[]"); return Array.isArray(v) ? v.filter((p) => p && isFinite(p.totalMs) && isFinite(p.claimMs)) : []; } catch (e) { return []; } }
+    static saveUnnamed(list, store) { try { const st = store || localStorage; st.setItem(AutoSync.unnamedKey(), JSON.stringify(list)); } catch (e) {} }
+    // fp: { cls, claimMs, ch, sr, baseMs, label, groupId }
+    static fpMismatch(p, fp) {
+      if (p.cls !== fp.cls) return "class";
+      if (p.label && fp.label && p.label !== fp.label) return "label";
+      if (p.groupId && fp.groupId && p.groupId !== fp.groupId) return "groupId";
+      if (p.sr && fp.sr && p.sr !== fp.sr) return "sample rate";
+      if (p.ch && fp.ch && p.ch !== fp.ch) return "channels";
+      return null;
+    }
+    static matchUnnamed(list, fp, o) {
+      o = Object.assign(AutoSync.UNNAMED(), o || {});
+      if (!fp || fp.cls !== "bt" || !isFinite(fp.claimMs)) return { action: "none", why: fp && fp.cls === "local" ? "phone speaker: nothing to restore" : "no stable claim" };
+      const same = (list || []).filter((p) => !AutoSync.fpMismatch(p, fp));
+      if (!same.length) return { action: "none", why: "no remembered unnamed " + fp.cls + " output" };
+      const scored = same.map((p) => ({ p, d: Math.abs(p.claimMs - fp.claimMs) })).sort((a, b) => a.d - b.d);
+      if (scored[0].d <= o.matchMs) return { action: "restore", profile: scored[0].p, diffMs: fp.claimMs - scored[0].p.claimMs };
+      const recent = same.slice().sort((a, b) => (b.t || 0) - (a.t || 0))[0];
+      return { action: "prompt", profile: recent, diffMs: fp.claimMs - recent.claimMs };
+    }
+    static addUnnamed(list, fp, totalMs, now, o) {
+      o = Object.assign(AutoSync.UNNAMED(), o || {});
+      if (!fp || fp.cls !== "bt" || !isFinite(fp.claimMs)) return list || [];
+      const keep = (list || []).filter((p) => AutoSync.fpMismatch(p, fp) || Math.abs(p.claimMs - fp.claimMs) > o.replaceMs);   // the same speaker again replaces its old profile
+      const p = Object.assign({}, fp, { claimMs: Math.round(fp.claimMs * 10) / 10, totalMs: Math.round(totalMs), t: now || Date.now() });
+      return [p].concat(keep.sort((a, b) => (b.t || 0) - (a.t || 0))).slice(0, o.max);
+    }
     static capKey() { return "phonesync.capBase.v1"; }
     static loadCapBase(label, rate) {
       try { const st = JSON.parse(root.localStorage.getItem(AutoSync.capKey()) || "null"); if (st && typeof st.loopMs === "number" && st.loopMs >= 0 && st.loopMs < 800 && (st.label || "") === (label || "") && (!st.rate || !rate || st.rate === rate)) return st; } catch (e) {}
@@ -449,6 +486,7 @@
         if (this._capFlowActive) {
           if (mode === "mic") this._finishCapBase(R, results, mic); else this._finishCapOwn(R, results, mic);
           R.debug = this._debug(R, results, mic);
+          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._checkPostClaim(R); }
           if (mode !== "mic" && R.ok) this._commitCap(R, mic);
           R.debug = this._debug(R, results, mic);
           this._say("", 1); return R;
@@ -550,14 +588,14 @@
       if (results.some((r) => r.error)) { R.error = results.find((r) => r.error).error; R.reasons.push(R.error); }
       if (R.route && R.route.changed) { R.reasons = R.route.why.slice(); R.routeChanged = true; return R; }
       if (claim != null && claim >= 130 && !(this.d.simRoom && this.d.simRoom.micAllowBt)) {
-        R.reasons.unshift("the phone says its sound output is delayed by " + Math.round(claim) + " ms, which looks like Bluetooth or a car: turn Bluetooth off (or disconnect the speaker) so the phone plays through its own speaker, then try again");
+        R.reasons.unshift("the phone says its sound output is delayed by " + Math.round(claim) + " ms, which looks like Bluetooth or a car. Turn your phone\u2019s Bluetooth off (or unplug from the car) and turn the car radio down, then tap Step 1 again");
         R.btOutput = true; return R;
       }
       if (good.some((r) => r.recKind && r.recKind !== "worklet")) { R.reasons.push("this browser can't time the microphone precisely (no AudioWorklet), so it can't be measured here"); return R; }
       if (good.length < 2) { R.reasons = results.map((r) => r.reasons && r.reasons[0]).filter(Boolean).slice(0, 2); R.reasons.unshift(good.length ? "only one clean reading: two that agree are needed" : "could not find the beeps"); return R; }
       let pair = null;
       for (let i = 0; i < good.length; i++) for (let j = i + 1; j < good.length; j++) { const d = Math.abs(good[i].rawMs - good[j].rawMs); if (!pair || d < pair.d) pair = { v: [good[i].rawMs, good[j].rawMs], d }; }
-      if (pair.d > AutoSync.AGREE_MS) { R.reasons.push("the readings differed (" + good.map((r) => Math.round(r.rawMs)).join(", ") + " ms): quieter room, phone near its speaker, try again"); return R; }
+      if (pair.d > AutoSync.AGREE_MS) { R.reasons.push("the readings differed (" + good.map((r) => Math.round(r.rawMs)).join(", ") + " ms): too much background noise? turn the car radio down, quieter room, try again"); R.noisy = true; return R; }
       const ms = (pair.v[0] + pair.v[1]) / 2;
       if (ms < -20 || ms > 700) { R.reasons.push("the measurement (" + Math.round(ms) + " ms) is not plausible: try again"); return R; }
       R.micMs = Math.max(0, Math.round(ms)); R.ok = true; R.level = pair.d <= AutoSync.CLOSE_MS && !mic.processing ? "high" : "ok"; R.spreadMs = pair.d;
@@ -582,7 +620,7 @@
       }
       const readings = results.filter((r) => r.capLoopMs != null && r.capBursts != null).map((r) => ({ signal: r.signal, loopMs: r.capLoopMs, nBursts: r.capBursts, graphLoopMs: r.graphLoopMs }));
       const q = XL.pickCapturePair(readings, this._needTwoSignals());
-      if (!q.pair) { R.reasons = results.map((r) => r.reasons && r.reasons[0]).filter(Boolean).slice(0, 2); R.reasons.unshift(q.good.length ? "two readings from two different signals are needed" : "could not find the beeps with the capture-timestamp method"); return R; }
+      if (!q.pair) { R.reasons = results.map((r) => r.reasons && r.reasons[0]).filter(Boolean).slice(0, 2); R.reasons.unshift(q.good.length ? "two readings from two different signals are needed" : "could not hear the beeps clearly (too much background noise? turn the car radio down)"); R.noisy = true; return R; }
       if (q.pair.d > XL.CAP_LIMITS.agreeMs) { R.reasons.push("the readings differed (" + q.good.map((r) => Math.round(r.loopMs)).join(", ") + " ms): quieter room, phone near its speaker, try again"); return R; }
       const loop = (q.pair.a.loopMs + q.pair.b.loopMs) / 2;
       if (loop > XL.CAP_LIMITS.baseMaxLoopMs || loop < 0) { R.reasons.push("the measurement (" + Math.round(loop) + " ms) is too long for the phone's own speaker: is Bluetooth really off? Try again"); return R; }
@@ -618,18 +656,44 @@
       return R;
     }
     // The commit, last: microphone closed, route re-checked.  "confirmed" changes nothing; "apply" makes the measured total the verified total of the route.
+    // 0.6.12 (review): after the microphone closed, wait for the claim to settle (the player distrusts reads for 3 s), then read it fresh.
+    async _postMicClaim() {
+      const w = this.d.wap; if (!w || typeof w.freshClaim !== "function") return null;
+      const t0 = Date.now(), wait = (this.d.postMicWaitMs != null ? this.d.postMicWaitMs : 5500);
+      while (Date.now() - t0 < wait + 4000) {
+        if (this.aborted) return null;
+        await new Promise((r) => setTimeout(r, 250));
+        const f = w.freshClaim(3000); if (f && (Date.now() - t0 >= wait || f.low)) return Object.assign({ waitedMs: Date.now() - t0 }, f);
+      }
+      return null;
+    }
+    // Compare the post-mic claim with the measured route and with the pre-mic claim.  A changed output is never applied silently.
+    _checkPostClaim(R) {
+      const dec = R.capDecision, pc = R.postClaim; if (!dec) return;
+      const cls = (ms) => (ms >= 90 ? "bt" : "local");
+      dec.postClaimMs = pc ? pc.ms : null;
+      if (!pc) { R.reasons.push("no fresh Chrome reading after the microphone closed"); return; }
+      const why = cls(pc.ms) !== dec.measuredClass ? "after the test Chrome reports " + Math.round(pc.ms) + " ms, which is a " + (cls(pc.ms) === "bt" ? "Bluetooth" : "phone speaker") + " output; the measurement was of a " + (dec.measuredClass === "bt" ? "Bluetooth / car" : "phone speaker") + " output"
+        : dec.preClaimMs != null && Math.abs(pc.ms - dec.preClaimMs) > 40 ? "Chrome's reading changed from " + Math.round(dec.preClaimMs) + " ms before the test to " + Math.round(pc.ms) + " ms after it" : null;
+      if (why) { R.ok = false; R.outputChanged = true; R.level = "low"; R.reasons = [why].concat(R.reasons || []); this._log("Auto-sync NOT applied: output changed after the test (" + why + "); measured total " + Math.round(dec.totalMs) + " ms; pre-mic claim " + (dec.preClaimMs == null ? "n/a" : Math.round(dec.preClaimMs)) + " ms, post-mic claim " + Math.round(pc.ms) + " ms"); return; }
+      if (dec.noCompare || dec.preClaimMs == null) {   // the comparison the pre-mic reading could not give (Bill: 53 ms speaker reading), now from the same route
+        dec.compareClaimMs = pc.ms; dec.compareSrc = "after the mic"; dec.claimDiffMs = dec.totalMs - pc.ms;
+        if (Math.abs(dec.claimDiffMs) < XL.CAP_LIMITS.confirmMs) { dec.action = "confirmed"; dec.applyTotalMs = null; } else { dec.action = "apply"; dec.applyTotalMs = dec.applyTotalMs || Math.round(dec.totalMs); }
+        R.action = dec.action; dec.noCompare = null;
+      }
+    }
     _commitCap(R, mic) {
       const dec = R.capDecision, d = this.d, st = (x) => (x == null || !isFinite(x) ? "?" : Math.round(x));
       const line = "Auto-sync (capture timestamps, " + dec.signals.join(" + ") + "): Bluetooth/car loop " + st(dec.loopMs) + " ms, speaker baseline loop " + st(dec.baseLoopMs) + " ms -> differential " + st(dec.differentialMs) + " ms; + the speaker's own claim " + (dec.baseClaimKnown ? st(R.baseUsed.claimMs) : "unknown") + " = measured total " + st(dec.totalMs) +
-        " ms; Chrome's claim before the mic opened " + (dec.preClaimMs == null ? "n/a" : st(dec.preClaimMs) + " ms (" + dec.preClaimSrc + ")") + "; difference " + (dec.claimDiffMs == null ? "n/a" : (dec.claimDiffMs > 0 ? "+" : "") + st(dec.claimDiffMs) + " ms") +
+        " ms; Chrome's claim before the mic opened " + (dec.preClaimMs == null ? "n/a" : st(dec.preClaimMs) + " ms (" + dec.preClaimSrc + ")") + "; Chrome's claim after the mic closed " + (dec.postClaimMs == null ? "n/a" : st(dec.postClaimMs) + " ms") + (dec.compareSrc ? " (used for the comparison: no same-route reading before the mic)" : "") + "; difference " + (dec.claimDiffMs == null ? "n/a" : (dec.claimDiffMs > 0 ? "+" : "") + st(dec.claimDiffMs) + " ms") +
         (dec.crossCheck && dec.crossCheck.graphDifferentialMs != null ? "; graph-clock cross-check differential " + st(dec.crossCheck.graphDifferentialMs) + " ms (" + (dec.crossCheck.consistent ? "consistent" : "NOT consistent") + ")" : "") + (dec.callMode ? "; the phone switched to call mode while the mic was open (claim fell " + st(R.route && R.route.callShiftMs) + " ms)" : "");
       if (dec.action === "confirmed") {
         R.confirmed = true; R.applied = false; R.noChange = true; this._log(line + " -> CONFIRMED: Chrome's estimate is already right, nothing changed (automatic mode kept)");
-        AutoSync.lastConfirmed = { t: Date.now(), totalMs: dec.totalMs, claimMs: dec.preClaimMs, diffMs: dec.claimDiffMs };
+        AutoSync.lastConfirmed = { t: Date.now(), totalMs: dec.totalMs, claimMs: dec.preClaimMs, postClaimMs: dec.postClaimMs, diffMs: dec.claimDiffMs };
         return;
       }
       if (typeof d.applyVerified === "function") {
-        try { const u = d.applyVerified(dec.applyTotalMs, { measuredMs: dec.totalMs, preClaimMs: dec.preClaimMs, diffMs: dec.claimDiffMs, differentialMs: dec.differentialMs, callMode: !!dec.callMode, level: dec.level }); R.undo = typeof u === "function" ? u : null; R.applied = true; R.appliedTotalMs = dec.applyTotalMs; this._log(line + " -> APPLIED as the verified total " + dec.applyTotalMs + " ms (calibrated mode, this session; 'Sounds right' keeps it)"); }
+        try { const u = d.applyVerified(dec.applyTotalMs, { measuredMs: dec.totalMs, noCompare: dec.noCompare || null, preClaimMs: dec.preClaimMs, postClaimMs: dec.postClaimMs, compareSrc: dec.compareSrc || null, diffMs: dec.claimDiffMs, differentialMs: dec.differentialMs, callMode: !!dec.callMode, level: dec.level }); R.undo = typeof u === "function" ? u : null; R.applied = true; R.appliedTotalMs = dec.applyTotalMs; this._log(line + " -> APPLIED as the verified total " + dec.applyTotalMs + " ms (calibrated mode, this session; 'Sounds right' keeps it)"); }
         catch (e) { R.applied = false; R.reasons.push("could not apply: " + e); this._log(line + " -> not applied (" + e + ")"); }
       } else { R.advisory = true; R.suggestedTotalMs = dec.applyTotalMs; this._log(line + " -> advisory only (nothing applied): suggested verified total " + dec.applyTotalMs + " ms"); }
     }
@@ -659,7 +723,7 @@
         signal: b.signal || null, micAsk: (mic && mic.report) || null, workletError: b.workletError || null,
         recorder: b.recKind || null, overlaps: results.reduce((a, r) => a + (r.overlaps || 0), 0), gaps: results.reduce((a, r) => a + (r.gaps || 0), 0), maxGapMs: rnd(Math.max.apply(null, [0].concat(results.map((r) => r.maxGapMs || 0)))),
         confidence: R.confidence || null, capTs: (() => { const cs = results.map((r) => r.capTs).filter(Boolean); if (!cs.length) return null; const ok = cs.filter((c) => c.available);
-          return ok.length ? { available: true, loops: cs.map((c) => (c.available ? rnd(c.captureLoopMs) : "x")), deltas: cs.map((c) => (c.available && c.graphMinusCaptureMs != null ? rnd(c.graphMinusCaptureMs) : "x")), maxJumpMs: rnd(Math.max.apply(null, ok.map((c) => c.maxJumpMs || 0))) } : { available: false, why: cs[0].why }; })(),
+          return ok.length ? { available: true, loops: cs.map((c) => (c.available ? rnd(c.captureLoopMs) : "x")), deltas: cs.map((c) => (c.available && c.graphMinusCaptureMs != null ? rnd(c.graphMinusCaptureMs) : "x")), maxJumpMs: rnd(Math.max.apply(null, ok.map((c) => c.maxJumpMs || 0))), captureSr: cs[0].captureSr || null, graphSr: cs[0].graphSr || null } : { available: false, why: cs[0].why, captureSr: cs[0].captureSr || null, graphSr: cs[0].graphSr || null }; })(),
         callShift: (() => { const dur = results.map((r) => r.latMedMs).filter((x) => x != null).sort((x, y) => x - y); if (!rt.before || rt.before.med == null || !dur.length) return null;
           const sh = rt.before.med - dur[dur.length >> 1]; return { shiftMs: rnd(sh), correctedResidualMs: rnd(avg("rawMs") - sh) }; })(),
         rivalRatio: rnd(b.measure && b.measure.rivalRatio), alts: b.measure && b.measure.alts ? b.measure.alts.map((x) => (x.dMs > 0 ? "+" : "") + x.dMs + " ms (" + x.n + "/8, " + x.pw + ")").join("; ") : null, readings: R.readings ? R.readings.map(rnd) : null };
@@ -728,7 +792,7 @@
           const gw = (t) => t * 1000 + offs[offs.length >> 1];   // wall time (performance.now) at which the graph processes ctx time t
           const E = gw(claimArrival);                            // when the engine believes the first beep was audible
           const ca = offs.length ? captureArrival(capTap, train, fs, E) : { ok: false, why: "no clock map" };
-          A.capTs = ca.ok ? { available: true, captureLoopMs: ca.perf - E, loopStartMs: startedCtx != null ? ca.perf - gw(startedCtx) : null, maxJumpMs: ca.maxJumpMs, chunks: ca.chunks, nBursts: ca.nBursts, snrDb: ca.snrDb } : { available: false, why: ca.why };
+          A.capTs = ca.ok ? { available: true, captureLoopMs: ca.perf - E, loopStartMs: startedCtx != null ? ca.perf - gw(startedCtx) : null, maxJumpMs: ca.maxJumpMs, chunks: ca.chunks, nBursts: ca.nBursts, snrDb: ca.snrDb, captureSr: ca.captureSr, graphSr: ca.graphSr, resampled: !!ca.resampled } : { available: false, why: ca.why, captureSr: ca.captureSr, graphSr: ca.graphSr };
           capCtx = { gw, ca };
         } catch (e) { A.capTs = { available: false, why: "error: " + e }; }
         if (capFlow && (a.gapMs > 80 || a.maxGapMs > 40)) A.graphDamaged = true;   // 0.6.11: the capture-timestamp reading does not use this recording
