@@ -266,7 +266,13 @@
       const typical = { android: 25, ios: 20, desktop: 20 }[this.d.platform] || 25;
       return { ms: typical, source: "assumed", uncMs: this.d.platform === "android" ? 100 : 40 };
     }
-    static micKey() { return "phonesync.micLat.v2"; }   // v1 (0.6.1) values were measured with an unsound method and are ignored (and deleted)
+    // Only the player sets storageMode from its AudioContext configuration.
+    // Standalone/legacy callers retain their original keys.
+    static storageKey(key) {
+      const mode = AutoSync.storageMode;
+      return /^(interactive|balanced|playback|default)$/.test(mode || "") ? key + "." + mode : key;
+    }
+    static micKey() { return AutoSync.storageKey("phonesync.micLat.v2"); }   // v1 (0.6.1) values were measured with an unsound method and are ignored (and deleted)
     static loadMicCal(label, rate) {
       try { root.localStorage.removeItem("phonesync.micLat.v1"); } catch (e) {}
       try {
@@ -293,7 +299,7 @@
     // by a fingerprint: route class + Chrome's smoothed claim when it was verified (+ channels, sample rate, baseLatency, any label / groupId).
     // Restore automatically only when the class (and any label / groupId) matches and the claim is within 25 ms; a same-class but different claim
     // only ever PROMPTS ("Same speaker as last time?").  The phone speaker ("local") never uses this: 0 is right there.  Up to 5, newest first.
-    static unnamedKey() { return "phonesync.unnamedVer.v1"; }
+    static unnamedKey() { return AutoSync.storageKey("phonesync.unnamedVer.v1"); }
     static UNNAMED() { return { matchMs: 25, max: 5, replaceMs: 25 }; }
     static loadUnnamed(store) { try { const st = store || (typeof localStorage !== "undefined" ? localStorage : null); const v = JSON.parse((st && st.getItem(AutoSync.unnamedKey())) || "[]"); return Array.isArray(v) ? v.filter((p) => p && isFinite(p.totalMs) && isFinite(p.claimMs)) : []; } catch (e) { return []; } }
     static saveUnnamed(list, store) { try { const st = store || localStorage; st.setItem(AutoSync.unnamedKey(), JSON.stringify(list)); } catch (e) {} }
@@ -323,7 +329,7 @@
       const p = Object.assign({}, fp, { claimMs: Math.round(fp.claimMs * 10) / 10, totalMs: Math.round(totalMs), t: now || Date.now() });
       return [p].concat(keep.sort((a, b) => (b.t || 0) - (a.t || 0))).slice(0, o.max);
     }
-    static capKey() { return "phonesync.capBase.v1"; }
+    static capKey() { return AutoSync.storageKey("phonesync.capBase.v1"); }
     static loadCapBase(label, rate) {
       try { const st = JSON.parse(root.localStorage.getItem(AutoSync.capKey()) || "null"); if (st && typeof st.loopMs === "number" && st.loopMs >= 0 && st.loopMs < 800 && (st.label || "") === (label || "") && (!st.rate || !rate || st.rate === rate)) return st; } catch (e) {}
       return null;

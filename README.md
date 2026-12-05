@@ -3,11 +3,11 @@
 Show audio on visitors' phones, in sync with your lights. **Fully local**: no cloud, no app, no audio upload.
 A local alternative to PulseMesh for Falcon Player (FPP) **9.5 and newer**.
 
-## Where we are (v0.6.13)
+## Where we are (v0.6.14 diagnostic)
 
 **Status: prototype.** It compiles against FPP 9.5.3 and current master, passes the simulated end-to-end tests, and has been
 run inside a **real FPP 9.5.3 fppd** (Docker on x86), where headless Chrome phones settled within about **5 ms** (median)
-of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.13** (the FPP plugin stays 0.5.0).
+of fppd's position (`demo/`). Phones run on **Home Assistant add-on 0.6.14** (the FPP plugin stays 0.5.0).
 
 | Area | State |
 |---|---|
@@ -143,3 +143,9 @@ Playing music to the public on phones is a public performance, like FM. You are 
 
 ## License
 TODO (Bill to choose; all code here is original apart from `www/qrcode.js`, which is MIT).
+
+
+
+## 0.6.14 diagnostic: AudioContext latency hint A/B/C
+
+Use the secure player URL with `?engine=webaudio&latency=interactive&debug=1`, then repeat with `balanced` and `playback`. Each reload creates a new context. Switch Bluetooth off, keep the same volume/position, start the player and run Step 1. Copy Details and the timing log; repeat three times per mode. Run the matching standalone mic-test page with `?latency=interactive`, `balanced`, and `playback` (self-test), without running the player in another tab. Compare base/output latency, capture-loop and graph-loop times, and audible show sync at zero. The hint is requested, not a guaranteed hardware buffer setting. A different round trip alone cannot distinguish output buffering from capture/timestamp bias. Baselines and verified profiles are isolated by hint; use `?latency=default` to return to playback. One-button calibration remains experimental and is not enabled by this change.
