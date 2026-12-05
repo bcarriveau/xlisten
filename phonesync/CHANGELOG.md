@@ -1,7 +1,7 @@
 ## 0.6.23 — preview: live playlist import status
 
 - Poll the authenticated ingress status endpoint every second; no manual refresh or form resubmission needed.
-- Display progress and final imported/updated/unchanged/preserved counts. Keep manual-file protection and transfer logic unchanged.
+- Display progress and final imported/updated/unchanged/already on HA counts. Clearly label existing manual files as already on HA, kept without comparison to FPP. Keep transfer logic unchanged.
 
 ## 0.6.22 — playlist importer development preview
 

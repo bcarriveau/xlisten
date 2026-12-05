@@ -129,7 +129,7 @@ def copy_one(fpp, music, name, previous):
     old = digest(dest) if dest.exists() else None
     owned = bool(previous and old and previous.get("sha256") == old)
     if old and not owned:
-        return "Existing file preserved (not importer-owned)", previous
+        return "Already on HA — existing file kept (not compared with FPP)", previous
     if not fpp.idle():
         raise RuntimeError("FPP is not idle; import paused. Use Sync playlists again when idle.")
     headers = {}
@@ -221,7 +221,7 @@ class App:
                 self.state["host"], self.state["playlists"] = host, playlists
                 self.save()
             results = list(warnings)
-            counts = {"Imported": 0, "Updated": 0, "Unchanged": 0, "Preserved": 0}
+            counts = {"Imported": 0, "Updated": 0, "Unchanged": 0, "Already on HA": 0}
             with self.lock:
                 self.total = len(files)
             for i, name in enumerate(files, 1):
@@ -235,7 +235,7 @@ class App:
                         self.save()
                     self.completed = i
                 results.append(result + ": " + name)
-                key = "Preserved" if result.startswith("Existing file preserved") else result
+                key = "Already on HA" if result.startswith("Already on HA") else result
                 counts[key] = counts.get(key, 0) + 1
             with self.lock:
                 summary = f"Finished checking {len(files)} audio files.\n" + " | ".join(f"{k}: {v}" for k, v in counts.items())

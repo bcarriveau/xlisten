@@ -62,7 +62,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(m.copy_one(f,p,"a.mp3",record)[0],"Updated")
             self.assertEqual((p/"a.mp3").read_bytes(),f.data)
             (p/"manual.mp3").write_bytes(b"manual")
-            self.assertIn("preserved",m.copy_one(f,p,"manual.mp3",None)[0])
+            self.assertIn("Already on HA",m.copy_one(f,p,"manual.mp3",None)[0])
             self.assertEqual((p/"manual.mp3").read_bytes(),b"manual")
             f.active = True
             with self.assertRaises(RuntimeError):
