@@ -126,16 +126,19 @@ function render(data){
     message.textContent=text.split("\n")[0];
     message.className=stopped?"error":"hint";
     fileResults.replaceChildren();
-    for(const line of text.split("\n")){
+    const lines=text.split("\n");
+    for(const [index,line] of lines.entries()){
+      if(finished && index===1)continue; // count summary, not a file
       const split=line.indexOf(": ");
       if(split<0)continue;
       const label=line.slice(0,split), name=line.slice(split+2);
       const key=label.startsWith("Already on HA")?"Already on HA":label;
-      if(!Object.hasOwn(labels,key))continue;
+      const warning=label==="Missing or unsupported media"||line.startsWith("Unresolved dynamic or nested playlist item in ");
+      if(!Object.prototype.hasOwnProperty.call(labels,key)&&!warning)continue;
       const row=document.createElement("div"), mark=document.createElement("span"), file=document.createElement("div"), desc=document.createElement("span");
-      row.className="result";mark.className="mark";mark.textContent="✓";
-      file.className="file";file.textContent=name;
-      desc.className="label";desc.textContent=key==="Already on HA"?"Already on HA — existing file kept (not compared)":label;
+      row.className=warning?"result warning":"result";mark.className="mark";mark.textContent=warning?"⚠":"✓";
+      file.className="file";file.textContent=warning?line:name;
+      desc.className="label";desc.textContent=warning?"Check playlist":key==="Already on HA"?"Already on HA — existing file kept (not compared)":label;
       file.append(desc);row.append(mark,file);fileResults.append(row);
     }
     fileResults.hidden=!fileResults.childElementCount;
