@@ -1,5 +1,5 @@
 name: FPP Phone Sync
-version: "0.6.50"
+version: "0.6.51"
 slug: phonesync
 description: >-
   Local PulseMesh-style phone audio for Falcon Player shows. Serves the show

@@ -20,6 +20,8 @@ jobs:
       - run: node test/latency-hint-default-test.js
       - run: node test/output-delay-report-test.js
       - run: node test/clock-sampling-test.js
+      - run: node test/firefox-latency-test.js
+      - run: node test/autosync-gating-test.js
       - run: node test/ios-webaudio-control-test.js
       - run: node test/native-ios-repeat-test.js
       - run: node test/controller-sim-test.js

@@ -1,3 +1,7 @@
+## 0.6.51 — Android Firefox automatic Bluetooth compensation (field candidate)
+
+- Default Android Firefox to Web Audio, retry once after migrating previous engine override, preserve explicit later overrides and fallback. Keep playback latency hint. Prefer finite reported outputLatency + baseLatency over projected timestamp on Android Firefox only, in playback and calibration; keep timestamps visible. Legacy acoustic trials use a measured total on Web Audio rather than adding the same delay twice. Chrome, Apple, Bluetooth notice unchanged. Physical verification pending.
+
 ## 0.6.50 — Android Firefox calibration trial
 
 - Android Firefox standard player only: strong legacy chirp readings above 250 ms may become a reversible trial with matching phone-speaker baseline, agreeing independent readings, AudioWorklet and existing route/engine checks. No Bluetooth identification required. No auto-apply or persistence; Undo, Stop and detected route change restore previous timing. Chrome calibration and playback engines unchanged. Field test pending.

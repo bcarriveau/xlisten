@@ -79,7 +79,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.50</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.51</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -184,11 +184,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.50"></script>
-<script src="webaudio-player.js?v=0.6.50"></script>
-<script src="calibrate.js?v=0.6.50"></script>
-<script src="auto-sync.js?v=0.6.50"></script>
-<script src="timing-log.js?v=0.6.50"></script>
+<script src="sync-engine.js?v=0.6.51"></script>
+<script src="webaudio-player.js?v=0.6.51"></script>
+<script src="calibrate.js?v=0.6.51"></script>
+<script src="auto-sync.js?v=0.6.51"></script>
+<script src="timing-log.js?v=0.6.51"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -200,7 +200,7 @@
   // "element": a plain <audio> element.  "webaudio": decode + play through Web Audio and
   // measure what is at the speaker (webaudio-player.js); a playing <audio> element rides along
   // so Android keeps the page alive with the screen off.
-  // Default: Web Audio on Android Chrome (auto), the element everywhere else.  ?engine=element|webaudio
+  // Default: Web Audio on Android Chrome and Firefox (auto), the element everywhere else.  ?engine=element|webaudio
   // (or the Player link) is a manual choice that sticks; ?engine=auto clears it.
   // iOS: every browser there is WebKit.  Keep the plain <audio> element (it keeps playing when the screen
   // is locked and ignores the mute switch once the audio session is "playback"); Web Audio is suspended
@@ -211,6 +211,9 @@
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
   const isAndroidFirefox = platform === "android" && /Firefox\//.test(ua);
   const isAndroidChrome = /Android/.test(ua) && /Chrome\//.test(ua) && !/(Firefox|OPR|OPiOS|EdgA|SamsungBrowser|UCBrowser|MiuiBrowser)/.test(ua);
+  if (isAndroidFirefox && localStorage.getItem("phonesync.firefoxAuto.v1") !== "1") {
+    localStorage.removeItem("phonesync.engine"); localStorage.removeItem("phonesync.waFail"); localStorage.setItem("phonesync.firefoxAuto.v1", "1");
+  }
   if (qs.get("engine") === "auto") { localStorage.removeItem("phonesync.engine"); localStorage.removeItem("phonesync.waFail"); }
   else if (qs.get("engine")) localStorage.setItem("phonesync.engine", qs.get("engine").toLowerCase());
   if (qs.get("route")) localStorage.setItem("phonesync.route", qs.get("route").toLowerCase());
@@ -221,7 +224,7 @@
   const chosen = localStorage.getItem("phonesync.engine");              // "element" | "webaudio" | null (auto)
   const waFail = localStorage.getItem("phonesync.waFail");              // auto-mode: Web Audio failed here once
   const route = localStorage.getItem("phonesync.route") === "stream" ? "stream" : "keepalive";
-  const wantWA = !!AC && (chosen ? chosen === "webaudio" : isAndroidChrome && !waFail);
+  const wantWA = !!AC && (chosen ? chosen === "webaudio" : (isAndroidChrome || isAndroidFirefox) && !waFail);
   let engineNote = chosen ? "chosen" : "auto" + (waFail ? " (Web Audio failed earlier: " + waFail + ")" : "");
 
   const el = new Audio();
@@ -296,7 +299,7 @@
   }
   let lastFile = null;
 
-  // 0.6.50: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.51: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -317,7 +320,7 @@
       actx._xlLatencyHint = actual;
       XLAutoSync.AutoSync.storageMode = actual;
       wap = new WebAudioPlayer({
-        ctx: actx, el, route, lockClaim: qs.get("lock") === "1" || qs.get("latlock") === "1",   // 0.6.8: in-session lock is an option (?lock=1); nothing unverified is stored
+        ctx: actx, el, route, preferReportedLatency: isAndroidFirefox, lockClaim: qs.get("lock") === "1" || qs.get("latlock") === "1",   // 0.6.8: in-session lock is an option (?lock=1); nothing unverified is stored
         keepaliveLevel: parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10),
         streamExtraMs: parseInt(localStorage.getItem("phonesync.streamMs") || "40", 10),
         onFatal: (why) => fallbackToElement(why),            // decode / out-of-memory
@@ -609,7 +612,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.50";
+  const build = "0.6.51";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -879,7 +882,7 @@
     if (R.noAutoApply) { $("calmsg").className = "hint warn"; $("calmsg").textContent = why + "."; return; }
     if (R.needMicCal) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Heard the beeps " + Math.round(R.rawMs) + " ms late, but I can\u2019t tell how much of that is this phone\u2019s microphone (on Android it can be 100\u2013300 ms). Nothing was changed. Do Step 1 above first (Bluetooth off, measure this phone), or tune by ear with the + and \u2212 buttons."; return; }
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = (R.detection === "not detected" ? "Beeps NOT DETECTED by the microphone (" + why + "). Turn the volume up, hold the phone near the speaker, try somewhere quieter." : R.detection === "heard" ? "Beeps heard, but the MEASUREMENT WAS REJECTED (" + why + ")." : "Couldn\u2019t measure it reliably (" + why + ").") + " Nothing was changed."; return; }
-    if (R.ok && R.legacyRouteTrial && R.advisory) { calMsg("Measured an additional " + R.suggestedMs + " ms with agreeing readings. The browser cannot identify the output. Nothing changed. Try the measured timing and confirm by ear.", "warn"); return; }
+    if (R.ok && R.legacyRouteTrial && R.advisory) { calMsg("Measured " + (Number.isFinite(R.legacyTrialTotalMs) ? R.legacyTrialTotalMs + " ms total delay" : sgn(R.suggestedMs) + " ms correction") + " with agreeing readings. Nothing changed. Try the measured timing and confirm by ear.", "warn"); return; }
     if (R.advisory && timingAlreadyClose(R)) { calMsg("Already in sync — no adjustment needed (measured " + sgn(Math.round(R.measuredMs)) + " ms). Check against the lights.", "ok"); $("calact").hidden = false; return; }
     if (R.advisory) {   // 0.6.7: Auto-sync only measures; the timing is never changed by it
       $("calmsg").className = "hint warn";
@@ -1025,9 +1028,10 @@
     if (R.confirmed && R.ok && !R.error) { stepSt(2, "ok", "Timing already close. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
     if (R.applied && R.ok && !R.error) { stepSt(2, "ok", "Timing adjusted."); step2ConfirmButton(true); return; }
     if (R.ok && R.legacyRouteTrial && R.advisory && Number.isFinite(R.suggestedMs)) {
-      stepSt(2, "todo", "Measured +" + R.suggestedMs + " ms — try it and check against the lights.");
-      $("calgo")._trialPending = { legacy: true, offset: R.suggestedMs, engine: offEngine(), at: Date.now() };
-      $("calgo").textContent = "Try measured timing — +" + R.suggestedMs + " ms"; return;
+      const trialLabel = Number.isFinite(R.legacyTrialTotalMs) ? R.legacyTrialTotalMs + " ms total" : sgn(R.suggestedMs) + " ms";
+      stepSt(2, "todo", "Measured " + trialLabel + " — try it and check against the lights.");
+      $("calgo")._trialPending = wap && Number.isFinite(R.legacyTrialTotalMs) ? { total: R.legacyTrialTotalMs, at: Date.now(), pre: R.engineClaimMs, post: null } : { legacy: true, offset: R.suggestedMs, engine: offEngine(), at: Date.now() };
+      $("calgo").textContent = "Try measured timing — " + trialLabel; return;
     }
     if (R.routeUncertain && Number.isFinite(R.trialTotalMs)) {
       stepSt(2, "todo", "Measured " + R.trialTotalMs + " ms — output uncertain. Try it and check against the lights.");
@@ -1060,7 +1064,7 @@
     if (wap && mode !== "mic" && !on) { $("calmsg").textContent = "Start listening to music first, then run calibration."; stepSt(2, "bad", "Start listening to music first."); return; }
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
     cal = new XLAutoSync.AutoSync({ AC, actx, wap, el, client, platform, audioBase: base + "audio/",
-      legacyRouteTrial: isAndroidFirefox && !wap, getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), captureFlow: !/[?&]capflow=0/.test(location.search), log: (t) => tlog.event(t), audioSnapshot: (label, c) => audioSnapshot(label, c, el), applyVerified: applyMeasuredTotal, signal: (location.search.match(/[?&]signal=(sweep120|sweep400|noise500)/) || [])[1] || "auto", micStrict: /[?&]mic=strict/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
+      preferReportedLatency: isAndroidFirefox, legacyRouteTrial: isAndroidFirefox, getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), captureFlow: !/[?&]capflow=0/.test(location.search), log: (t) => tlog.event(t), audioSnapshot: (label, c) => audioSnapshot(label, c, el), applyVerified: applyMeasuredTotal, signal: (location.search.match(/[?&]signal=(sweep120|sweep400|noise500)/) || [])[1] || "auto", micStrict: /[?&]mic=strict/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
     try { cal.prepare(); } catch (e) {}
     calMode = mode; calBusy(true); calMsg("Starting...", 0.02);
     cal.run(mode).then((R) => {

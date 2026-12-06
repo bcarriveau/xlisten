@@ -49,6 +49,7 @@
       this.ctx = opts.ctx;                       // an AudioContext (create it in a tap)
       this.el = opts.el || null;                 // the <audio> element used for keepalive / stream output
       this.route = opts.route || "keepalive";
+      this.preferReportedLatency = opts.preferReportedLatency === true;
       this.keepaliveLevel = opts.keepaliveLevel == null ? 12 : opts.keepaliveLevel;
       this.streamExtraSec = (opts.streamExtraMs == null ? 40 : opts.streamExtraMs) / 1000;
       this.fetch = opts.fetch || ((u, init) => root.fetch(u, init));
@@ -416,7 +417,11 @@
       const ct = sample.ct, nowP = sample.at; this.claimAt = nowP; this._latSample = sample;
       let lat = null, src = "ts";
       const fromTs = (t) => { const l = ct - (t.contextTime + (nowP - t.performanceTime) / 1000); return l > -0.05 && l < 1.5 ? l : null; };   // nonsense (e.g. after long silence on old Android Chrome) -> null
-      if (sample.ts) {
+      // Android Firefox field log: timestamp projected to zero while outputLatency was 285.9 ms.
+      // Prefer its finite reported output delay; preserve the timestamp in diagnostics, and fall back if unavailable.
+      const reported = Number.isFinite(sample.out) && sample.out >= 0 && sample.out < 1.5;
+      if (this.preferReportedLatency && reported) { this._lastTs = null; }
+      else if (sample.ts) {
         lat = sample.tsLat;
         this._lastTs = Object.assign({perf:nowP},sample.ts);
         this.clockPath = "outputTimestamp";
@@ -735,7 +740,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.6.50";
+  WebAudioPlayer.build = "0.6.51";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

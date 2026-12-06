@@ -436,7 +436,9 @@
     }
     _rawOutLatencySec() {   // what the browser reports right now (route watch: did opening the mic change the output?)
       const c = this.ctx; let lat = null;
-      if (typeof c.getOutputTimestamp === "function") {
+      if (this.d.preferReportedLatency && Number.isFinite(c.outputLatency) && c.outputLatency >= 0 && c.outputLatency < 1.5) {
+        lat = c.outputLatency + (c.baseLatency || 0);
+      } else if (typeof c.getOutputTimestamp === "function") {
         const ts = c.getOutputTimestamp();
         if (ts && ts.contextTime > 0 && ts.performanceTime > 0) { lat = c.currentTime - (ts.contextTime + (perfNow() - ts.performanceTime) / 1000); if (!(lat > -0.05 && lat < 1.5)) lat = null; }
       }
@@ -614,8 +616,10 @@
             R.ok = false; R.level = "low"; R.heldMs = R.offsetMs; R.offsetMs = null; R.applied = false; R.reasons.unshift("the player switched sound engine during the test, so the result would be saved for the wrong one");
           } else {
             R.previousOffsetMs = this.d.getOffsetMs();
-            if (R.legacyRouteTrial) {
+            if (R.legacyRouteTrial || (this.d.legacyRouteTrial && this.d.wap && mode === "own" && src === "measured" && !R.noCorrection && Number.isFinite(R.engineClaimMs) && R.engineClaimMs + R.measuredMs >= 0 && R.engineClaimMs + R.measuredMs <= 700)) {
+              R.legacyRouteTrial = true;
               R.advisory = true; R.suggestedMs = R.offsetMs; R.applied = false; R.debug.appliedMs = null; R.debug.advisory = true;
+              if (this.d.wap && Number.isFinite(R.engineClaimMs)) R.legacyTrialTotalMs = Math.round(R.engineClaimMs + R.measuredMs);
               this._log("Legacy calibration: agreeing measured residual " + R.offsetMs + " ms; explicit trial required (physical route unknown)");
             } else if (this.d.advisory) {   // 0.6.7: measure only. Never touch the timing or the per-speaker memory.
               R.advisory = true; R.suggestedMs = R.offsetMs; R.applied = false; R.debug.appliedMs = null; R.debug.advisory = true;

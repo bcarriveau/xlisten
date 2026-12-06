@@ -38,3 +38,15 @@ assert.match(log.text(),/signed mean 2.67 ms/);assert.match(log.text(),/abs p95 
 now+=2000;log.sample({state:"running",mode:"automatic",path:"outputTimestamp"},{err:.001,mode:"playing"},{userOffsetMs:10,vis:"visible"});
 assert.match(log.text(),/n=1,/);
 console.log("Clock sampling and timing summary: PASS");
+
+// Android Firefox field case: projected timestamp is zero but outputLatency is ~286 ms.
+{
+ let now=1000, out=.2859, stamp=0;
+ const ctx={state:"running",get currentTime(){return now/1000;},get outputLatency(){return out;},baseLatency:0,getOutputTimestamp(){return {contextTime:now/1000-stamp,performanceTime:now};}};
+ const ff=new WebAudioPlayer({ctx,now:()=>now,preferReportedLatency:true});
+ const chrome=new WebAudioPlayer({ctx,now:()=>now});
+ ff.audibleCtxTime(); chrome.audibleCtxTime();
+ assert.equal(ff.latProbe().rawMs,286);assert.equal(ff.latProbe().tsMs,0);assert.equal(chrome.latProbe().rawMs,0);
+ ff.setVerifiedMs(309);assert.ok(Math.abs(ff.audibleCtxTime()-.691)<1e-9,"verified total is not added to the report");
+ out=undefined;stamp=.025;now+=100;ff.audibleCtxTime();assert.equal(ff.latProbe().rawMs,25,"timestamp fallback");
+}
