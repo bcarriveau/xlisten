@@ -1,3 +1,9 @@
+## 0.6.56 — Quick Auto-sync: fewer retries and narrow claim-collapse handling
+
+- Use 10 ms agreement for two strong 8/8 capture trains, matching the two-step tolerance; weaker/partial pairs still need 5 ms. No signal or recording-duration change.
+- Automatically apply a reversible session estimate for the field-observed ~100 ms to low Chrome claim collapse only with stable pre/open/post probes, two strong complete acoustic signals, low readings during both signals, a fresh corroborating low post-mic claim, no reported device change and an active unchanged listening engine. All other disagreements retain explicit trial or rejection.
+- Preserve the two-step workflow and normal playback. No inferred fixed microphone correction. Field verification pending.
+
 ## 0.6.55 — Quick Auto-sync signal-quality retry
 
 - Apply the same Quick quality criteria to early stopping and final acceptance. Log why a pair fails. Two strong agreeing signals still auto-apply; a weaker 6–10 dB reading with all eight bursts and a corroborating strong different signal can be offered as a reversible trial after retries. Reject inconsistent qualifying delays, two weak signals and route changes.

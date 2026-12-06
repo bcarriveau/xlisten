@@ -796,18 +796,39 @@
       let pair=null;
       for (let i=0;i<good.length;i++) for (let j=i+1;j<good.length;j++) {
         const x=good[i],y=good[j], d=Math.abs(x.capLoopMs-y.capLoopMs), weak=x.capSnrDb<10||y.capSnrDb<10;
-        if (x.signal===y.signal || d>XL.CAP_LIMITS.closeMs || (x.capSnrDb<10 && y.capSnrDb<10)) continue;
+        const fullStrong=!weak && x.capBursts===8 && y.capBursts===8;
+        // Match the proven two-step tolerance for two complete, strong trains.
+        // Partial or weaker trains still need the tighter agreement.
+        if (x.signal===y.signal || d>(fullStrong ? XL.CAP_LIMITS.agreeMs : XL.CAP_LIMITS.closeMs) || (x.capSnrDb<10 && y.capSnrDb<10)) continue;
         if (!pair || (pair.weak&&!weak) || (pair.weak===weak&&d<pair.d)) pair={x,y,d,weak};
       }
-      if (!pair) return fail("Quick Auto-sync could not find a qualified two-signal pair (5 ms agreement, signal quality and timestamp continuity): "+describe());
+      if (!pair) return fail("Quick Auto-sync could not find a qualified two-signal pair (10 ms for two strong complete trains; otherwise 5 ms, signal quality and timestamp continuity): "+describe());
       const loop=(pair.x.capLoopMs+pair.y.capLoopMs)/2;
-      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal was weak but all 8 bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal]};
+      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal was weak but all 8 bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && pair.x.capBursts===8 && pair.y.capBursts===8,probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
     }
     _finishQuick(R, results, mic) {
       const dec=AutoSync.quickCaptureDecision(results,R.route,mic);
       R.capDecision=dec; R.ok=dec.ok; R.level=dec.level; R.reasons=dec.reasons; R.measuredMs=dec.totalMs; R.spreadMs=dec.spreadMs;
       if (R.preClaim && Number.isFinite(R.preClaim.ms)) { dec.preClaimMs=R.preClaim.ms; dec.claimDiffMs=dec.totalMs == null ? null : dec.totalMs-dec.preClaimMs; }
       this._log("Quick Auto-sync (absolute capture, NO baseline): "+(dec.ok ? dec.applyTotalMs+" ms, spread "+dec.spreadMs.toFixed(1)+" ms; checking output" : dec.reasons.join("; ")));
+    }
+    // Field pattern: a steady ~100 ms browser reading collapses during capture
+    // to a steady low value, despite two complete acoustic trains around 740 ms.
+    // This is evidence of a bad estimate, NOT proof of the physical route.
+    // Keep the exception narrow, session-only and undoable. Anything else
+    // (including a high-to-low Bluetooth claim) follows the explicit trial path.
+    static quickClaimCollapse(R) {
+      const rt=R.route||{}, dec=R.capDecision||{}, pre=R.preClaim||{}, post=R.postClaim||{};
+      const steady=p=>p && p.n>=5 && Number.isFinite(p.med) && Number.isFinite(p.max-p.min) && p.max-p.min<=30;
+      const low=v=>Number.isFinite(v)&&v>=-10&&v<=20;
+      return !!(rt.verifiable && !rt.changed && !rt.trackLost && !rt.eventsBefore && !rt.eventsDuring &&
+        dec.fullStrong && !dec.weak && Number.isFinite(dec.spreadMs) && dec.spreadMs<=XL.CAP_LIMITS.agreeMs &&
+        steady(rt.before) && steady(rt.open) && steady(rt.after) &&
+        rt.before.med>=60 && rt.before.med<=150 && Math.abs(rt.open.med-rt.before.med)<=30 &&
+        pre.stable===true && Number.isFinite(pre.ms) && Math.abs(pre.ms-rt.before.med)<=30 &&
+        Array.isArray(dec.probeMedians) && dec.probeMedians.length===2 && dec.probeMedians.every(low) &&
+        low(rt.after.med) && low(post.ms) && Math.abs(rt.after.med-post.ms)<=20 &&
+        Number.isFinite(dec.totalMs) && dec.totalMs>=rt.before.med+100 && dec.totalMs<=XL.CAP_LIMITS.maxTotalMs);
     }
     _checkQuickPost(R, engine0) {
       const rt=R.route, dec=R.capDecision, pc=R.postClaim;
@@ -817,6 +838,12 @@
       if (!steady(rt.before) || !steady(rt.after) || !pc || !Number.isFinite(pc.ms) || Math.abs(pc.ms-rt.after.med)>40) return fail("Could not verify stable output readings after calibration.");
       dec.postClaimMs=pc.ms;
       if (Math.abs(rt.before.med-rt.after.med)>40 || (Number.isFinite(dec.preClaimMs) && Math.abs(dec.preClaimMs-pc.ms)>40)) {
+        if (AutoSync.quickClaimCollapse(R)) {
+          R.quickClaimCollapsed=true;
+          R.reasons.push("Chrome's latency claim collapsed during capture; two complete strong acoustic signals agreed, and no device change was reported. Estimated timing applied for this session; confirm by ear.");
+          this._log("Quick Auto-sync: accepted narrow Chrome claim-collapse pattern ("+Math.round(rt.before.med)+" -> "+Math.round(pc.ms)+" ms); acoustic total "+dec.applyTotalMs+" ms; physical route not proven.");
+          return;
+        }
         R.trialTotalMs=dec.applyTotalMs; R.routeUncertain=true;
         return fail("Browser output readings disagree; physical output is uncertain. Try the estimated timing only if still connected to the same speaker.");
       }

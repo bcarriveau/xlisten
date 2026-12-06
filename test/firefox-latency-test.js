@@ -78,3 +78,32 @@ console.log("Android Firefox automatic engine, migration and calibration latency
  const R={capDecision:choose(field)};x._commitQuick(R);
  assert(R.quickWeakTrial&&R.advisory&&!R.applied);assert.equal(R.trialTotalMs,1177);
 }
+
+{
+ const probe=(med,n=10,span=10)=>({med,n,min:med-span/2,max:med+span/2});
+ const rt={verifiable:true,before:probe(95.2),open:probe(98.8),after:probe(9.2),eventsBefore:0,eventsDuring:0};
+ const mic={processing:false}, mk=(signal,ms,snr,latMedMs,bursts=8)=>({signal,capLoopMs:ms,capBursts:bursts,capSnrDb:snr,latMedMs,capTs:{available:true,maxJumpMs:12.1}});
+ const field=[mk("sweep400",742.6,22.4,3.7),mk("noise500",734.9,10.7,6.2)];
+ const q=AutoSync.quickCaptureDecision(field,rt,mic);
+ assert(q.ok&&q.fullStrong&&!q.weak);assert.equal(q.applyTotalMs,739);
+ assert(!AutoSync.quickCaptureDecision([field[0],mk("noise500",730,15,6.2)],rt,mic).ok);
+ assert(!AutoSync.quickCaptureDecision([field[0],mk("noise500",734.9,15,6.2,7)],rt,mic).ok);
+ assert(!AutoSync.quickCaptureDecision([field[0],mk("noise500",734.9,9.6,6.2)],rt,mic).ok);
+ const result=()=>({ok:true,level:"ok",route:rt,capDecision:{...q,preClaimMs:99.9},preClaim:{ms:99.9,stable:true},postClaim:{ms:4.7},reasons:[]});
+ const x=new AutoSync({getEngine:()=>"webaudio",isListening:()=>true,applyVerified:v=>{assert.equal(v,739);return ()=>{};}});
+ let rr=result();assert(AutoSync.quickClaimCollapse(rr));x._checkQuickPost(rr,"webaudio");assert(rr.ok&&rr.quickClaimCollapsed);x._commitQuick(rr);assert(rr.applied&&rr.appliedTotalMs===739&&typeof rr.undo==="function");
+ for(const change of [
+  R=>{R.route={...rt,eventsDuring:1};},
+  R=>{R.route={...rt,eventsBefore:1};},
+  R=>{R.route={...rt,trackLost:true};},
+  R=>{R.route={...rt,open:probe(45)};},
+  R=>{R.route={...rt,before:probe(280),open:probe(280)};R.preClaim={ms:280,stable:true};R.capDecision.preClaimMs=280;},
+  R=>{R.capDecision={...R.capDecision,fullStrong:false};},
+  R=>{R.capDecision={...R.capDecision,probeMedians:[3.7,90]};},
+  R=>{R.preClaim={ms:99.9,stable:false};},
+  R=>{R.postClaim={ms:50};R.route={...rt,after:probe(50)};},
+  R=>{R.postClaim=null;}
+ ]){rr=result();change(rr);assert(!AutoSync.quickClaimCollapse(rr));x._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.quickClaimCollapsed);}
+ rr=result();new AutoSync({getEngine:()=>"element",isListening:()=>true})._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.trialTotalMs);
+ rr=result();new AutoSync({getEngine:()=>"webaudio",isListening:()=>false})._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.trialTotalMs);
+}
