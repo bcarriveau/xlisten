@@ -1,3 +1,8 @@
+## 0.6.58 — Quick Auto-sync: prepare estimated timing while the show is idle
+
+- With no fresh playback claim, allow an undoable session estimate only when two complete strong independent signals agree within 10 ms, stable direct output probes agree throughout and after calibration, and the estimate exceeds every probe by at least 100 ms. Keep device/engine/track checks, automatic unlocked mode and zero manual offset requirements. A late stable idle probe is mandatory. Existing close-estimate behavior unchanged.
+- Require show playback before confirming the idle estimate by ear. Resume normal device-event invalidation immediately after an idle estimate. No fixed microphone offset, no persistence across listening sessions, and no changes to ordinary playback, Firefox, Apple or precision calibration.
+
 ## 0.6.57 — Quick Auto-sync: already-close output while idle
 
 - If the automatic estimate, both acoustic signals and steady before/open/after readings agree within 10 ms, keep automatic timing unchanged. When show playback is idle and the fresh playback claim is unavailable, allow a second steady direct output probe to establish this no-change result only. Do not authorize a correction from idle probes, change an existing calibration/manual offset, or bypass device-change checks.

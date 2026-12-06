@@ -124,3 +124,31 @@ console.log("Android Firefox automatic engine, migration and calibration latency
  R=result();R.capDecision.weak=true;x._checkQuickPost(R,"webaudio");assert(!R.ok);
  x=make(true);R=result();R.postClaim={ms:24.4};x._checkQuickPost(R,"webaudio");assert(R.ok&&R.quickNoAdjustment&&!R.idleVerifiedClose);
 }
+
+{
+ const probe=(med,span=10)=>({med,n:10,min:med-span/2,max:med+span/2});
+ const route={verifiable:true,before:probe(2.9,21.3),open:probe(2.3),after:probe(2.3),eventsBefore:0,eventsDuring:0};
+ const mk=(signal,ms,snr,latMedMs,bursts=8)=>({signal,capLoopMs:ms,capBursts:bursts,capSnrDb:snr,latMedMs,capTs:{available:true,maxJumpMs:5.8}});
+ const q=AutoSync.quickCaptureDecision([mk("sweep400",322.6,32.8,7.9),mk("noise500",325.5,22.7,8)],route,{processing:false});
+ assert(q.ok&&q.fullStrong);assert.equal(q.applyTotalMs,324);
+ const result=()=>({ok:true,route:{...route},capDecision:{...q,preClaimMs:2.9},postClaim:null,idlePostProbe:probe(3),reasons:[]});
+ const make=(playing=false,mode="automatic",offset=0,lock=false)=>new AutoSync({wap:{mode,_lock:lock},getOffsetMs:()=>offset,isShowPlaying:()=>playing,isListening:()=>true,getEngine:()=>"webaudio",applyVerified:v=>{assert.equal(v,324);return ()=>{};}});
+ let x=make(),R=result();x._checkQuickPost(R,"webaudio");assert(R.ok&&R.quickIdleAppliedEstimate);x._commitQuick(R);assert(R.applied&&R.appliedTotalMs===324&&typeof R.undo==="function");
+ for(const x of [make(true),make(false,"calibrated"),make(false,"automatic",50),make(false,"automatic",0,true)]){R=result();x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickIdleAppliedEstimate);}
+ x=make();
+ for(const change of [
+ R=>{R.route.eventsDuring=1;},
+ R=>{R.route.trackLost=true;},
+ R=>{R.route.verifiable=false;},
+ R=>{R.idlePostProbe=null;},
+ R=>{R.idlePostProbe=probe(90);},
+ R=>{R.idlePostProbe=probe(3,40);},
+ R=>{R.route.open=probe(50);},
+ R=>{R.route.open=undefined;},
+ R=>{R.route.after=undefined;},
+ R=>{R.capDecision.probeMedians=[8,80];},
+ R=>{R.capDecision.fullStrong=false;},
+ R=>{R.capDecision.weak=true;},
+ R=>{R.capDecision.totalMs=90;}
+ ]){R=result();change(R);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickIdleAppliedEstimate);}
+}

@@ -835,12 +835,14 @@
       const fail=why=>{R.ok=false;R.level="low";R.outputChanged=true;R.reasons.unshift(why);this._log("Quick Auto-sync not applied: "+why);};
       if (rt.changed || rt.trackLost || rt.eventsBefore || rt.eventsDuring || (this.d.getEngine && this.d.getEngine()!==engine0) || (this.d.isListening && !this.d.isListening())) return fail("Audio session or device changed; run Quick Auto-sync again.");
       const steady=p=>p && p.n>=5 && Number.isFinite(p.med) && Number.isFinite(p.max-p.min) && p.max-p.min<=30;
-      // A missing playback claim is normal while FPP is idle. A second,
-      // late direct probe can confirm an already-close automatic estimate,
-      // but must never authorize a large correction or replace playback proof.
+      // A missing playback claim is normal while FPP is idle. A late direct
+      // probe can confirm a close automatic estimate. A large discrepancy
+      // requires two complete strong acoustic trains and stable route probes
+      // throughout. This is an estimated session total, not proof of the
+      // physical output or playback sync.
       const idle=R.idlePostProbe;
       const idleClose=!pc && this.d.isShowPlaying && !this.d.isShowPlaying() && steady(idle) &&
-        idle.max-idle.min<=20 && Math.abs(idle.med-rt.after.med)<=10;
+        idle.max-idle.min<=20 && steady(rt.after) && Math.abs(idle.med-rt.after.med)<=10;
       const compare=pc && Number.isFinite(pc.ms) ? pc.ms : idleClose ? idle.med : null;
       const w=this.d.wap;
       const close=!dec.weak && w && w.mode==="automatic" && !w._lock &&
@@ -856,7 +858,23 @@
         this._log("Quick Auto-sync: acoustic estimate "+Math.round(dec.totalMs)+" ms agrees with "+(idleClose?"idle output probe":"fresh playback claim")+" "+Math.round(compare)+" ms; automatic timing unchanged.");
         return;
       }
-      if (!pc || !Number.isFinite(pc.ms)) return fail("No fresh playback latency available after calibration. Start the show and run Quick Auto-sync again.");
+      if (!pc || !Number.isFinite(pc.ms)) {
+        const probes=[rt.before?.med,rt.open?.med,rt.after?.med,idle?.med].concat(dec.probeMedians||[]);
+        const idleEstimate=idleClose && rt.verifiable && w && w.mode==="automatic" && !w._lock &&
+          typeof this.d.getOffsetMs==="function" && this.d.getOffsetMs()===0 &&
+          dec.fullStrong && !dec.weak && Number.isFinite(dec.spreadMs) && dec.spreadMs<=XL.CAP_LIMITS.agreeMs &&
+          steady(rt.before) && steady(rt.open) && steady(rt.after) &&
+          probes.length===6 && probes.every(v=>Number.isFinite(v)&&v>=-20&&v<=1500) &&
+          Math.max(...probes)-Math.min(...probes)<=20 &&
+          Number.isFinite(dec.totalMs) && dec.totalMs>=Math.max(...probes)+100 && dec.totalMs<=XL.CAP_LIMITS.maxTotalMs;
+        if (idleEstimate) {
+          R.quickIdleAppliedEstimate=true; dec.compareClaimMs=idle.med; dec.claimDiffMs=dec.totalMs-idle.med;
+          R.reasons.push("Two strong complete signals agree, direct output readings are stable and no device change was reported. Estimated session timing; check against the lights when playback starts.");
+          this._log("Quick Auto-sync: idle output probe "+Math.round(idle.med)+" ms; acoustic estimate "+dec.applyTotalMs+" ms; no show playback samples, physical route not proven.");
+          return;
+        }
+        return fail("No fresh playback latency available after calibration. Start the show and run Quick Auto-sync again.");
+      }
       if (!steady(rt.before) || !steady(rt.after) || Math.abs(pc.ms-rt.after.med)>40) return fail("Could not verify stable output readings after calibration.");
       dec.postClaimMs=pc.ms;
       if (Math.abs(rt.before.med-rt.after.med)>40 || (Number.isFinite(dec.preClaimMs) && Math.abs(dec.preClaimMs-pc.ms)>40)) {
