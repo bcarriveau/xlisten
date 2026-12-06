@@ -1,3 +1,9 @@
+## 0.6.66 — Quick-first visitor UI and same-page timing retention
+
+- Supported Android Chrome: Listen offers Quick Auto-sync directly or Skip. Keep the older reconnect guidance for unsupported browsers. Precision calibration stays available in a collapsed section. Quick progress, trial, confirmation and Undo stay next to Quick Auto-sync. Wrap long diagnostics to prevent mobile viewport overflow.
+- Stop and Listen keep the in-memory Web Audio calibrated total on the same page. A detected audio output change (including while stopped), refresh or explicit timing reset still invalidates it. The same output cannot be guaranteed when the browser does not report a device change. Legacy element trials retain their previous behavior.
+- No changes to the acoustic algorithm or sync controller. Physical UI and restart validation pending.
+
 ## 0.6.65 — narrow weak-trial regression guard
 
 - Restrict the newly introduced idle weak-signal trial to complete five-burst pairs with consistent confidence flags. Preserve the previous eight-burst rejection and the 0.6.64 strong-pair automatic timing path. No changes to waveform, timing estimates, or playback controller.
