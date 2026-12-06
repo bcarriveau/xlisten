@@ -1,3 +1,7 @@
+## 0.6.49 — show Bluetooth notice directly on Listen
+
+- Move the notice from playback-status rendering to the actual Listen start path, immediately after starting the player. No playing/buffering, output-latency or engine gate; Android Chrome only, once per session. Dismissal leaves playback running. Add a non-modal fallback if showModal fails and a visible page version for cache verification. No audio or synchronization changes. Physical test pending.
+
 ## 0.6.48 — Android Bluetooth reconnect notice (field-test candidate)
 
 - Restore the stable 0.6.42 playback, sync and calibration behavior; remove the unsuccessful fresh-context, sink-reset and media-first experiments. Add a dismissible Android Chrome Web Audio notice once music starts playing. Visitors using Bluetooth are instructed to swipe down, turn Bluetooth off, turn it back on and select their device while xListen continues listening. Allow roughly 15–20 seconds to resynchronize; other outputs skip. Once per listening session, not every song. No automatic Bluetooth detection, forced reset, guessed offset or change to Apple/Firefox behavior. Physical vehicle validation pending.

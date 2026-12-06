@@ -79,6 +79,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.49</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -183,11 +184,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.48"></script>
-<script src="webaudio-player.js?v=0.6.48"></script>
-<script src="calibrate.js?v=0.6.48"></script>
-<script src="auto-sync.js?v=0.6.48"></script>
-<script src="timing-log.js?v=0.6.48"></script>
+<script src="sync-engine.js?v=0.6.49"></script>
+<script src="webaudio-player.js?v=0.6.49"></script>
+<script src="calibrate.js?v=0.6.49"></script>
+<script src="auto-sync.js?v=0.6.49"></script>
+<script src="timing-log.js?v=0.6.49"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -294,7 +295,7 @@
   }
   let lastFile = null;
 
-  // 0.6.48: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.49: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -428,20 +429,24 @@
   // Chrome cannot reliably identify the physical audio route. This is a conditional
   // visitor instruction, not Bluetooth detection, calibration or an audio reset.
   let btNoticeShown = false;
-  function maybeShowBluetoothNotice(phase) {
-    if (!on || btNoticeShown || !isAndroidChrome || !wap || window.__xlSimRoom ||
-        phase !== "playing" || document.visibilityState !== "visible") return;
+  function maybeShowBluetoothNotice() {
+    if (!on || btNoticeShown || !isAndroidChrome || window.__xlSimRoom) return;
     const d = $("btdialog");
-    if (!d || typeof d.showModal !== "function" || $("syncdialog").open) return;
+    if (!d) { tlog.event("Android Bluetooth notice: dialog missing"); return; }
     try {
-      d.showModal();
-      btNoticeShown = true;
-      tlog.event("Android Bluetooth reconnect notice shown (physical route unknown)");
-    } catch (_) {}
+      if (typeof d.showModal === "function") d.showModal();
+      else d.setAttribute("open", "");
+    } catch (e) {
+      tlog.event("Android Bluetooth notice: showModal failed: " + String(e));
+      d.setAttribute("open", "");
+    }
+    btNoticeShown = true;
+    tlog.event("Android Bluetooth reconnect notice shown on Listen (physical route unknown)");
   }
   function closeBluetoothNotice() {
     const d = $("btdialog");
     if (d.open && typeof d.close === "function") d.close();
+    else d.removeAttribute("open");
   }
   $("btdismiss").addEventListener("click", closeBluetoothNotice);
   function renderPlayback(s) {
@@ -454,7 +459,6 @@
     if ($("playbuffer").innerHTML!==ranges) $("playbuffer").innerHTML=ranges;
     $("playposition").style.width=v.position+"%";
     renderNextAudio(on && !calibrating && v.phase==="playing");
-    maybeShowBluetoothNotice(v.phase);
   }
   let lastS = null, calQuietUntil = 0;
   const saved = loadOff();
@@ -598,7 +602,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.48";
+  const build = "0.6.49";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -706,6 +710,7 @@
     setSession();
     client.loadedFile = null; // force the real file to load next tick
     client.start(); client.kick(); keepAwake();
+    maybeShowBluetoothNotice(); // direct Listen path; no buffering or engine-state gate
   }
   // iPhone (element engine): between two songs the show element ends and nothing is playing, and iOS then
   // suspends a locked page, so the next song could only start after unlocking.  A second <audio> element looping
