@@ -875,7 +875,7 @@
       }
       if (!pair) return fail("Quick Auto-sync could not find a qualified two-signal pair (10 ms for two strong complete trains; otherwise 5 ms, signal quality and timestamp continuity): "+describe());
       const loop=(pair.x.capLoopMs+pair.y.capLoopMs)/2;
-      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal had low energy SNR but all its bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && complete(pair.x) && complete(pair.y),fullPair:complete(pair.x)&&complete(pair.y),probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
+      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal had low energy SNR but all its bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && complete(pair.x) && complete(pair.y),fullPair:complete(pair.x)&&complete(pair.y),shortPair:pair.x.capExpected===5&&pair.y.capExpected===5,probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
     }
     _finishQuick(R, results, mic) {
       const dec=AutoSync.quickCaptureDecision(results,R.route,mic);
@@ -925,7 +925,7 @@
       const idleShow=!!(this.d.isShowPlaying&&!this.d.isShowPlaying());
       const highCompare=pc&&Number.isFinite(pc.ms)?pc.ms:idleShow?idle?.med:null;
       const highValues=[rt.before?.med,rt.open?.med,rt.after?.med,idle?.med,highCompare].concat(dec.probeMedians||[]);
-      const highStable=rt.verifiable&&(dec.fullStrong&&!dec.weak||dec.fullPair&&dec.weak&&dec.spreadMs<=XL.CAP_LIMITS.closeMs)&&dec.spreadMs<=XL.CAP_LIMITS.agreeMs&&w&&w.mode==="automatic"&&!w._lock&&typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0&&
+      const highStable=rt.verifiable&&(dec.fullStrong&&!dec.weak||dec.shortPair&&dec.fullPair&&dec.weak&&!dec.fullStrong&&dec.spreadMs<=XL.CAP_LIMITS.closeMs)&&dec.spreadMs<=XL.CAP_LIMITS.agreeMs&&w&&w.mode==="automatic"&&!w._lock&&typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0&&
         boundedHigh(rt.before)&&boundedHigh(rt.open)&&boundedHigh(rt.after)&&highLate&&highValues.length===7&&highValues.every(v=>Number.isFinite(v)&&v>=90)&&Math.max(...highValues)-Math.min(...highValues)<=20;
       if(highStable&&!dec.weak&&highValues.every(v=>Math.abs(v-dec.totalMs)<=10)){
         dec.action="confirmed";dec.compareClaimMs=highCompare;dec.claimDiffMs=dec.totalMs-highCompare;
@@ -940,7 +940,7 @@
       }
       // Weak pairs must not be silently discarded merely because FPP is idle.
       const weakValues=[rt.before?.med,rt.open?.med,rt.after?.med,idle?.med].concat(dec.probeMedians||[]);
-      if(idleShow&&!pc&&rt.verifiable&&dec.weak&&dec.fullPair&&dec.spreadMs<=XL.CAP_LIMITS.closeMs&&w&&w.mode==="automatic"&&!w._lock&&typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0&&steady(rt.before)&&steady(rt.open)&&steady(rt.after)&&steady(idle)&&weakValues.length===6&&weakValues.every(Number.isFinite)&&Math.max(...weakValues)-Math.min(...weakValues)<=20){
+      if(idleShow&&!pc&&rt.verifiable&&dec.weak&&!dec.fullStrong&&dec.shortPair&&dec.fullPair&&dec.spreadMs<=XL.CAP_LIMITS.closeMs&&w&&w.mode==="automatic"&&!w._lock&&typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0&&steady(rt.before)&&steady(rt.open)&&steady(rt.after)&&steady(idle)&&weakValues.length===6&&weakValues.every(Number.isFinite)&&Math.max(...weakValues)-Math.min(...weakValues)<=20){
         R.quickWeakTrial=true;R.trialTotalMs=dec.applyTotalMs;R.advisory=true;return;
       }
       const close=!dec.weak && w && w.mode==="automatic" && !w._lock &&

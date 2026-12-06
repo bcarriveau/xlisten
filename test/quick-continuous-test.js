@@ -80,3 +80,30 @@ const auto=new AutoSync({wap:{mode:"automatic"},getOffsetMs:()=>0,isListening:()
 const weakRoute={ok:true,reasons:[],route:{verifiable:true,before:probe(293.5,284.8,305.5),open:probe(300.4,286.3,310.2),after:probe(290.2,280.4,308.9)},idlePostProbe:{...probe(295,280,310,24),centralRange:20,halfDelta:3},capDecision:fieldD2};
 auto._checkQuickPost(weakRoute,null);if(weakRoute.ok)auto._commitQuick(weakRoute);
 assert(weakRoute.trialTotalMs===311&&applied===0,"idle Bluetooth field-shaped case offers trial, never silently applies");
+
+
+// 0.6.64 physical idle-to-playing success. Both signal families strong;
+// the low browser latency estimate is not trusted as the acoustic delay.
+{
+ const route={verifiable:true,eventsBefore:0,eventsDuring:0,
+  before:probe(8.7666667,-9.2,11.7,10),
+  open:probe(9.1666667,-9.4,11.5,9),
+  after:probe(2.1666667,-15.4,9.5666667,9)};
+ const late={...probe(4.4,-14.7,11.5,24),centralRange:21.1333333,halfDelta:4.9666667};
+ const reads=[
+  {signal:"sweep400",capExpected:5,capBursts:5,capLoopMs:310.0264295,capSnrDb:23.9,latMedMs:1.8666667,capTs:{available:true,maxJumpMs:2.2}},
+  {signal:"noise500",capExpected:5,capBursts:5,capLoopMs:310.2941216,capSnrDb:21.4,latMedMs:1.8666667,capTs:{available:true,maxJumpMs:2.2}}
+ ];
+ const dec=AutoSync.quickCaptureDecision(reads,route,mic);
+ assert(dec.ok&&dec.fullStrong&&dec.shortPair&&dec.applyTotalMs===310,"physical 0.6.64 strong pair yields 310 ms");
+ const calls=[];
+ const x=new AutoSync({wap:{mode:"automatic"},getOffsetMs:()=>0,isListening:()=>true,isShowPlaying:()=>false,applyVerified:v=>{calls.push(v);return ()=>{};}});
+ const result=()=>({ok:true,reasons:[],route:{...route},idlePostProbe:{...late},capDecision:{...dec}});
+ let R=result();x._checkQuickPost(R,null);assert(R.ok&&R.quickIdleAppliedEstimate&&Object.values(R.idleGates).every(Boolean),"physical 0.6.64 idle gates all pass");
+ x._commitQuick(R);assert(R.applied&&R.appliedTotalMs===310&&calls.length===1&&calls[0]===310,"physical 0.6.64 automatically applies 310 ms exactly once");
+ R=result();R.capDecision.weak=true;x._checkQuickPost(R,null);
+ assert(!R.ok&&!R.quickWeakTrial&&!R.quickIdleAppliedEstimate,"inconsistent strong/weak flags cannot enter weak trial");
+ const old=reads.map(r=>({...r,capExpected:8,capBursts:8}));old[1].capSnrDb=7;
+ R=result();R.capDecision=AutoSync.quickCaptureDecision(old,route,mic);x._checkQuickPost(R,null);
+ assert(!R.ok&&!R.quickWeakTrial&&!R.quickIdleAppliedEstimate,"legacy weak eight-burst pair cannot enter short-train idle trial");
+}

@@ -1,3 +1,8 @@
+## 0.6.65 — narrow weak-trial regression guard
+
+- Restrict the newly introduced idle weak-signal trial to complete five-burst pairs with consistent confidence flags. Preserve the previous eight-burst rejection and the 0.6.64 strong-pair automatic timing path. No changes to waveform, timing estimates, or playback controller.
+- Add the confirmed 0.6.64 field case as a regression test. On the tested Android Chrome setup Quick Auto-sync automatically applied 310 ms while FPP was idle and the user confirmed by ear once playback began. This does not establish universal hardware compatibility.
+
 ## 0.6.64 — stronger short coded signal and regression bench
 
 - Quick coded noise has higher RMS at the same peak, with irregular spacing to avoid competing alignments at 44.1 kHz. Measurement duration remains under four seconds of signal. Precision waveforms unchanged.
