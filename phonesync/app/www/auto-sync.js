@@ -464,8 +464,17 @@
     async _sampleRoute(ms) {
       const xs = [], t0 = perfNow();
       do { xs.push(this._probeMs()); await sleep(60); } while (perfNow() - t0 < ms);
+      const ordered=xs.slice(), median=v=>{const s=v.slice().sort((a,b)=>a-b);return s[s.length>>1];};
       xs.sort((a, b) => a - b);
-      return { med: xs[xs.length >> 1], min: xs[0], max: xs[xs.length - 1], n: xs.length };
+      const out={ med: xs[xs.length >> 1], min: xs[0], max: xs[xs.length - 1], n: xs.length };
+      // Quick-only corroboration: keep the full range, but record the central
+      // range and time-ordered half medians for a longer independent probe.
+      if (this.d.quick && xs.length>=15) {
+        const k=Math.floor(xs.length*0.1), m=ordered.length>>1;
+        out.centralRange=xs[xs.length-1-k]-xs[k];
+        out.halfDelta=Math.abs(median(ordered.slice(0,m))-median(ordered.slice(m)));
+      }
+      return out;
     }
     // Delay magnitude is not Bluetooth detection. Keep the legacy profile
     // key format below for compatibility, but never use it as hardware proof.
@@ -579,7 +588,7 @@
         if (this._capFlowActive) {
           if (R.quick) this._finishQuick(R, results, mic); else if (mode === "mic") this._finishCapBase(R, results, mic); else this._finishCapOwn(R, results, mic);
           R.debug = this._debug(R, results, mic);
-          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._check(); if (R.quick && !R.postClaim && this.d.isShowPlaying && !this.d.isShowPlaying()) { R.idlePostProbe = await this._sampleRoute(600); this._check(); } if (R.quick) this._checkQuickPost(R, engine0); else this._checkPostClaim(R); }
+          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._check(); if (R.quick) { R.idlePostProbe = await this._sampleRoute(1400); this._check(); } if (R.quick) this._checkQuickPost(R, engine0); else this._checkPostClaim(R); }
           if (mode !== "mic" && R.ok) { if (R.quick) this._commitQuick(R); else this._commitCap(R, mic); }
           R.debug = this._debug(R, results, mic);
           this._say("", 1); return R;
@@ -832,6 +841,7 @@
     }
     _checkQuickPost(R, engine0) {
       const rt=R.route, dec=R.capDecision, pc=R.postClaim;
+      dec.postClaimMs=pc && Number.isFinite(pc.ms) ? pc.ms : null;
       const fail=why=>{R.ok=false;R.level="low";R.outputChanged=true;R.reasons.unshift(why);this._log("Quick Auto-sync not applied: "+why);};
       if (rt.changed || rt.trackLost || rt.eventsBefore || rt.eventsDuring || (this.d.getEngine && this.d.getEngine()!==engine0) || (this.d.isListening && !this.d.isListening())) return fail("Audio session or device changed; run Quick Auto-sync again.");
       const steady=p=>p && p.n>=5 && Number.isFinite(p.med) && Number.isFinite(p.max-p.min) && p.max-p.min<=30;
@@ -884,7 +894,41 @@
         }
         return fail("No fresh playback latency; idle estimate checks failed: "+failed.join(", ")+". Start the show and run Quick Auto-sync again.");
       }
-      if (!steady(rt.before) || !steady(rt.after) || Math.abs(pc.ms-rt.after.med)>40) return fail("Could not verify stable output readings after calibration.");
+      // Only for the known low-claim/high-acoustic-delay pattern: an isolated
+      // noisy short window must not veto a repeatable acoustic measurement.
+      // Require a longer independent post probe, bounded raw range, stable
+      // central samples and agreement across time and all route medians.
+      // Never apply this exception to a reported route/engine/track change.
+      const low=v=>Number.isFinite(v)&&v>=-20&&v<=30;
+      const bounded=p=>p&&p.n>=5&&low(p.med)&&Number.isFinite(p.max-p.min)&&p.max-p.min<=80;
+      const lateRobust=idle&&idle.n>=15&&bounded(idle)&&Number.isFinite(idle.centralRange)&&idle.centralRange<=30&&Number.isFinite(idle.halfDelta)&&idle.halfDelta<=10;
+      const medians=[rt.before?.med,rt.open?.med,rt.after?.med,idle?.med,pc.ms].concat(dec.probeMedians||[]);
+      const jitterGates={
+        fullStrong:!!(dec.fullStrong&&!dec.weak&&Number.isFinite(dec.spreadMs)&&dec.spreadMs<=XL.CAP_LIMITS.agreeMs),
+        route:!!rt.verifiable, automatic:!!(w&&w.mode==="automatic"&&!w._lock),
+        zeroOffset:typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0,
+        boundedShort:!!(bounded(rt.before)&&bounded(rt.open)&&bounded(rt.after)),
+        lateRobust:!!lateRobust,
+        lowAgreement:medians.length===7&&medians.every(low)&&Math.max(...medians)-Math.min(...medians)<=20,
+        substantialCorrection:Number.isFinite(dec.totalMs)&&dec.totalMs>=Math.max(...medians)+100&&dec.totalMs<=XL.CAP_LIMITS.maxTotalMs
+      };
+      R.quickJitterGates=jitterGates;
+      if (!steady(rt.before) || !steady(rt.after) || Math.abs(pc.ms-rt.after.med)>40) {
+        if (Object.values(jitterGates).every(Boolean)) {
+          R.quickJitterAccepted=true; dec.compareClaimMs=pc.ms; dec.claimDiffMs=dec.totalMs-pc.ms;
+          this._log("Quick Auto-sync: short browser probe jitter corroborated by a stable longer low-claim probe; estimated session total "+dec.applyTotalMs+" ms, physical route not proven.");
+          return;
+        }
+        // Strong acoustic estimates remain usable as an explicit trial if
+        // the median readings agree but the browser jitter is not resolved.
+        if (rt.verifiable&&dec.fullStrong&&!dec.weak&&steady(rt.before)&&bounded(rt.after)&&
+            low(rt.before.med)&&low(rt.after.med)&&low(pc.ms)&&Math.abs(rt.before.med-rt.after.med)<=20&&Math.abs(pc.ms-rt.after.med)<=20&&
+            bounded(idle)&&Math.abs(idle.med-rt.after.med)<=20&&Number.isFinite(dec.totalMs)&&dec.totalMs>=Math.max(rt.before.med,rt.after.med,pc.ms,idle.med)+100) {
+          R.trialTotalMs=dec.applyTotalMs; R.routeUncertain=true;
+          return fail("Browser output readings remain noisy. Try the measured timing only if still connected to the same speaker.");
+        }
+        return fail("Could not verify stable output readings after calibration; jitter checks failed: "+Object.keys(jitterGates).filter(k=>!jitterGates[k]).join(", ")+".");
+      }
       dec.postClaimMs=pc.ms;
       if (Math.abs(rt.before.med-rt.after.med)>40 || (Number.isFinite(dec.preClaimMs) && Math.abs(dec.preClaimMs-pc.ms)>40)) {
         if (AutoSync.quickClaimCollapse(R)) {
@@ -983,7 +1027,7 @@
     _capDebug(R, results) {
       const rnd = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10), dec = R.capDecision || null, pc = R.preClaim || null;
       return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/8, snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
-        idleCheck: R.quick ? {late:R.idlePostProbe||null,gates:R.idleGates||null,before:R.route?.before||null,open:R.route?.open||null,after:R.route?.after||null,selectedProbeMedians:dec?.probeMedians||null} : null,
+        idleCheck: R.quick ? {late:R.idlePostProbe||null,gates:R.idleGates||null,jitterGates:R.quickJitterGates||null,postPlayback:R.postClaim||null,before:R.route?.before||null,open:R.route?.open||null,after:R.route?.after||null,selectedProbeMedians:dec?.probeMedians||null} : null,
         graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable, historicalMs: rnd(pc.historicalMs) } : null, postClaimMs: dec ? rnd(dec.postClaimMs) : null,
         base: R.capBase ? { loopMs: R.capBase.loopMs, claimMs: rnd(R.capBase.claimMs) } : R.baseUsed ? { loopMs: R.baseUsed.loopMs, claimMs: rnd(R.baseUsed.claimMs), graphLoopMs: R.baseUsed.graphLoopMs, savedAt: R.baseUsed.t } : null,
         differentialMs: dec ? rnd(dec.differentialMs) : null, totalMs: dec ? rnd(dec.totalMs) : null, claimDiffMs: dec ? rnd(dec.claimDiffMs) : null, action: dec ? dec.action : null, applied: R.applied ? R.appliedTotalMs : null,

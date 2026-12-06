@@ -165,5 +165,23 @@ console.log("Android Firefox automatic engine, migration and calibration latency
  R=result();R.idlePostProbe=probe(5,31);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.idleGates.lateProbe);assert(R.reasons[0].includes("lateProbe"));
  R=result();R.idlePostProbe=probe(28,15);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.idleGates.probesAgree);
  R=result();R.route.open=probe(7.5,31);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.idleGates.steadyOpen);
- assert(p.includes("Quick idle checks (0.6.59)"));
+ assert(p.includes("Quick idle checks ("));
+}
+
+{
+ const probe=(med,min,max,n=9)=>({med,min,max,n});
+ const route={verifiable:true,before:probe(-3.7,-14.23,6.9,10),open:probe(5,-15.53,7.1),after:probe(5.4,-13.9,26.8),eventsBefore:0,eventsDuring:0};
+ const mk=(signal,ms,snr,latMedMs)=>({signal,capLoopMs:ms,capBursts:8,capSnrDb:snr,latMedMs,capTs:{available:true,maxJumpMs:9}});
+ const q=AutoSync.quickCaptureDecision([mk("sweep400",333.8,29.3,8.4),mk("noise500",330.4,21,4)],route,{processing:false});
+ assert(q.ok&&q.fullStrong);assert.equal(q.applyTotalMs,332);
+ const late={...probe(6,-15,27,23),centralRange:21,halfDelta:3};
+ const result=()=>({ok:true,route:{...route},capDecision:{...q,preClaimMs:7},postClaim:{ms:7},idlePostProbe:{...late},reasons:[]});
+ const x=new AutoSync({wap:{mode:"automatic",_lock:null},getOffsetMs:()=>0,isShowPlaying:()=>true,isListening:()=>true,getEngine:()=>"webaudio",applyVerified:v=>{assert.equal(v,332);return ()=>{};}});
+ let R=result();x._checkQuickPost(R,"webaudio");assert(R.ok&&R.quickJitterAccepted);assert.equal(R.capDecision.postClaimMs,7);x._commitQuick(R);assert(R.applied&&R.appliedTotalMs===332);
+ R=result();R.idlePostProbe.halfDelta=25;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickJitterAccepted&&R.routeUncertain&&R.trialTotalMs===332);
+ R=result();R.idlePostProbe=probe(110,90,130,23);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickJitterAccepted&&!R.routeUncertain);assert.equal(R.capDecision.postClaimMs,7);
+ R=result();R.route.eventsDuring=1;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickJitterAccepted&&!R.routeUncertain);
+ R=result();R.route.trackLost=true;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickJitterAccepted);
+ R=result();R.capDecision.fullStrong=false;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickJitterAccepted&&!R.routeUncertain);
+ R=result();R.idlePostProbe=null;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickJitterAccepted&&!R.routeUncertain);
 }

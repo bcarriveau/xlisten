@@ -1,3 +1,8 @@
+## 0.6.60 — Quick Auto-sync: distinguish timestamp jitter from route changes
+
+- Always collect a longer independent post-mic probe in Quick Auto-sync; record raw and central spread, half-window median movement and actual fresh playback claim, including on rejection.
+- For a repeatable strong complete acoustic pair with consistently low browser medians and a much larger measured delay, accept short-window timestamp jitter only if the longer probe is robust and all medians agree. Preserve route/engine/mic event checks, automatic mode and zero manual offset. If noisy but corroborated, offer a reversible trial instead of discarding the measurement. No change to normal playback or legacy calibration.
+
 ## 0.6.59 — Quick idle diagnostics and consistent probe limits
 
 - Use the existing 30 ms probe spread limit for the late idle probe as well as the before/open/after probes; keep the total median spread across all probes at 20 ms. No relaxation of acoustic strength, complete-pair, route, offset, or session checks.
