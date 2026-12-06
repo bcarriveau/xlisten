@@ -884,13 +884,38 @@
         };
         R.idleGates=idleGates;
         const failed=Object.keys(idleGates).filter(k=>!idleGates[k]);
-        const idleEstimate=failed.length===0;
-        this._log("Quick idle checks: "+JSON.stringify({gates:idleGates,late:idle||null,before:rt.before,open:rt.open,after:rt.after,probeMedians:dec.probeMedians}));
+        // Reuse the longer-probe corroboration from active playback when
+        // idle. Acoustic quality and route/session gates remain mandatory.
+        const low=v=>Number.isFinite(v)&&v>=-20&&v<=30;
+        const bounded=p=>p&&p.n>=5&&low(p.med)&&Number.isFinite(p.max-p.min)&&p.max-p.min<=80;
+        const lateRobust=!!(idle&&idle.n>=15&&bounded(idle)&&Number.isFinite(idle.centralRange)&&idle.centralRange<=30&&Number.isFinite(idle.halfDelta)&&idle.halfDelta<=10);
+        const lowAfter=[rt.after?.med,idle?.med].concat(dec.probeMedians||[]);
+        const stableLowAfter=lateRobust&&bounded(rt.after)&&lowAfter.length===4&&lowAfter.every(low)&&Math.max(...lowAfter)-Math.min(...lowAfter)<=20;
+        const common=idleGates.showIdle&&idleGates.routeVerifiable&&idleGates.automatic&&idleGates.unlocked&&idleGates.zeroOffset&&idleGates.strongPair&&stableLowAfter&&Number.isFinite(dec.totalMs)&&dec.totalMs>=Math.max(...lowAfter)+100&&dec.totalMs<=XL.CAP_LIMITS.maxTotalMs;
+        const lowThroughout=common&&bounded(rt.before)&&bounded(rt.open)&&probes.every(low)&&Math.max(...probes)-Math.min(...probes)<=20&&idleGates.substantialCorrection;
+        // A near-correct high claim followed by a low claim is corroborated
+        // by the acoustic estimate itself. Unlike the ~100 ms car case,
+        // require agreement with the initial high probe before auto applying.
+        const closeHigh=common&&steady(rt.before)&&steady(rt.open)&&rt.before.med>=90&&
+          Math.abs(rt.open.med-rt.before.med)<=30&&Math.abs(dec.totalMs-rt.before.med)<=30&&Math.abs(dec.totalMs-rt.open.med)<=30;
+        R.idleRecoveryGates={lateRobust,stableLowAfter,common:!!common,lowThroughout:!!lowThroughout,closeHigh:!!closeHigh};
+        const idleEstimate=failed.length===0||lowThroughout||closeHigh;
+        this._log("Quick idle checks: "+JSON.stringify({gates:idleGates,recovery:R.idleRecoveryGates,late:idle||null,before:rt.before,open:rt.open,after:rt.after,probeMedians:dec.probeMedians}));
         if (idleEstimate) {
+          if (closeHigh) R.quickClaimCollapsed=true;
+          if (lowThroughout) R.quickJitterAccepted=true;
           R.quickIdleAppliedEstimate=true; dec.compareClaimMs=idle.med; dec.claimDiffMs=dec.totalMs-idle.med;
           R.reasons.push("Two strong complete signals agree, direct output readings are stable and no device change was reported. Estimated session timing; check against the lights when playback starts.");
           this._log("Quick Auto-sync: idle output probe "+Math.round(idle.med)+" ms; acoustic estimate "+dec.applyTotalMs+" ms; no show playback samples, physical route not proven.");
           return;
+        }
+        // No automatic correction on an uncorroborated transition. Allow
+        // a reversible user trial only if the acoustic pair is complete,
+        // post-capture route probes are bounded and agree, and no actual
+        // route/session change was reported.
+        if (idleGates.showIdle&&idleGates.routeVerifiable&&idleGates.strongPair&&bounded(rt.after)&&bounded(idle)&&idle.n>=15&&Math.abs(idle.med-rt.after.med)<=20&&lowAfter.length===4&&lowAfter.every(low)&&Math.max(...lowAfter)-Math.min(...lowAfter)<=20&&Number.isFinite(dec.totalMs)&&dec.totalMs>=Math.max(...lowAfter)+100&&dec.totalMs<=XL.CAP_LIMITS.maxTotalMs&&idleGates.automatic&&idleGates.unlocked&&idleGates.zeroOffset&&steady(rt.before)&&steady(rt.open)) {
+          R.trialTotalMs=dec.applyTotalMs; R.routeUncertain=true; R.quickIdleTrial=true;
+          return fail("Browser readings conflict while the show is idle. Try the measured timing only if still connected to the same speaker.");
         }
         return fail("No fresh playback latency; idle estimate checks failed: "+failed.join(", ")+". Start the show and run Quick Auto-sync again.");
       }
@@ -1027,7 +1052,7 @@
     _capDebug(R, results) {
       const rnd = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10), dec = R.capDecision || null, pc = R.preClaim || null;
       return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/8, snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
-        idleCheck: R.quick ? {late:R.idlePostProbe||null,gates:R.idleGates||null,jitterGates:R.quickJitterGates||null,postPlayback:R.postClaim||null,before:R.route?.before||null,open:R.route?.open||null,after:R.route?.after||null,selectedProbeMedians:dec?.probeMedians||null} : null,
+        idleCheck: R.quick ? {late:R.idlePostProbe||null,gates:R.idleGates||null,recoveryGates:R.idleRecoveryGates||null,jitterGates:R.quickJitterGates||null,postPlayback:R.postClaim||null,before:R.route?.before||null,open:R.route?.open||null,after:R.route?.after||null,selectedProbeMedians:dec?.probeMedians||null} : null,
         graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable, historicalMs: rnd(pc.historicalMs) } : null, postClaimMs: dec ? rnd(dec.postClaimMs) : null,
         base: R.capBase ? { loopMs: R.capBase.loopMs, claimMs: rnd(R.capBase.claimMs) } : R.baseUsed ? { loopMs: R.baseUsed.loopMs, claimMs: rnd(R.baseUsed.claimMs), graphLoopMs: R.baseUsed.graphLoopMs, savedAt: R.baseUsed.t } : null,
         differentialMs: dec ? rnd(dec.differentialMs) : null, totalMs: dec ? rnd(dec.totalMs) : null, claimDiffMs: dec ? rnd(dec.claimDiffMs) : null, action: dec ? dec.action : null, applied: R.applied ? R.appliedTotalMs : null,

@@ -185,3 +185,22 @@ console.log("Android Firefox automatic engine, migration and calibration latency
  R=result();R.capDecision.fullStrong=false;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickJitterAccepted&&!R.routeUncertain);
  R=result();R.idlePostProbe=null;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickJitterAccepted&&!R.routeUncertain);
 }
+
+{
+ const probe=(med,min,max,n=9)=>({med,min,max,n});
+ const route={verifiable:true,before:probe(302.9,281.762,307.816,10),open:probe(299.267,287.206,307.988),after:probe(4.267,-15,18.433),eventsBefore:0,eventsDuring:0};
+ const late={...probe(1.467,-18.133,31.7,24),centralRange:20.667,halfDelta:4.233};
+ const mk=(signal,ms,snr,latMedMs)=>({signal,capLoopMs:ms,capBursts:8,capSnrDb:snr,latMedMs,capTs:{available:true,maxJumpMs:5.1}});
+ const q=AutoSync.quickCaptureDecision([mk("sweep400",318.9,21,8.667),mk("noise500",314.7,13,1.1)],route,{processing:false});
+ assert(q.ok&&q.fullStrong);assert.equal(q.applyTotalMs,317);
+ const result=()=>({ok:true,route:{...route},capDecision:{...q,preClaimMs:302.9},postClaim:null,idlePostProbe:{...late},reasons:[]});
+ const x=new AutoSync({wap:{mode:"automatic",_lock:null},getOffsetMs:()=>0,isShowPlaying:()=>false,isListening:()=>true,getEngine:()=>"webaudio",applyVerified:v=>{assert.equal(v,317);return ()=>{};}});
+ let R=result();x._checkQuickPost(R,"webaudio");assert(R.ok&&R.quickIdleAppliedEstimate&&R.quickClaimCollapsed&&R.idleRecoveryGates.closeHigh);x._commitQuick(R);assert(R.applied&&R.appliedTotalMs===317);
+ R=result();R.route.before=probe(5,-17,24);R.route.open=probe(6,-15,26);x._checkQuickPost(R,"webaudio");assert(R.ok&&R.quickIdleAppliedEstimate&&R.quickJitterAccepted);
+ R=result();R.idlePostProbe.halfDelta=25;x._checkQuickPost(R,"webaudio");assert(!R.ok&&R.quickIdleTrial&&R.trialTotalMs===317);
+ R=result();R.route.before=probe(150,140,160);R.route.open=probe(150,140,160);x._checkQuickPost(R,"webaudio");assert(!R.ok&&R.quickIdleTrial&&!R.quickIdleAppliedEstimate);
+ R=result();R.route.eventsDuring=1;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickIdleAppliedEstimate&&!R.trialTotalMs);
+ R=result();R.route.trackLost=true;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickIdleAppliedEstimate&&!R.trialTotalMs);
+ R=result();R.idlePostProbe=probe(180,160,200,24);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickIdleAppliedEstimate&&!R.trialTotalMs);
+ R=result();R.capDecision.fullStrong=false;x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickIdleAppliedEstimate&&!R.trialTotalMs);
+}

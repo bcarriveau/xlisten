@@ -1,3 +1,8 @@
+## 0.6.61 — Quick idle recovery and quieter development CI
+
+- Reuse robust longer-probe validation while idle. Automatically prepare a session estimate for consistently low browser claims or a high initial claim agreeing within 30 ms with both acoustic measurements' selected total, then collapsing to consistent low readings. Full strong acoustic pair, unchanged session and no reported route events remain mandatory. Other bounded conflicting idle results can offer an explicit reversible trial rather than automatic application. Confirm by ear only once playback starts.
+- Stop automatic Browser clock comparison runs on android-context-recovery; manual dispatch remains, controller regression tests unchanged.
+
 ## 0.6.60 — Quick Auto-sync: distinguish timestamp jitter from route changes
 
 - Always collect a longer independent post-mic probe in Quick Auto-sync; record raw and central spread, half-window median movement and actual fresh playback claim, including on rejection.

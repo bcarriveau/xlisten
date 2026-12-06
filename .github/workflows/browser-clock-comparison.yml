@@ -1,6 +1,8 @@
 name: Browser clock comparison
 on:
   push:
+    branches-ignore:
+      - android-context-recovery
     paths:
       - 'www/sync-engine.js'
       - 'www/webaudio-player.js'
