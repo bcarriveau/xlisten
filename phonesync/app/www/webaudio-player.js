@@ -735,7 +735,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.6.41";
+  WebAudioPlayer.build = "0.6.42";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

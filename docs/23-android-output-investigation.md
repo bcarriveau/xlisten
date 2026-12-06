@@ -15,3 +15,9 @@ Relevant specification: https://www.w3.org/TR/webaudio/ (currentTime advances no
 ## Acceptance
 
 No fixed offset based on browser, UA, or inferred output type. No changes to 0.6.40 controller gains or automatic compensation pending reproducible measurements. Report API latency, applied claim, internal error and acoustic comparison separately. Step 1 high-delay safety gate remains conservative; a high-latency speaker can still be blocked, so do not claim calibration is fixed.
+
+## 0.6.41 physical interactive-mode results / 0.6.42 decision
+
+Android Chrome playback hint with Bluetooth enabled and phone speaker: claim ~59 ms, audible delay; resetting AudioContext did not recover. Interactive hint: base latency 4 ms rather than 21.3 ms, applied 22–25 ms and audible sync at zero. Refresh and 51 seconds hidden maintained timing. Actual Bluetooth speaker applied 266 ms, audible sync at zero. Live disconnect/reconnect changed compensation 267 -> 27 -> 292 ms, recovered in roughly 15 s each direction, confirmed by ear. Do not confuse internal error with acoustic verification.
+
+0.6.42 changes Android Chrome default only; explicit settings are retained. Test `?latency=default` to select new default or `?latency=playback` to restore old behavior. Faster route recovery remains a separate experiment; preserve rejection of temporary low readings, microphone holds, and verified totals. Other phones, car audio, extended use and physical iPhone are not yet verified.

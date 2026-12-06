@@ -1,3 +1,9 @@
+## 0.6.42 — Android Chrome interactive audio buffering
+
+- Default to the Web Audio interactive latency hint on Android Chrome only. Existing explicit latency preferences remain respected; `?latency=default` selects the platform default, and `?latency=playback` restores the previous buffering mode. Firefox, Apple, desktop and other Android browsers retain their previous defaults.
+- Physical 0.6.41 Android tests: built-in speaker with Bluetooth enabled, refresh, 51 seconds hidden, actual Bluetooth speaker, disconnect and reconnect all returned to audible sync at zero manual offset. Browser compensation was about 22–25 ms on the phone and 266–292 ms on the Bluetooth speaker.
+- Keep the controller, latency filter, calibration safeguards and storage namespaces unchanged. Live route changes still take about 15 seconds to settle; faster recovery needs separate validation. Results are from one phone and one speaker, not universal device certification.
+
 ## 0.6.41 — audio route reporting and latency investigation
 
 - Report low/high/unknown browser delay instead of guessing Bluetooth from a 90 ms threshold. A high-latency phone speaker is not evidence of a Bluetooth route. Log possible device changes rather than claiming physical identity.

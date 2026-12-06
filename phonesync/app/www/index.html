@@ -158,11 +158,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.41"></script>
-<script src="webaudio-player.js?v=0.6.41"></script>
-<script src="calibrate.js?v=0.6.41"></script>
-<script src="auto-sync.js?v=0.6.41"></script>
-<script src="timing-log.js?v=0.6.41"></script>
+<script src="sync-engine.js?v=0.6.42"></script>
+<script src="webaudio-player.js?v=0.6.42"></script>
+<script src="calibrate.js?v=0.6.42"></script>
+<script src="auto-sync.js?v=0.6.42"></script>
+<script src="timing-log.js?v=0.6.42"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -269,16 +269,18 @@
   }
   let lastFile = null;
 
-  // 0.6.14: diagnostic latency hint, with a separate calibration namespace.
+  // 0.6.42: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
-    if (q === "default") { try { localStorage.removeItem("phonesync.latency"); } catch (e) {} return "playback"; }
+    const defaultHint = isAndroidChrome ? "interactive" : "playback";
+    if (q === "default") { try { localStorage.removeItem("phonesync.latency"); } catch (e) {} return defaultHint; }
     if (/^(interactive|balanced|playback)$/.test(q || "")) {
       try { localStorage.setItem("phonesync.latency", q); } catch (e) {}
       return q;
     }
     try { const saved = localStorage.getItem("phonesync.latency"); if (/^(interactive|balanced|playback)$/.test(saved || "")) return saved; } catch (e) {}
-    return "playback";
+    return defaultHint;
   }
   const latencyHint = requestedLatencyHint();
   XLAutoSync.AutoSync.storageMode = "";
@@ -551,7 +553,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.41";
+  const build = "0.6.42";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
