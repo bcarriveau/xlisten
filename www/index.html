@@ -418,6 +418,8 @@
     tuning: { forceAudioBase: true, platform },
     onStatus: (s) => {
       lastS = s;
+      // MediaSession metadata is not a DOM paint: retain lock-screen song updates.
+      if (s.file && s.file !== lastFile) { lastFile = s.file; setSession(s.file.replace(/\.[^.]+$/, "")); }
       // Continue synchronization and diagnostics, without repainting hidden DOM.
       if (document.visibilityState === "hidden") return;
       renderPlayback(s);
@@ -431,7 +433,6 @@
         s.mode === "suspended" ? "Audio paused by the phone – reopening…" :
         s.mode === "blocked" ? "Tap the button to allow audio" :
         (s.file || "").replace(/\.[^.]+$/, "");
-      if (s.file && s.file !== lastFile) { lastFile = s.file; setSession(s.file.replace(/\.[^.]+$/, "")); }
       const errMs = s.err == null ? null : s.err * 1000;
       const big = $("errbig");
       if (errMs == null) { big.textContent = "sync –"; big.style.color = ""; }

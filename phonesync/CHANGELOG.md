@@ -1,3 +1,8 @@
+## 0.6.38 — retain lock-screen song information
+
+- Update MediaSession song metadata before skipping background DOM rendering, so lock-screen and system media controls retain current song information. All 0.6.37 synchronization and recovery changes are included.
+- Watchdog HTTP probe regression test now uses a deterministic fake response rather than Node's live fetch.
+
 ## 0.6.37 — tighter Apple Web Audio control and playback reliability
 
 - Separate iOS decoded-buffer synchronization from native-element tuning: one-second decisions, 10 ms enter / 4 ms exit deadband, bounded 3–8 s correction, 100 ms hard-seek threshold and limited drift learning. Restore conservative native settings on fallback. Android tuning and audio-engine defaults are unchanged.
