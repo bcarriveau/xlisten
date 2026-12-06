@@ -158,11 +158,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.43"></script>
-<script src="webaudio-player.js?v=0.6.43"></script>
-<script src="calibrate.js?v=0.6.43"></script>
-<script src="auto-sync.js?v=0.6.43"></script>
-<script src="timing-log.js?v=0.6.43"></script>
+<script src="sync-engine.js?v=0.6.44"></script>
+<script src="webaudio-player.js?v=0.6.44"></script>
+<script src="calibrate.js?v=0.6.44"></script>
+<script src="auto-sync.js?v=0.6.44"></script>
+<script src="timing-log.js?v=0.6.44"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -269,7 +269,7 @@
   }
   let lastFile = null;
 
-  // 0.6.43: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.44: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -283,6 +283,35 @@
     return defaultHint;
   }
   const latencyHint = requestedLatencyHint();
+  const freshListen = wantWA && isAndroidChrome && route === "keepalive" && latencyHint === "interactive" && qs.get("fresh") !== "0" && !window.__xlSimRoom;
+  let freshClose = null, freshEpoch = 0, freshTimer = null;
+  function closeFreshOutput() {
+    if (!wap) return;
+    const closing = {done:false, error:null};
+    freshClose = closing;
+    try {
+      wap.closeForFreshListen().then(() => { closing.done = true; }, e => { closing.error = String(e); });
+    } catch (e) { closing.error = String(e); }
+  }
+  function openFreshOutput() {
+    if (!freshClose || !freshClose.done) {
+      const msg = freshClose && freshClose.error ? "Audio close failed. Reload the page." : "Audio is closing. Tap Listen again.";
+      tlog.event("Android fresh Listen: " + msg);
+      $("playlabel").textContent = msg;
+      return false;
+    }
+    try {
+      makeWap(); client.setAudio(wap);
+      $("latencyactive").textContent = actx._xlLatencyHint + " (requested " + latencyHint + ")";
+      tlog.event("Android fresh Listen: new context created in tap; previous close completed");
+      freshClose = null;
+      return true;
+    } catch (e) {
+      tlog.event("Android fresh Listen: context creation failed: " + String(e));
+      fallbackToElement(String(e));
+      return true;
+    }
+  }
   XLAutoSync.AutoSync.storageMode = "";
   function makeWap() {
       let actual = latencyHint;
@@ -553,7 +582,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.43";
+  const build = "0.6.44";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -571,72 +600,11 @@
       ", readyState " + el.readyState + ", networkState " + el.networkState + ", paused " + el.paused + ", seeking " + el.seeking + ", ended " + el.ended + (el.error ? ", media error " + el.error.code : ""));
     if (loadInfo !== tlogLastLoad) { tlogLastLoad = loadInfo; tlog.event("player: " + loadInfo); }
     tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file, mode:e.mode, uncMs:e.uncMs, sampleLagMs:e.sampleLagMs, sampleSpanMs:e.sampleSpanMs }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), residMs: wap && wap.mode === "calibrated" && wap.claimLatency != null ? shownResidual(curOff()) : curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
-    considerAndroidRecovery(p);
     showOff(curOff());   // the shown residual follows the browser's claim while the verified total is held
     if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader());
   }
-  // Branch experiment: one bounded attempt per listening session. Never infer Bluetooth from latency.
-  let androidRecoverySamples = [], androidRecoveryTried = false, androidRecoveryBusy = false, androidRecoveryEpoch = 0;
-  function canAndroidRecover() {
-    return isAndroidChrome && latencyHint === "interactive" && qs.get("recover") !== "0" &&
-      !window.__xlSimRoom && on && wap && actx && actx.state === "running" &&
-      wap.route === "keepalive" && !wap.lockClaim && wap.mode === "automatic" &&
-      !wap._micHold && !(cal && cal.busy) && Date.now() >= calQuietUntil &&
-      curOff() === 0 && document.visibilityState === "visible" && wap.readyState >= 4 &&
-      !wap.paused && client.state && client.state.playing;
-  }
-  function considerAndroidRecovery(p) {
-    if (!canAndroidRecover() || androidRecoveryBusy || androidRecoveryTried ||
-        p.pairedAgeMs == null || p.pairedAgeMs > 1000 || p.tsMs == null || p.outMs == null) {
-      androidRecoverySamples = []; return;
-    }
-    androidRecoverySamples.push({out:p.outMs/1000, tsLat:p.tsMs/1000});
-    if (androidRecoverySamples.length > 4) androidRecoverySamples.shift();
-    if (WebAudioPlayer.suspiciousOutput(androidRecoverySamples)) probeAndroidContext();
-  }
-  async function probeAndroidContext() {
-    if (!canAndroidRecover() || androidRecoveryBusy || androidRecoveryTried) return;
-    androidRecoveryTried = true; androidRecoveryBusy = true;
-    const player = wap, old = actx, epoch = androidRecoveryEpoch, file = player.currentSrc, routeAt = player.lastRouteChangeAt;
-    const stillValid = () => canAndroidRecover() && epoch === androidRecoveryEpoch && wap === player &&
-      actx === old && player.currentSrc === file && player.lastRouteChangeAt === routeAt;
-    let next = null, probe = null, adopted = false, timer = null;
-    tlog.event("Android recovery: repeated low output / negative timestamp readings; probing a replacement context (physical route unknown)");
-    try {
-      next = new AC({latencyHint});
-      next._xlLatencyHint = latencyHint;
-      if (next.sampleRate !== old.sampleRate) throw Error("sample rate changed");
-      // Probe with the existing graph keepalive level, not the music, and do not touch the HTML audio element.
-      probe = new WebAudioPlayer({ctx:next, keepaliveLevel:player.keepaliveLevel});
-      probe._startGraphKeepalive();
-      await Promise.race([Promise.resolve(next.resume()), new Promise(resolve => {timer=setTimeout(resolve,1500);})]);
-      clearTimeout(timer);
-      if (next.state !== "running" || !probe._kaNode || !stillValid()) throw Error("replacement not active or session changed");
-      const fresh = [], original = [];
-      for (let i=0;i<12;i++) {
-        await new Promise(resolve => setTimeout(resolve,125));
-        if (!stillValid() || next.state !== "running") throw Error("session or context changed");
-        fresh.push(probe._clockSample()); original.push(player._clockSample());
-      }
-      if (!WebAudioPlayer.suspiciousOutput(original)) throw Error("original context no longer matches suspicious state");
-      if (!WebAudioPlayer.plausibleReplacement(fresh)) throw Error("replacement readings not more plausible");
-      probe._stopGraphKeepalive();
-      if (!player.replacePlaybackContext(next, "Android experimental recovery: replaced suspicious audio context")) throw Error("replacement rejected");
-      adopted = true; actx = next;
-      tlogPerf = null; tlogCtx = null;
-      tlog.event("Android recovery: adopted replacement; re-seeking live show, acoustic sync unverified");
-      client.resync(); client.kick();
-    } catch (e) {
-      tlog.event("Android recovery: kept original context (" + String(e) + ")");
-    } finally {
-      clearTimeout(timer);
-      if (probe) probe._stopGraphKeepalive();
-      if (next && !adopted) { try { const p=next.close(); if(p && p.catch) p.catch(()=>{}); } catch (_) {} }
-      androidRecoveryBusy = false; androidRecoverySamples = [];
-    }
-  }
-  function startTimingLog() { androidRecoverySamples = []; androidRecoveryTried = false; ++androidRecoveryEpoch; tlogLastLoad = ""; clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
-  function stopTimingLog() { ++androidRecoveryEpoch; androidRecoverySamples = []; clearInterval(tlogT); tlogT = null; tlog.event("listening stopped"); }
+  function startTimingLog() { tlogLastLoad = ""; clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
+  function stopTimingLog() { clearInterval(tlogT); tlogT = null; tlog.event("listening stopped"); }
   document.addEventListener("visibilitychange", () => tlog.event("page " + document.visibilityState));
   try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => {
     tlog.event("audio device list changed");
@@ -649,6 +617,13 @@
   function resetAudioClock(quiet) {
     if (!wap) { $("tlogmsg").textContent = "Only the Web Audio player has an audio clock to reset."; return; }
     if (cal && cal.busy) return;
+    if (freshListen) {
+      if (on) stopListening();
+      else if (!freshClose) closeFreshOutput();
+      invalidateSessionCalibration("audio clock reset");
+      $("tlogmsg").textContent = "Audio closed. Tap Listen to open a fresh context.";
+      return;
+    }
     const wasOn = on, oldW = wap;
     tlog.event("audio clock reset (user): old AudioContext " + (actx ? actx.state : "?") + " closed, new one created; timing reset, repeat Step 2");
     if (wasOn) stopListening(); else invalidateSessionCalibration("audio clock reset");
@@ -705,7 +680,10 @@
 
   function startListening() {
     if (cal && cal.busy) { calMsg("Cancel calibration first, then start listening.", "warn"); return; }
+    if (freshListen && wap && !openFreshOutput()) return;
+    const epoch = ++freshEpoch;
     on = true; lastS = null; renderPlayback(null); startRouteWatch(); startTimingLog(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
+    if (freshListen && wap) try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (_) {}
     // Everything that needs the tap's user activation is started synchronously, first.
     if (wap) {
       const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
@@ -720,7 +698,17 @@
     try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}  // in the tap, before any sound
     setSession();
     client.loadedFile = null; // force the real file to load next tick
-    client.start(); client.kick(); keepAwake();
+    if (freshListen && wap) {
+      const player = wap, context = actx;
+      audioSnapshot("Android fresh Listen: after unlock", context, el);
+      freshTimer = setTimeout(() => {
+        freshTimer = null;
+        if (!on || epoch !== freshEpoch || wap !== player || actx !== context) return;
+        audioSnapshot("Android fresh Listen: after 1 s warm-up", context, el);
+        client.start(); client.kick();
+      }, 1000);
+      keepAwake();
+    } else { client.start(); client.kick(); keepAwake(); }
   }
   // iPhone (element engine): between two songs the show element ends and nothing is playing, and iOS then
   // suspends a locked page, so the next song could only start after unlocking.  A second <audio> element looping
@@ -745,13 +733,14 @@
     } catch (e) { ka = null; }
   }
   function stopListening() {
+    ++freshEpoch; clearTimeout(freshTimer); freshTimer = null;
     ++restoreAttempt; $("restoreaudio").hidden = true;
     if (cal && cal.busy) cal.abort();
     stopVehicleAudio("main player stopped");
     stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on", "unavailable"); $("track").classList.remove("unavailable"); $("go").innerHTML = "Tap to<br>listen";
-    renderPlayback(null); client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
+    renderPlayback(null); client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); if (freshListen) closeFreshOutput(); else wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
@@ -763,7 +752,7 @@
   // Back from screen-off / another app: the context may be suspended or interrupted and the
   // audio is certainly out of place; reconnect, re-measure and fix with one seek.
   function wake() {
-    if (!on) return;
+    if (!on || freshTimer != null) return;
     if (wap) wap.recover();
     client.kick(); keepAwake();
   }
@@ -1154,6 +1143,7 @@
   $("offreset").addEventListener("click", resetUserTiming);
   document.querySelectorAll("[data-d]").forEach((b) =>
     b.addEventListener("click", () => userSet(curOff() + parseInt(b.dataset.d, 10))));
+  if (freshListen && wap) { closeFreshOutput(); tlog.event("Android fresh Listen: closing idle page context before listening"); }
 })();
 </script>
 </body>

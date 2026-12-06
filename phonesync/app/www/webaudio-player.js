@@ -90,19 +90,6 @@
       this._gen = 0; this._wasStalled = false; this._elWanted = false; this._lastRecover = 0;
     }
 
-    // Experimental health checks: these identify a suspicious API state, NOT a physical route.
-    // The thresholds describe the observed 8 ms / negative-timestamp failure, not a fixed audio offset.
-    static suspiciousOutput(samples) {
-      if (samples.length < 4 || samples.some(s => !Number.isFinite(s.out) || s.out < 0 || s.out > 0.012 || !Number.isFinite(s.tsLat))) return false;
-      const a = samples.map(s => s.tsLat).sort((a,b) => a-b);
-      return a[0] < 0 && a[a.length >> 1] <= 0.008;
-    }
-    static plausibleReplacement(samples) {
-      if (samples.length < 10 || samples.some(s => !Number.isFinite(s.out) || !Number.isFinite(s.base) || !Number.isFinite(s.tsLat) || s.out < 0.018 || s.base < 0 || s.tsLat < 0)) return false;
-      const a = samples.map(s => s.tsLat).sort((a,b) => a-b);
-      const b = samples.map(s => s.out+s.base).sort((a,b) => a-b);
-      return a[a.length >> 1] >= 0.012 && a[a.length-1]-a[0] <= 0.080 && Math.abs(a[a.length >> 1]-b[b.length >> 1]) <= 0.040;
-    }
     // ---- diagnostics -------------------------------------------------------
     get outputLatency() { const c = this.ctx; return c && typeof c.outputLatency === "number" ? c.outputLatency : null; }
     get baseLatency() { const c = this.ctx; return c && typeof c.baseLatency === "number" ? c.baseLatency : null; }
@@ -198,9 +185,9 @@
           el.srcObject = null; el.src = this._wav; el.loop = true;
         }
         if (!el._wapBound) {
-          el._wapBound = true;
           // Another app took audio focus, or the system paused us: try to take it back (see recover()).
           const ev = () => { if (this._elWanted) this._onCtxState(); };
+          el._wapBound = ev;
           el.addEventListener("pause", ev); el.addEventListener("play", ev); el.addEventListener("playing", ev);
         }
         this._startGraphKeepalive();
@@ -223,7 +210,7 @@
       } catch (e) { this._kaNode = null; }
     }
     _stopGraphKeepalive() { try { if (this._kaNode) this._kaNode.stop(); } catch (e) {} this._kaNode = null; }
-    shutdown() {
+    shutdown(suspend = true) {
       ++this._gen; // outstanding fetch/decode completions must not revive a stopped player
       for (const k of [...this._bytes.keys()]) this._discardBytes(k);
       this._src = ""; this.currentSrc = ""; this.readyState = 0; this.duration = NaN;
@@ -235,14 +222,26 @@
       const el = this.el;
       if (el) { try { el.pause(); el.removeAttribute("src"); el.srcObject = null; el.loop = false; el.load && el.load(); } catch (e) {} }
       this._buf = null; this._next = null; this._ahead = null; this._prefetchProgress = null; this._bytes.clear();
-      try { this.ctx.suspend(); } catch (e) {}
+      if (suspend) try { this.ctx.suspend(); } catch (e) {}
     }
     release() { this.shutdown(); try { this.ctx.close(); } catch (e) {} }
 
+    // Android startup experiment: close, rather than suspend, the previous output.
+    closeForFreshListen() {
+      this.shutdown(false);
+      const c = this.ctx, el = this.el;
+      try { c.onstatechange = null; } catch (_) {}
+      if (el && typeof el._wapBound === "function") {
+        for (const name of ["pause","play","playing"]) el.removeEventListener(name, el._wapBound);
+        el._wapBound = null;
+      }
+      if (this._wav) { try { URL.revokeObjectURL(this._wav); } catch (_) {} this._wav = null; }
+      return c.state === "closed" ? Promise.resolve() : Promise.resolve(c.close());
+    }
     // Legacy WebKit can leave its render clock unhealthy after microphone capture.
     // Accept only an already running replacement context. Retain the player object,
     // decoded PCM, next-track cache, keepalive element and session timing.
-    replacePlaybackContext(next, reason = "legacy Safari: replaced audio context after microphone capture") {
+    replacePlaybackContext(next) {
       const old = this.ctx;
       if (!next || next === old || next.state !== "running" || this.route !== "keepalive" || !this._buf || this.readyState < 4) return false;
       this._stopNode(old.currentTime);
@@ -260,7 +259,7 @@
       if ("onstatechange" in next) next.onstatechange = () => this._onCtxState();
       this._startGraphKeepalive();
       try { const p = old.close(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
-      this._latEvent(reason + "; retained decoded audio and timing");
+      this._latEvent("legacy Safari: replaced audio context after microphone capture; retained decoded audio and timing");
       // The sync engine sees paused=true and seeks to the LIVE show position before playing.
       return true;
     }
@@ -748,7 +747,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.6.43";
+  WebAudioPlayer.build = "0.6.44";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

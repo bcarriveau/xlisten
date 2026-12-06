@@ -1,8 +1,6 @@
-## 0.6.43 — experimental Android context recovery (test branch only)
+## 0.6.44 — experimental Android fresh Listen (test branch only)
 
-- On Android Chrome interactive keepalive, try one replacement context per listening session when four consecutive diagnostic samples show the observed low-output / negative-timestamp pattern. This is a heuristic, not route identification. Probe the new context for about 1.5 seconds; adopt it only if the original is still suspicious and the replacement reports more plausible, internally consistent readings. Preserve decoded audio and re-seek live position. Log all outcomes.
-- Skip calibrated, manually adjusted, locked, hidden, microphone and non-playing sessions. Cancel on session, file, or observed route change; keep the old context on failure. `?recover=0` disables the experiment. No controller gain, latency filter, offset or calibration changes.
-- Physical 0.6.42 log: 8 ms output and -4 ms applied while out of sync; after BT disconnect/reconnect, output returned to ~300 ms and the 104.5 s re-anchor restored audible sync. No physical verification of replacement recovery yet.
+- Close idle/previous context before creating a new context in the Listen tap. Wait one second before starting the show connection, with startup diagnostics. Cancel pending startup on Stop. Android Chrome interactive keepalive only; disable with `?fresh=0`. Reset audio clock requires another Listen tap. No changes to estimator or calibration math. Based on master 0.6.42, excluding the failed 0.6.43 parallel context probe. Physical testing pending.
 
 ## 0.6.42 — Android Chrome interactive audio buffering
 
