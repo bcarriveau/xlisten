@@ -64,3 +64,9 @@ Android Chrome playback hint with Bluetooth enabled and phone speaker: claim ~59
 ## 0.6.49 — direct Listen notice trigger
 
 - Bill reports no popup in 0.6.48. Verified actual large button id=go toggles startListening/stopListening. Prior popup was gated on renderPlayback phase, engine and visibility. Exact reason it did not appear on his phone not proven (cache also possible). Trigger immediately at end of startListening, after client.start/kick, regardless of buffering or engine; Android Chrome only. Keep once-per-session behavior and actual Stop cleanup; add visible version and log. Stable audio code unchanged. 0.6.48 controller workflow passed; Chromium browser clock job passed; Firefox browser clock job failed, cause not yet established. No merge.
+
+## December 6 — field verification of immediate Bluetooth notice workflow
+
+- Bill reports stopping and restarting FPP while xListen remains listening preserves audible synchronization.
+- Bill reports starting xListen listening while FPP is stopped, physically cycling Bluetooth, and then starting FPP produces synchronized audio from startup. This verifies the idle-show reconnect workflow on his tested setup, without waiting for an actual song to play before presenting instructions.
+- Retain the immediate Listen-triggered notice and existing keepalive. No playback changes indicated by these results. The exact client version, vehicle/output configuration, latency values, and repeated-trial count were not supplied with these reports. Do not generalize to Android Auto/CarPlay or other devices without physical verification. Master unchanged.
