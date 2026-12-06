@@ -93,18 +93,33 @@
     // ---- diagnostics -------------------------------------------------------
     get outputLatency() { const c = this.ctx; return c && typeof c.outputLatency === "number" ? c.outputLatency : null; }
     get baseLatency() { const c = this.ctx; return c && typeof c.baseLatency === "number" ? c.baseLatency : null; }
-    // 0.6.7: every latency source the page can read, side by side, without touching the estimate (for the on-page timing log)
+    // Bracket the render clock read with the same monotonic clock used by the
+    // show. Project the output timestamp to that instant, even if the browser
+    // advances a render block during the subsequent timestamp getter.
+    _clockSample(withTimestamp = true) {
+      const c = this.ctx, before = this.perfNow(), ct = c.currentTime, after = this.perfNow();
+      const at = (before + after) / 2;
+      let ts = null, tsLat = null;
+      if (withTimestamp) try {
+        if (typeof c.getOutputTimestamp === "function") {
+          const t = c.getOutputTimestamp();
+          if (t && t.contextTime > 0 && t.performanceTime > 0) {
+            const d = ct - (t.contextTime + (at - t.performanceTime) / 1000);
+            if (d > -0.05 && d < 1.5) { ts = {contextTime:t.contextTime,performanceTime:t.performanceTime}; tsLat = d; }
+          }
+        }
+      } catch (_) {}
+      return {ct,at,span:after-before,ts,tsLat,out:this.outputLatency,base:this.baseLatency};
+    }
+    // Paired diagnostics use the very sample consumed by the estimator.
+    // A separate live probe is explicitly labeled (different clock phase).
     latProbe() {
       const c = this.ctx, r = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10);
-      let ots = null;
-      try {
-        if (typeof c.getOutputTimestamp === "function") {
-          const ts = c.getOutputTimestamp();
-          if (ts && ts.contextTime > 0 && ts.performanceTime > 0) { const l = c.currentTime - (ts.contextTime + (this.perfNow() - ts.performanceTime) / 1000); if (l > -0.05 && l < 1.5) ots = l * 1000; }
-        }
-      } catch (e) {}
-      return { state: c.state, outMs: r(this.outputLatency == null ? null : this.outputLatency * 1000), baseMs: r(this.baseLatency == null ? null : this.baseLatency * 1000),
-        tsMs: r(ots), rawMs: r(this.rawMs), claimMs: r(this.audibleLatency == null ? null : this.audibleLatency * 1000), browserClaimMs: r(this._claimLat == null ? null : this._claimLat * 1000), mode: this.mode, verMs: r(this.verifiedMs), lockMs: r(this.lockedMs), storedMs: r(this.storedMs), lockSrc: this.lockSrc, path: this.clockPath,
+      const live = this._clockSample(), p = this._latSample;
+      return { state: c.state, outMs: r((p ? p.out : live.out) == null ? null : (p ? p.out : live.out) * 1000), baseMs: r((p ? p.base : live.base) == null ? null : (p ? p.base : live.base) * 1000),
+        pairedAgeMs: p ? r(live.at - p.at) : null, pairedSpanMs: p ? r(p.span) : null,
+        liveTsMs: r(live.tsLat == null ? null : live.tsLat * 1000),
+        tsMs: r(p && p.tsLat != null ? p.tsLat * 1000 : null), rawMs: r(this.rawMs), claimMs: r(this.audibleLatency == null ? null : this.audibleLatency * 1000), browserClaimMs: r(this._claimLat == null ? null : this._claimLat * 1000), mode: this.mode, verMs: r(this.verifiedMs), lockMs: r(this.lockedMs), storedMs: r(this.storedMs), lockSrc: this.lockSrc, path: this.clockPath,
         ignored: this.lockIgnored, claimIgnored: this.claimIgnored, latSteps: this.latSteps, ctxJumps: this.ctxJumps, stalls: this.stalls, resumes: this.resumes };
     }
     drainLatEvents() { const e = this.latEvents; this.latEvents = []; return e; }
@@ -199,6 +214,7 @@
       ++this._gen; // outstanding fetch/decode completions must not revive a stopped player
       for (const k of [...this._bytes.keys()]) this._discardBytes(k);
       this._src = ""; this.currentSrc = ""; this.readyState = 0; this.duration = NaN;
+      this._latSample = null;
       this.error = null; this.decodeFails = 0; this._loadStage = "idle";
       this._elWanted = false; this._stopGraphKeepalive();
       this._stopNode(this.ctx.currentTime); this._segs = [];
@@ -222,7 +238,7 @@
       this.ctx = next;
       this.paused = true; this._pausedAt = 0; this._segs = []; this._rate = 1;
       this._out = null; this._dest = null;
-      this._chk = null; this._lastTs = null; this._lastRecover = 0; this._wasStalled = false;
+      this._chk = null; this._lastTs = null; this._latSample = null; this._lastRecover = 0; this._wasStalled = false;
       this._lastRead = { ts: -1e9, fb: -1e9 }; this._srcActive = null; this._switchSince = 0;
       this._ring.length = 0; this._rc = null; this._micHold = null; this._latStep = false;
       this._claimLat = null; this.audibleLatency = this._verified;
@@ -363,7 +379,7 @@
         this._latEvent("large downward change persisted for 10 s: measuring the claim afresh");
         R.s = []; R.held = null; R.lowSince = 0;
       } else R.lowSince = 0;
-      if (now - R.lastAdd >= 90) { R.s.push({ t: now, v: ms }); R.lastAdd = now; }
+      if (!R.s.length || now - R.lastAdd >= 90) { R.s.push({ t: now, v: ms }); R.lastAdd = now; }
       const n = R.s.length, vals = R.s.map((x) => x.v);
       const win = (n >= 8 && now - R.s[0].t >= 1500) ? med(vals) : (R.held != null ? R.held * 1000 : med(vals));
       // the reported claim follows the 25 s median only while that stays within 30 ms of it (slow drift); a bigger move waits for the step rule below
@@ -383,33 +399,32 @@
       return R.held;
     }
     audibleCtxTime() {
-      const ct = this.ctx.currentTime;
+      const sample = this._clockSample(!this._micHold), ct = sample.ct;
+      this.positionSampleAt = sample.at; this.positionSampleSpanMs = sample.span;
       if (this._micHold) {   // microphone open: never use the browser's claim
         const lat = this._verified != null ? this._verified : (this._micHold.claim != null ? this._micHold.claim : (this._claimLat || 0));
-        this.claimAt = this.perfNow(); this.audibleLatency = lat; if (!this.clockPath.endsWith("+micheld")) this.clockPath += "+micheld"; return ct - lat;
+        this.claimAt = sample.at; this.audibleLatency = lat; if (!this.clockPath.endsWith("+micheld")) this.clockPath += "+micheld"; return ct - lat;
       }
-      this._followCtxTime();                                       // updates _claimLat (and the lock / stored paths as before)
+      this._followCtxTime(sample);                                 // same render-clock read as the returned position
       if (this._claimLat != null) { const t = this.perfNow(), l = this._ring[this._ring.length - 1]; if (!l || t - l.t >= 150) { this._ring.push({ t, ms: this._claimLat * 1000 }); if (this._ring.length > 400) this._ring.shift(); } }
       this.audibleLatency = this._verified != null ? this._verified : this._claimLat;
       if (this._verified != null) this.clockPath += "+verified";
       return ct - this.audibleLatency;
     }
 
-    _followCtxTime() {
-      const c = this.ctx, ct = c.currentTime, nowP = this.perfNow(); this.claimAt = nowP;
+    _followCtxTime(sample = this._clockSample()) {
+      const ct = sample.ct, nowP = sample.at; this.claimAt = nowP; this._latSample = sample;
       let lat = null, src = "ts";
       const fromTs = (t) => { const l = ct - (t.contextTime + (nowP - t.performanceTime) / 1000); return l > -0.05 && l < 1.5 ? l : null; };   // nonsense (e.g. after long silence on old Android Chrome) -> null
-      if (typeof c.getOutputTimestamp === "function") {
-        const ts = c.getOutputTimestamp();
-        if (ts && ts.contextTime > 0 && ts.performanceTime > 0) {
-          lat = fromTs(ts);
-          if (lat !== null) { this._lastTs = { contextTime: ts.contextTime, performanceTime: ts.performanceTime, perf: nowP }; this.clockPath = "outputTimestamp"; }
-        }
+      if (sample.ts) {
+        lat = sample.tsLat;
+        this._lastTs = Object.assign({perf:nowP},sample.ts);
+        this.clockPath = "outputTimestamp";
       }
       if (lat === null && this._lastTs && nowP - this._lastTs.perf < 10000) { lat = fromTs(this._lastTs); if (lat !== null) this.clockPath = "outputTimestamp(last valid)"; }
       if (lat === null) {
         src = "fb";
-        lat = (this.outputLatency || 0) + (this.baseLatency || 0);
+        lat = (sample.out || 0) + (sample.base || 0);
         this.clockPath = this.outputLatency != null ? "outputLatency" : (this.baseLatency != null ? "baseLatency" : "ctxTime");
       }
       this.rawMs = lat * 1000;
@@ -429,7 +444,7 @@
           if (!this._devSince) { this._devSince = nowP; this._devLogged = false; }
           else if (!this._devLogged && nowP - this._devSince > 3000) { this._devLogged = true; this.lockIgnored++; this._latEvent("ignored a reported latency change: browser now says " + Math.round(lat * 1000) + " ms, keeping the locked " + Math.round(this._lock.lat * 1000) + " ms (" + this.clockPath + ")"); }
         } else if (this._devSince) { if (this._devLogged) this._latEvent("browser latency reading is back near the locked value"); this._devSince = 0; this._devLogged = false; }
-        if (lat < 0.09) { if (!this._lowSince) this._lowSince = nowP; else if (nowP - this._lowSince > 4000) { this.releaseLock("reading below 90 ms for 4 s: the Bluetooth speaker looks disconnected"); return this._followCtxTime(); } } else this._lowSince = 0;
+        if (lat < 0.09) { if (!this._lowSince) this._lowSince = nowP; else if (nowP - this._lowSince > 4000) { this.releaseLock("reading below 90 ms for 4 s: the Bluetooth speaker looks disconnected"); return this._followCtxTime(sample); } } else this._lowSince = 0;
         if (Math.abs(dv) <= 0.03) {   // readings near the locked value keep refining it (clock/jitter tracking, as before); jumps never enter the median
           const h = this._hist[src]; h.push(lat); if (h.length > 15) h.shift();
           if (h.length >= 8) { const sorted = h.slice().sort((a, b) => a - b); this._lock.lat = sorted[sorted.length >> 1]; this.lockedMs = this._lock.lat * 1000; }

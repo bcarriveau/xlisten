@@ -1,0 +1,28 @@
+name: Browser clock comparison
+on:
+  push:
+    paths:
+      - 'www/sync-engine.js'
+      - 'www/webaudio-player.js'
+      - 'www/timing-log.js'
+      - 'test/browser-clock-comparison.js'
+      - '.github/workflows/browser-clock-comparison.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clocks:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: node test/browser-clock-comparison.js ${{ matrix.engine }}

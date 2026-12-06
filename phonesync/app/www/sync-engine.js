@@ -475,6 +475,7 @@
       } else if (m.t === "prepare" && m.file) {
         this._prefetch(m.file);
       } else if (m.t === "hello") {
+        this.serverVersion = typeof m.version === "string" ? m.version : null;
         if (m.audioBase && !this.o.forceAudioBase) this.audioBase = m.audioBase;
         this.globalOffsetSec = (m.globalOffsetMs || 0) / 1000;
       }
@@ -563,7 +564,7 @@
     }
 
     // ---- control loop -----------------------------------------------------
-    serverNow() { const t = this.now(), o = this.clock.offsetAt(t); return o === null ? null : t + o; }
+    serverNow(t = this.now()) { const o = this.clock.offsetAt(t); return o === null ? null : t + o; }
 
     // Where the show is at performance-clock time `t` (ms), by the same state as showPosition(); null if unknown.  (calibration)
     showPositionAtPerf(t) {
@@ -573,8 +574,8 @@
     }
 
     // Where the show is right now (s), or null if nothing should be playing.
-    showPosition() {
-      const st = this.state, sn = this.serverNow();
+    showPosition(t = this.now()) {
+      const st = this.state, sn = this.serverNow(t);
       if (!st || sn === null || !st.playing || !st.file) return null;
       const connected = !!(this.ws && this.ws.readyState === 1);
       // Connected + no heartbeat = the show paused or the master went away.
@@ -598,7 +599,10 @@
       this.stats.rateChanges = (this.stats.rateChanges || 0) + 1;
     }
 
-    _seek(target, now, reason, errBefore) {
+    _seek(target, now, reason, errBefore, targetAt = now) {
+      // The requested position is defined at targetAt, not the later setter.
+      // Advance only by elapsed monotonic time; never add a fixed browser offset.
+      target += Math.max(0, this.now() - targetAt) / 1000;
       this.seekLog.push([now, target, reason || "?", errBefore == null ? null : errBefore]);
       if (this.seekLog.length > 200) this.seekLog.shift();
       this.seekKind = reason === "start" ? "start" : "seek";
@@ -647,7 +651,7 @@
     }
     _tickBody() {
       const now = this.now();
-      const pos = this.showPosition();
+      const pos = this.showPosition(now);
       const st = this.state;
       const a = this.audio;
 
@@ -695,7 +699,7 @@
         const why = a.health();
         if (why) this._reanchor(why);
       }
-      const target = pos + this.userOffsetSec + this.globalOffsetSec;
+      let target = pos + this.userOffsetSec + this.globalOffsetSec;
       if (a.duration && isFinite(a.duration) && (a.exactSeek ? target >= a.duration : target > a.duration + 0.5)) {
         if (!a.paused) a.pause();
         this._status("ended", null);
@@ -726,16 +730,26 @@
       this.wd.seekingSince = 0;
       if (!a.exactSeek && a.readyState < 3) { this._status("buffering", null); return; }
 
-      const ct = a.currentTime;
+      // Compare the show and audible clocks at the SAME monotonic instant.
+      // Native media exposes only a getter; bracket it. Web Audio provides its
+      // own sample time from the context read, before latency filtering.
+      const p0 = this.now(), ct = a.currentTime, p1 = this.now();
+      const paired = a.exactSeek && Number.isFinite(a.positionSampleAt) &&
+        a.positionSampleAt >= p0 && a.positionSampleAt <= p1;
+      const sampleAt = paired ? a.positionSampleAt : (p0 + p1) / 2;
+      const oldOffset = this.clock.offsetAt(now), newOffset = this.clock.offsetAt(sampleAt);
+      target += (sampleAt - now + (oldOffset != null && newOffset != null ? newOffset - oldOffset : 0)) / 1000;
+      this.sampleLagMs = sampleAt - now;
+      this.sampleSpanMs = paired && Number.isFinite(a.positionSampleSpanMs) ? a.positionSampleSpanMs : p1 - p0;
       const err = ct - target;
       if (this.rateWatch) {   // did the last rate change stall the audio?
-        const w = this.rateWatch, dt = (now - w.at) / 1000;
+        const w = this.rateWatch, dt = (sampleAt - w.at) / 1000;
         if (dt > 2.5) this.rateWatch = null;
         else if (dt > 0.15 && !a.exactSeek) {   // a Web Audio schedule cannot stall on a rate change
           // Judge the AUDIO clock only (the show timeline can jump when the link reconnects or
           // re-times, which is not a stall): how far did currentTime advance vs. what the rates predict?
-          const expected = (w.old * (w.at - w.t0) + w.nw * (now - w.at)) / 1000;
-          w.hits = (a.currentTime - w.ct0) - expected < -this.o.hiccupJumpSec ? w.hits + 1 : 0;
+          const expected = (w.old * (w.at - w.t0) + w.nw * (sampleAt - w.at)) / 1000;
+          w.hits = (ct - w.ct0) - expected < -this.o.hiccupJumpSec ? w.hits + 1 : 0;
           if (w.hits >= 2) {   // two samples in a row
             this.rateWatch = null; this.rateUnsafe = true; this.rateUnsafeAt = now; this.unsafeStrikes++; this.stats.rateHiccups = (this.stats.rateHiccups || 0) + 1;
             this.log("rate changes stall this device: seek-only mode");
@@ -743,11 +757,11 @@
           }
         }
       }
-      this.lastRaw = { err, t: now, ct };
-      if (this.reanchorPending) { this.reanchorPending = false; this._seek(target, now, "reanchor", err); return; }
+      this.lastRaw = { err, t: sampleAt, ct };
+      if (this.reanchorPending) { this.reanchorPending = false; this._seek(target, now, "reanchor", err, sampleAt); return; }
       if (this.resyncPending) {
         this.resyncPending = false;
-        if (Math.abs(err) > 0.03 && now - this.lastSeekAt > 300) { this._seek(target, now, "resync", err); return; }
+        if (Math.abs(err) > 0.03 && now - this.lastSeekAt > 300) { this._seek(target, now, "resync", err, sampleAt); return; }
       }
       this.errs.push(err);
       if (this.errs.length > this.o.errWindow) this.errs.shift();
@@ -771,7 +785,7 @@
       if (this._watchdog(now, e, a)) return;
       const hardSeek = this.rateUnsafe ? this.o.unsafeSeekSec : this.o.hardSeekSec;
       if (Math.abs(e) > hardSeek && this.errs.length >= 3) {
-        if (now - this.lastSeekAt > this.o.seekCooldownMs) this._seek(target, now, "err", e);
+        if (now - this.lastSeekAt > this.o.seekCooldownMs) this._seek(target, now, "err", e, sampleAt);
       } else if (this.errs.length >= this.o.errWindow) {
         // Decide only on a full window of samples taken at the current rate,
         // then start a fresh window: deciding on samples from before the last
@@ -848,6 +862,8 @@
       this.lastErr = mode === "playing" && Number.isFinite(err) ? err : null;
       this.onStatus({
         mode, err, detail,
+        sampleLagMs: mode === "playing" ? this.sampleLagMs : null,
+        sampleSpanMs: mode === "playing" ? this.sampleSpanMs : null,
         file: this.state && this.state.file,
         offsetMs: this.clock.offset, rttMs: this.clock.rtt, uncMs: this.clock.uncMs, skewPpm: this.clock.skewPpm,
         rate: this.audio.playbackRate, path: this.audio.engineName || "element", clock: this.audio.clockPath || "currentTime",

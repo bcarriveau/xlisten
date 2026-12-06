@@ -552,7 +552,7 @@
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
   let tlogT = null, tlogPerf = null, tlogCtx = null, tlogRun = false;
-  function tlogHeader() { return "xlisten " + (document.title || "") + " | " + navigator.userAgent.slice(0, 110) + " | engine " + (wap ? "webaudio/" + wap.route + " | latency hint " + actx._xlLatencyHint + " (requested " + latencyHint + ")" : "element") + (wap ? (wap.lockClaim ? " | in-session lock ON (?lock=1)" : " | lock off (default)") : "") + " | now " + new Date().toLocaleTimeString(); }
+  function tlogHeader() { return "xlisten " + (document.title || "") + " | server " + (client && client.serverVersion || "unknown") + " | " + navigator.userAgent.slice(0, 180) + " | engine " + (wap ? "webaudio/" + wap.route + " | latency hint " + actx._xlLatencyHint + " (requested " + latencyHint + ")" : "element") + (wap ? (wap.lockClaim ? " | in-session lock ON (?lock=1)" : " | lock off (default)") : "") + " | now " + new Date().toLocaleTimeString(); }
   let tlogLastLoad = "";
   function tlogSample() {
     if (!on || !client) return;
@@ -563,7 +563,7 @@
     const loadInfo = (e.mode || "connecting") + (wap ? ", readyState " + wap.readyState + ", " + (wap._loadStage || "idle") + (wap.error ? ", error " + wap.error : "") :
       ", readyState " + el.readyState + ", networkState " + el.networkState + ", paused " + el.paused + ", seeking " + el.seeking + ", ended " + el.ended + (el.error ? ", media error " + el.error.code : ""));
     if (loadInfo !== tlogLastLoad) { tlogLastLoad = loadInfo; tlog.event("player: " + loadInfo); }
-    tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), residMs: wap && wap.mode === "calibrated" && wap.claimLatency != null ? shownResidual(curOff()) : curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
+    tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file, mode:e.mode, uncMs:e.uncMs, sampleLagMs:e.sampleLagMs, sampleSpanMs:e.sampleSpanMs }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), residMs: wap && wap.mode === "calibrated" && wap.claimLatency != null ? shownResidual(curOff()) : curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
     showOff(curOff());   // the shown residual follows the browser's claim while the verified total is held
     if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader());
   }

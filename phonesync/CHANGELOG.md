@@ -1,3 +1,10 @@
+## 0.6.39 — coherent clock sampling and latency diagnostics
+
+- Use one bracketed render-clock reading per Web Audio position estimate and compare the show target at that same monotonic instant. Native media reads use a midpoint bracket. Advance seek targets by elapsed time, not a browser-specific constant.
+- Report paired timestamp latency separately from an independent live probe, sample age/span, signed mean error, absolute p95, jitter and server clock uncertainty. Include server version and fuller UA in timing logs.
+- Add automated Chromium/Firefox clock comparison using both real browser playback engines against a synthetic show. These headless tests measure internal timing only, not phone speaker or Bluetooth delay.
+- Preserve existing automatic latency filtering, verified compensation, Bluetooth protections, engine profiles and defaults. No fixed Chrome offset. Tests cover a simulated 10 ms getter delay and log summaries; actual speaker latency remains unverified.
+
 ## 0.6.38 — retain lock-screen song information
 
 - Update MediaSession song metadata before skipping background DOM rendering, so lock-screen and system media controls retain current song information. All 0.6.37 synchronization and recovery changes are included.

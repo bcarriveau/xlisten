@@ -16,7 +16,9 @@
     sample(p, e, x) {
       p = p || {}; e = e || {}; x = x || {};
       const row = { t: this.sec(), st: p.state || "-", out: p.outMs, base: p.baseMs, ts: p.tsMs, claim: p.claimMs, raw: p.rawMs, lock: p.lockMs, stored: p.storedMs, lsrc: p.lockSrc || "", path: p.path || "", ign: p.ignored,
-        err: e.err == null ? null : Math.round(e.err * 1000), rate: e.rate, drift: e.driftPpm == null ? null : Math.round(e.driftPpm), file: e.file || "", vis: x.vis || "", dev: x.ctxDevMs,
+        err: e.err == null ? null : Math.round(e.err * 1000), errExact: Number.isFinite(e.err) ? e.err * 1000 : null,
+        playMode: e.mode, unc: e.uncMs, sampleLag: e.sampleLagMs, sampleSpan:e.sampleSpanMs,
+        liveTs:p.liveTsMs, pairAge:p.pairedAgeMs, pairSpan:p.pairedSpanMs, rate: e.rate, drift: e.driftPpm == null ? null : Math.round(e.driftPpm), file: e.file || "", vis: x.vis || "", dev: x.ctxDevMs,
         steps: p.latSteps, jumps: p.ctxJumps, stalls: p.stalls, resumes: p.resumes, seeks: x.seeks, reanch: x.reanchors, lead: x.startLeadMs, off: x.userOffsetMs, glob: x.globalMs, mode: p.mode || "", ver: p.verMs, bclaim: p.browserClaimMs, resid: x.residMs };
       // counters that moved since the last row become events (these are the "glitch" hints)
       const L = this.last;
@@ -35,10 +37,29 @@
       const lines = [];
       if (header) lines.push(header);
       lines.push("xlisten timing log, last " + Math.round(this.keepMs / 60000) + " min. Columns (ms): t(s) ctx | raw = browser reading now, locked(source), APPLIED = output latency the player compensates (= browser claim in automatic mode, = the verified total in calibrated mode), mode = automatic | calibrated, verified = the held total, browser-claim = what Chrome says now, residual = derived: (verified total + change) - browser claim (in automatic mode = your offset), user = your change on top (engine offset), global = show-wide global_offset_ms, src = latency source | outputLatency baseLatency timestamp-latency | err rate drift ppm | counters steps/ignored/jumps/stalls/resumes/seeks/selfRepairs | page | song");
+      // Summarize the latest uninterrupted configuration, not mixed manual
+      // offsets or calibrated/automatic modes. These are internal errors, not acoustics.
+      const tail = this.rows[this.rows.length-1];
+      if (tail) {
+        const group = [];
+        for (let k=this.rows.length-1;k>=0;k--) {
+          const r=this.rows[k];
+          if (r.off!==tail.off || r.glob!==tail.glob || r.mode!==tail.mode || r.path!==tail.path || r.vis!==tail.vis ||
+              (r.playMode && r.playMode!=="playing") || r.errExact==null) break;
+          group.push(r);
+        }
+        if (group.length) {
+          const v=group.map(r=>r.errExact), mean=v.reduce((a,b)=>a+b,0)/v.length;
+          const abs=v.map(Math.abs).sort((a,b)=>a-b), sd=Math.sqrt(v.reduce((a,b)=>a+(b-mean)**2,0)/v.length);
+          const avg=k=>{const q=group.map(r=>r[k]).filter(Number.isFinite);return q.length?q.reduce((a,b)=>a+b,0)/q.length:null;};
+          lines.push("Estimated sync summary (latest matching configuration, n="+v.length+", "+f(group[group.length-1].t,1)+"–"+f(tail.t,1)+"s): signed mean "+f(mean,2)+" ms | abs p95 "+f(abs[Math.ceil(.95*abs.length)-1],2)+" ms | jitter SD "+f(sd,2)+" ms | clock uncertainty ±"+f(avg("unc"),2)+" ms | mean sample lag "+f(avg("sampleLag"),2)+" ms | NOT acoustic verification");
+        }
+      }
+      lines.push("ts = paired estimator timestamp; liveTs = separate diagnostic sample; pairAge/span = estimator sample age/read bracket (ms).");
       const evs = this.events.slice(), rows = this.rows.slice(); let i = 0;
       for (const r of rows) {
         while (i < evs.length && evs[i].t <= r.t) { lines.push("   >> " + f(evs[i].t, 1) + "s  " + evs[i].text); i++; }
-        lines.push(f(r.t, 1).padStart(6) + " " + r.st.padEnd(9) + "| raw " + f(r.raw) + " locked " + f(r.lock) + (r.lsrc ? "(" + r.lsrc + ")" : "") + " APPLIED " + f(r.claim) + " mode " + (r.mode || "-") + " verified " + f(r.ver) + " browser-claim " + f(r.bclaim) + " residual " + f(r.resid) + " user " + f(r.off) + " global " + f(r.glob) + " src " + (r.path || "-") + " | out " + f(r.out) + " base " + f(r.base) + " ts " + f(r.ts) + " | err " + f(r.err) + " rate " + f(r.rate, 4) + " drift " + f(r.drift) + " | "
+        lines.push(f(r.t, 1).padStart(6) + " " + r.st.padEnd(9) + "| raw " + f(r.raw) + " locked " + f(r.lock) + (r.lsrc ? "(" + r.lsrc + ")" : "") + " APPLIED " + f(r.claim) + " mode " + (r.mode || "-") + " verified " + f(r.ver) + " browser-claim " + f(r.bclaim) + " residual " + f(r.resid) + " user " + f(r.off) + " global " + f(r.glob) + " src " + (r.path || "-") + " | out " + f(r.out) + " base " + f(r.base) + " ts " + f(r.ts,1) + " liveTs " + f(r.liveTs,1) + " pairAge " + f(r.pairAge,1) + " pairSpan " + f(r.pairSpan,2) + " | err " + f(r.err) + " rate " + f(r.rate, 4) + " drift " + f(r.drift) + " sampleLag " + f(r.sampleLag,2) + " sampleSpan " + f(r.sampleSpan,2) + " | "
           + [f(r.steps), f(r.ign), f(r.jumps), f(r.stalls), f(r.resumes), f(r.seeks), f(r.reanch)].join("/") + (r.dev != null && Math.abs(r.dev) > 15 ? " clockDev " + f(r.dev) : "") + " | " + (r.vis || "-") + " | " + (r.file || "-").slice(-28));
       }
       while (i < evs.length) { lines.push("   >> " + f(evs[i].t, 1) + "s  " + evs[i].text); i++; }
