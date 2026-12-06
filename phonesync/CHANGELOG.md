@@ -1,3 +1,11 @@
+## 0.6.37 — tighter Apple Web Audio control and playback reliability
+
+- Separate iOS decoded-buffer synchronization from native-element tuning: one-second decisions, 10 ms enter / 4 ms exit deadband, bounded 3–8 s correction, 100 ms hard-seek threshold and limited drift learning. Restore conservative native settings on fallback. Android tuning and audio-engine defaults are unchanged.
+- Fix discarded AbortController options, abort superseded current downloads, coordinate the native load watchdog with bounded Web Audio attempts, and cap per-cycle network retries. Clamp decoded-buffer position at its end; allow same-file restart from retained PCM.
+- Clear stale sync error during non-playing states and seeks, report player mode/control profile in status, remove the blanket iOS Web Audio warning, and skip hidden-page visitor DOM paints. Do not unmute a fading source during calibration.
+- Deduplicate backend prefetch announcements and cancel or time out obsolete native-element prefetch requests.
+- Deterministic controller comparison against injected position and context clock errors. Physical iPhone speaker, Bluetooth, microphone and background playback verification remain pending.
+
 ## 0.6.36 — native iOS repeated-song restart
 
 - Reload the native iOS audio element once on a new show timeline epoch that moves backward from the end of the same file. Normal mid-track seeks, other platforms, and Web Audio keep the existing behavior. Preserve offsets and calibration.

@@ -1,0 +1,23 @@
+name: Sync controller regressions
+on:
+  push:
+    paths:
+      - 'www/**'
+      - 'test/**'
+      - '.github/workflows/sync-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  controller:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node test/ios-webaudio-control-test.js
+      - run: node test/native-ios-repeat-test.js
+      - run: node test/controller-sim-test.js
+      - run: node test/watchdog-test.js
+      - run: bash test/addon-sources-in-sync.sh

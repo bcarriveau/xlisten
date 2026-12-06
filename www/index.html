@@ -363,7 +363,7 @@
     if (s.mode === "idle") return set("idle",s.connected?"Waiting for show":"Connecting…");
     if (s.mode === "ended") return set("idle","Waiting for next song");
     if (s.mode === "blocked") return set("blocked","Tap to stop, then tap to listen again");
-    if (s.mode === "suspended") return set("buffering","Buffering…");
+    if (s.mode === "suspended" || s.mode === "buffering") return set("buffering","Buffering…");
     if (!matching || !a || a.readyState < 1) return set("loading","Loading audio…");
     const duration = a.duration, pos = a.currentTime;
     if (Number.isFinite(duration) && duration > 0) {
@@ -415,9 +415,11 @@
   client = new PhoneSync.PhoneSyncClient({
     wsUrl, audio, audioBase: base + "audio/", userOffsetMs: saved,
     log: (msg) => tlog.event(msg),
-    tuning: Object.assign({ forceAudioBase: true, platform }, isIOS && PhoneSync.PROFILES ? PhoneSync.PROFILES.ios : {}),
+    tuning: { forceAudioBase: true, platform },
     onStatus: (s) => {
       lastS = s;
+      // Continue synchronization and diagnostics, without repainting hidden DOM.
+      if (document.visibilityState === "hidden") return;
       renderPlayback(s);
       const unavailable = s.mode === "audio-unavailable";
       $("track").classList.toggle("unavailable", unavailable);

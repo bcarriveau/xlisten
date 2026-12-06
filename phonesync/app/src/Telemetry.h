@@ -22,7 +22,7 @@ public:
         p.file = findString(msg, "file");
         p.name = findString(msg, "name");
         // per-device diagnostics (optional; older players do not send them)
-        for (const char* k : {"ua", "path", "clock", "rh", "route", "ctxState", "vis", "plat", "audioSession", "wdWhy", "calMode", "calEngine", "calSrc", "calLevel", "calRoute", "calRecorder", "calConf", "calHeld", "calSettings"}) p.str[k] = findString(msg, k).substr(0, 200);
+        for (const char* k : {"ua", "path", "playMode", "controlProfile", "clock", "rh", "route", "ctxState", "vis", "plat", "audioSession", "wdWhy", "calMode", "calEngine", "calSrc", "calLevel", "calRoute", "calRecorder", "calConf", "calHeld", "calSettings"}) p.str[k] = findString(msg, k).substr(0, 200);
         for (const char* k : {"outLatMs", "baseLatMs", "audLatMs", "driftPpm", "seeks", "streamExtraMs", "stalls", "resumes", "resyncs", "rateChanges", "rateHiccups", "rateUnsafe", "reanchors", "clockSteps", "driftResets", "rateRetries", "ctxJumps", "latSteps", "upS", "wdSuppressed", "wdBudgetLeft", "wdBackoffS", "clkUncMs", "clkSkewPpm", "wakes", "worker", "calRawMs", "calClaimMs", "calResidualMs", "calInMs", "calAppliedMs", "calRouteDeltaMs", "calSpreadMs", "calGaps", "calOverlaps"}) {
             double v = nan(""); findNumber(msg, k, v); p.num[k] = v;
         }

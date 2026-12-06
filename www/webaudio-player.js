@@ -51,7 +51,7 @@
       this.route = opts.route || "keepalive";
       this.keepaliveLevel = opts.keepaliveLevel == null ? 12 : opts.keepaliveLevel;
       this.streamExtraSec = (opts.streamExtraMs == null ? 40 : opts.streamExtraMs) / 1000;
-      this.fetch = opts.fetch || ((u) => root.fetch(u));
+      this.fetch = opts.fetch || ((u, init) => root.fetch(u, init));
       this.perfNow = opts.now || (() => performance.now());
       this.onFatal = opts.onFatal || null;       // decode / memory failure: caller should fall back to <audio>
       this.onReady = opts.onReady || null;       // a track finished decoding (the engine wakes up at once: timers are throttled with the screen off)
@@ -512,6 +512,8 @@
         this._discardBytes(url);
         if (this._next && this._next.url === url) this._next = null;
       }
+      // Discard superseded current downloads, not the next-song prefetch.
+      if (this._src && this._src !== url && this._src !== this._ahead) this._discardBytes(this._src);
       this._src = url; this.currentSrc = url;
       if (this._ahead === url) { this._ahead = null; this._prefetchProgress = null; }
       this.paused = true; this._pausedAt = 0;   // like the element's load algorithm
@@ -543,11 +545,12 @@
         this.error = String(e && e.message || e);
         this._latEvent("audio load failed: " + url + ": " + this.error);
         if (e && (e.httpStatus === 404 || e.httpStatus === 410)) { this.error = String(e.message); if (this.onReady) { try { this.onReady(); } catch (e2) {} } return; }
-        if (e && e._net && attempt < 6) { setTimeout(() => { if (gen === this._gen) this._load(url, gen, attempt + 1); }, 1500); return; }
+        if (e && e._net && attempt < 2) { this._loadStage = "retrying"; setTimeout(() => { if (gen === this._gen) this._load(url, gen, attempt + 1); }, 1500); return; }
         this.error = String(e && e.message || e);
         this.decodeFails++;
         if (!(e && e._net) && this.decodeFails >= 2 && this.onFatal) this.onFatal(this.error);
-        else if (!(e && e._net)) setTimeout(() => { if (gen === this._gen) this._load(url, gen, attempt + 1); }, 1500);
+        else if (!(e && e._net)) { this._loadStage = "retrying"; setTimeout(() => { if (gen === this._gen) this._load(url, gen, attempt + 1); }, 1500); }
+        else if (this.onReady) { try { this.onReady(); } catch (_) {} }
       });
     }
     // Next announced track: fetch the compressed bytes now (cheap), decode later.
@@ -645,11 +648,15 @@
       this._startPredecode(this._ahead);
     }
 
+    get loadInFlight() { return /^(loading|decoding|predecoded\/pending|retrying)$/.test(this._loadStage || ""); }
+    get ended() {
+      return !!(this._buf && this._segs.length && this._posAt(this.ctx.currentTime - (this.audibleLatency || 0)) >= this.duration);
+    }
     get currentTime() {
       if (!this._segs.length) return this._pausedAt || 0;
       const pos = this._posAt(this.audibleCtxTime());
       this._maybePredecode(pos);
-      return pos;
+      return Number.isFinite(this.duration) ? Math.min(pos, this.duration) : pos;
     }
     set currentTime(x) {
       this._pausedAt = x;
@@ -704,7 +711,7 @@
       const n = this._node, g = this._gain;
       if (!n) return;
       try {
-        g.gain.setValueAtTime(1, t);
+        g.gain.setValueAtTime(this._muted ? 0 : 1, t);
         g.gain.linearRampToValueAtTime(0, t + this.fadeSec);
         n.stop(t + this.fadeSec);
       } catch (e) { try { n.stop(); } catch (e2) {} }

@@ -95,8 +95,9 @@ async function poll() {
     (j.multiSyncSending != null ? "\nMultiSync sending  " + (j.multiSyncSending ? "ON" : "OFF") : "") + relayText(j.relay);
   const box = document.getElementById("phones");
   const iph = (j.phones || []).filter((p) => p.plat === "ios" || /iPhone|iPad|iPod/.test(p.ua || ""));
-  const worst = iph.reduce((m, p) => (p.errMs == null ? m : Math.max(m, Math.abs(p.errMs))), 0);
-  document.getElementById("ios").textContent = iph.length ? "iPhones/iPads connected: " + iph.length + "   worst sync error " + worst.toFixed(0) + " ms" + (worst > 30 ? "   ⚠ check them" : "") : "";
+  const measured = iph.filter(p => p.errMs != null && (!p.playMode || p.playMode === "playing"));
+  const worst = measured.reduce((m, p) => Math.max(m, Math.abs(p.errMs)), 0);
+  document.getElementById("ios").textContent = iph.length ? "iPhones/iPads connected: " + iph.length + "   measured: " + measured.length + "   " + (measured.length ? "worst estimated sync error " + worst.toFixed(0) + " ms" + (worst > 30 ? "   ⚠ check them" : "") : "no active timing samples") : "";
   const wdp = (j.phones || []).filter((p) => p.reanchors > 0);
   document.getElementById("wd").textContent = wdp.length ? "Self-repairs (watchdog re-anchors): " + wdp.map((p) => (p.name || ("phone-" + p.id)) + " ×" + p.reanchors + (p.wdSuppressed ? " (" + p.wdSuppressed + " soft, over budget)" : "") + " [" + (p.wdWhy || "") + "]").join("   ") : "";
   const list = j.phones || [];
@@ -119,9 +120,8 @@ async function poll() {
     const h2 = card.querySelector("h2");
     h2.textContent = name;
     if (ios) {
-      const badWA = p.path && p.path !== "element";
-      const b = document.createElement("span"); b.className = "badge ios" + (badWA || p.rateUnsafe ? " warn" : "");
-      b.textContent = "iPhone/iPad · " + (p.path === "webaudio" ? "Web Audio (not recommended)" : "standard player");
+      const b = document.createElement("span"); b.className = "badge ios" + (p.rateUnsafe ? " warn" : "");
+      b.textContent = "iPhone/iPad · " + (p.path === "webaudio" ? "Web Audio" : "standard player");
       h2.appendChild(b);
       card.dataset.ios = "1";
     }
@@ -132,7 +132,7 @@ async function poll() {
       (p.audioSession ? "audio session: " + p.audioSession + ". " : "audio session API not available. ") +
       (p.errMs != null && Math.abs(p.errMs) > 30 ? "OUT OF SYNC." : "");
     const errEl = card.querySelector(".err");
-    if (p.errMs == null) { errEl.textContent = "sync –"; errEl.className = "err"; }
+    if (p.errMs == null) { errEl.textContent = p.playMode && p.playMode !== "playing" ? p.playMode.replace(/-/g," ") + " · sync –" : "sync –"; errEl.className = "err"; }
     else {
       errEl.textContent = "sync " + (p.errMs>=0?"+":"") + p.errMs.toFixed(0) + " ms";
       errEl.className = "err " + cls(p.errMs);
@@ -143,7 +143,7 @@ async function poll() {
     const ua = p.ua || "", dev = (ua.match(/Android[^;)]*(;[^;)]*)?/) || ua.match(/iPhone|iPad|Macintosh|Windows|Linux/) || [""])[0];
     const br = (ua.match(/(Chrome|CriOS|Firefox|FxiOS|Version)\/[\d.]+/) || [""])[0];
     card.querySelector(".diag").textContent = p.path ?
-      `player ${p.path}  clock ${f(p.clock)}  preservesPitch ${f(p.pp)}\n` +
+      `player ${p.path}  profile ${f(p.controlProfile)}  clock ${f(p.clock)}  preservesPitch ${f(p.pp)}\n` +
       `out latency ${f(p.outLatMs, " ms")}  base ${f(p.baseLatMs, " ms")}  audible lag ${f(p.audLatMs, " ms")}\n` +
       (p.route ? `output ${p.route}${p.streamExtraMs ? " (+" + p.streamExtraMs + " ms est.)" : ""}  context ${f(p.ctxState)}  page ${f(p.vis)}\n` +
                  `interruptions ${f(p.stalls)}  recovered ${f(p.resumes)}  resyncs ${f(p.resyncs)}\n` : "") +

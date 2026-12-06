@@ -225,7 +225,8 @@
 
   class PhoneSyncClient {
     constructor(opts) {
-      this.o = Object.assign({}, DEFAULTS, opts.tuning || {});
+      this._tuning = Object.assign({}, opts.tuning || {});
+      this.o = this._optionsFor(opts.audio);
       this.wsUrl = opts.wsUrl;
       this.audio = opts.audio;
       this.audioBase = opts.audioBase || "audio/";
@@ -246,6 +247,7 @@
       this.loadedFile = null;
       this.audioProbeFetch = opts.audioProbeFetch || (root.fetch && ((url, init) => root.fetch(url, init)));
       this._audioProbe = null;
+      this.prefetched = new Set();
       this.errs = [];
       this.nudging = false;
       this.ef = null; this.lastDecisionAt = -1e9;
@@ -261,7 +263,7 @@
       this.ws = null;
       this.reconnectMs = this.o.reconnectMinMs;
       this.running = false;
-      this.lastErr = null;
+      this.lastErr = null; this.playMode = "idle";
       this.stats = { seeks: 0, reconnects: 0, rate: 1, reanchors: 0, clockSteps: 0, driftResets: 0, rateRetries: 0, wdSuppressed: 0 };
       this.budget = { log: [], until: 0, backoff: this.o.reanchorBackoffMs };
       this.seekLog = [];        // [now, target, reason, median err before] (debug/measurement)
@@ -306,7 +308,7 @@
       } catch (e) { this._worker = null; }
     }
     stop() {
-      this.running = false; this._audioProbe = null; this._nextFetch = null; if (this.prefetched) this.prefetched.clear();
+      this.running = false; this._audioProbe = null; this._cancelNextFetch(); this.prefetched.clear(); this.lastErr = null; this.playMode = "idle";
       if (this._worker) { try { this._worker.postMessage(0); this._worker.terminate(); } catch (e) {} try { root.URL.revokeObjectURL(this._workerUrl); } catch (e) {} this._worker = null; }
       clearInterval(this._tickTimer);
       clearInterval(this._telTimer);
@@ -359,7 +361,7 @@
       this._wdClear(); this.wd.loadingSince = now;
       if (Math.abs(this.driftComp) > this.o.songDriftResetComp) { this.driftComp = 0; this.stats.driftResets++; }
       if (this.prefetched) this.prefetched.delete(this.loadedFile); // it is playing now: a later announcement must prefetch again
-      if (this._nextFetch && this._nextFetch.file === this.loadedFile) this._nextFetch = null;
+      if (this._nextFetch && this._nextFetch.file === this.loadedFile) this._cancelNextFetch();
     }
     setUserOffsetMs(ms) { this.userOffsetSec = ms / 1000; this.errs = []; }
     // (drift compensation survives seeks and track changes: it is a property of the phone)
@@ -372,12 +374,20 @@
       this.lastSeekAt = -1e9; this.errs = []; this.nudging = false; this.resyncPending = true;
       this.stats.resyncs = (this.stats.resyncs || 0) + 1;
     }
+    _optionsFor(a) {
+      const ios = this._tuning.platform === "ios";
+      this.controlProfile = ios ? (a && a.exactSeek ? "ios-webaudio" : "ios-element") : "default";
+      return Object.assign({}, DEFAULTS, ios ? (a && a.exactSeek ? PROFILES.iosWebAudio : PROFILES.ios) : {}, this._tuning);
+    }
     // Swap the audio backend at run time (Web Audio -> <audio> element fallback).
     setAudio(a) {
       try { this.audio.pause(); } catch (e) {}
-      this._nextFetch = null; if (this.prefetched) this.prefetched.clear();
+      this._cancelNextFetch(); this.prefetched.clear();
       this.audio = a; this._hookAudio(a); this.loadedFile = null; this._audioProbe = null; this.errs = []; this.lastSeekAt = -1e9; this.nudging = false;
       this.pendingSeekCheck = null; this.wasStalled = false;
+      this.o = this._optionsFor(a); this.driftComp = 0; this.ef = null; this.rateWatch = null;
+      this.rateUnsafe = false; this.lastRateAt = -1e9;
+      this._status("loading", null);
       if (a.exactSeek) { this.seekLeadSec = 0; this.startLeadSec = 0; } else { this.seekLeadSec = 0.08; this.startLeadSec = 0.12; }
     }
 
@@ -485,6 +495,7 @@
       return {
         ua: nav && nav.userAgent ? String(nav.userAgent).slice(0, 160) : "",
         path: a.engineName || "element",
+        playMode: this.playMode, controlProfile: this.controlProfile,
         clock: a.clockPath || "currentTime",
         pp: a.preservesPitch === undefined ? null : !!a.preservesPitch,
         outLatMs: a.outputLatency == null ? null : r3(a.outputLatency * 1000),
@@ -518,27 +529,36 @@
       const n = this._nextFetch;
       return n && n.file !== this.loadedFile && (!this.state || n.file !== this.state.file) ? n : null;
     }
+    _cancelNextFetch() {
+      const n = this._nextFetch; this._nextFetch = null;
+      if (n) { clearTimeout(n.timer); if (n.controller) try { n.controller.abort(); } catch (_) {} }
+    }
     _prefetch(file) {
       // An open for the current song isn't background loading.
       if (file === this.loadedFile || (this.state && this.state.playing && file === this.state.file)) return;
       const url = this.audioBase + encodePath(file);
       if (this.audio && typeof this.audio.prefetch === "function") {
         const prior = this.audio.prefetchStatus && this.audio.prefetchStatus();
-        if (prior && prior.url === url && prior.phase !== "failed") return;
+        const reportsProgress = typeof this.audio.prefetchStatus === "function";
+        if (reportsProgress ? prior && prior.url === url && prior.phase !== "failed" : this.prefetched.has(file)) return;
         this.stats.prefetches = (this.stats.prefetches || 0) + 1;
-        try { this.audio.prefetch(url); } catch (e) {}
+        try { this.audio.prefetch(url); if (!reportsProgress) { this.prefetched.clear(); this.prefetched.add(file); } } catch (e) {}
         return;
       }
       if (this._nextFetch && this._nextFetch.file === file && this._nextFetch.phase !== "failed") return;
+      this._cancelNextFetch();
       const n = this._nextFetch = {file, url, phase:"loading", percent:null};
+      n.controller = typeof root.AbortController === "function" ? new root.AbortController() : null;
       this.stats.prefetches = (this.stats.prefetches || 0) + 1;
       try {
         const f = root.fetch;
         if (!f) { n.phase = "failed"; return; }
-        f(url, { cache: "force-cache" }).then(r => readAudioBytes(r, p => { n.percent = p; })).then(
+        const init = { cache: "force-cache" }; if (n.controller) init.signal = n.controller.signal;
+        const timeout = new Promise((_,reject) => { n.timer = setTimeout(() => { if (n.controller) n.controller.abort(); reject(Error("Prefetch timed out")); },30000); });
+        Promise.race([Promise.resolve().then(() => f(url,init)).then(r => readAudioBytes(r,p => { n.percent = p; })), timeout]).then(
           () => { n.phase = "loaded"; n.percent = 100; },
           () => { n.phase = "failed"; n.percent = null; }
-        );
+        ).finally(() => clearTimeout(n.timer));
       } catch (e) { n.phase = "failed"; }
     }
 
@@ -583,6 +603,7 @@
       if (this.seekLog.length > 200) this.seekLog.shift();
       this.seekKind = reason === "start" ? "start" : "seek";
       const lead = this.audio.exactSeek ? 0 : (this.seekKind === "start" ? this.startLeadSec : this.seekLeadSec);
+      this.lastErr = null;
       this.audio.currentTime = Math.max(0, target + lead);
       this.lastSeekAt = now;
       this.errs = [];
@@ -660,7 +681,9 @@
         return;
       }
       if (a.readyState < 1) {   // no metadata yet
-        const stuck = this.o.watchdog && this.wd.loadingSince && now - this.wd.loadingSince > this.o.loadStuckMs;
+        // Web Audio owns bounded fetch/decode attempts; don't reset an active
+        // attempt at the native element's shorter watchdog deadline.
+        const stuck = this.o.watchdog && !a.loadInFlight && this.wd.loadingSince !== null && now - this.wd.loadingSince > this.o.loadStuckMs;
         if ((a.error || stuck || this._audioProbe) && this._checkAudioUnavailable(st.file, a, now)) {
           this._status(this._audioProbe && this._audioProbe.missing ? "audio-unavailable" : "loading", null); return;
         }
@@ -673,27 +696,38 @@
         if (why) this._reanchor(why);
       }
       const target = pos + this.userOffsetSec + this.globalOffsetSec;
-      if (a.duration && isFinite(a.duration) && target > a.duration + 0.5) {
+      if (a.duration && isFinite(a.duration) && (a.exactSeek ? target >= a.duration : target > a.duration + 0.5)) {
         if (!a.paused) a.pause();
         this._status("ended", null);
         return;
       }
+      // An exhausted buffer is silent even if its schedule extrapolates.
+      // A repeated timeline can start it again without fetching the PCM.
+      if (a.exactSeek && a.ended && target >= a.duration - 0.15) {
+        this._status("ended", null);
+        return;
+      }
+      if (a.exactSeek && a.ended) a.pause();
       if (a.paused) {
         this.reanchorPending = false;
         this._seek(target, now, "start");
+        this._status("buffering", null);
         const p = a.play();
-        if (p && p.catch) p.catch((e) => this._status("blocked", null, String(e)));
+        if (p && p.catch) p.catch((e) => { if (this.audio === a && this.running) this._status("blocked", null, String(e)); });
         return;
       }
       if (a.seeking) {
         const w = this.wd;
         if (!w.seekingSince) w.seekingSince = now;
         else if (this.o.watchdog && now - w.seekingSince > this.o.seekStuckMs) this._reanchor("seek-stuck", { reload: true });
+        this._status("buffering", null);
         return;
       }
       this.wd.seekingSince = 0;
+      if (!a.exactSeek && a.readyState < 3) { this._status("buffering", null); return; }
 
-      const err = a.currentTime - target;
+      const ct = a.currentTime;
+      const err = ct - target;
       if (this.rateWatch) {   // did the last rate change stall the audio?
         const w = this.rateWatch, dt = (now - w.at) / 1000;
         if (dt > 2.5) this.rateWatch = null;
@@ -709,7 +743,7 @@
           }
         }
       }
-      this.lastRaw = { err, t: now, ct: a.currentTime };
+      this.lastRaw = { err, t: now, ct };
       if (this.reanchorPending) { this.reanchorPending = false; this._seek(target, now, "reanchor", err); return; }
       if (this.resyncPending) {
         this.resyncPending = false;
@@ -810,6 +844,8 @@
     }
 
     _status(mode, err, detail) {
+      this.playMode = mode;
+      this.lastErr = mode === "playing" && Number.isFinite(err) ? err : null;
       this.onStatus({
         mode, err, detail,
         file: this.state && this.state.file,
@@ -828,6 +864,18 @@
   // to the minimum interval so one change finishes the job.  Real phone clocks are within ~50 ppm
   // (3 ms/min), so this means about one correction per ~10 minutes.  Seeks also gap: hard-seek limit 150 ms.
   const PROFILES = {
+    // Decoded buffers use scheduled AudioParam rate changes, not AVFoundation's
+    // native element rate-change path. Keep small jitter in a deadband; converge
+    // faster on real disturbances, and cap learned drift and pitch excursions.
+    iosWebAudio: {
+      errEmaAlpha: 0.65, slowHorizonSec: 8, fastHorizonSec: 3,
+      slowErrSec: 0.010, fastErrSec: 0.040,
+      rateEnterSec: 0.010, rateExitSec: 0.004, minRateIntervalMs: 0, rateQuantum: 0.0002,
+      correctionHorizonSec: 5, maxRateStep: 0.006, maxRateStepSmall: 0.001,
+      maxRateDelta: 0.006, maxRateDeltaBig: 0.012, maxRateDeltaHuge: 0.015,
+      bigErrSec: 0.025, hugeErrSec: 0.060, hardSeekSec: 0.100,
+      driftGain: 0.008, maxDriftComp: 0.0015, disconnectGraceMs: 30000,
+    },
     ios: {
       errEmaAlpha: 1, slowHorizonSec: 15, fastHorizonSec: 15, maxRateStepSmall: 0.02,
       rateEnterSec: 0.030, rateExitSec: 0.010, minRateIntervalMs: 15000, rateQuantum: 0.0003,
