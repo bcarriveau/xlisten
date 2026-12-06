@@ -1,3 +1,8 @@
+## 0.6.54 — Experimental Quick Auto-sync
+
+- Android Chrome Web Audio with microphone capture timestamps: separate Quick Auto-sync button ignores saved Step 1; measures two different signals, requires close agreement, clean timestamp continuity and stable audio route, applies estimated absolute total for this session with Undo and confirmation. Conflicting browser readings require explicit trial; real device events refuse. Existing precision workflow retained.
+- Extend capture-based total limit and manual offset maximum to 1500 ms; widen capture measurement search. Firefox legacy calibration limits and normal playback behavior unchanged. Field validation pending.
+
 ## 0.6.53 — One-step calibration research diagnostics
 
 - Log absolute capture-timestamp loop, graph-clock loop, measured microphone track latency stats (where exposed), graph loop minus input stats, and existing baseline for each Web Audio chirp. Diagnostic only: no calibration thresholds, playback engine, baseline requirement or visitor workflow changes.

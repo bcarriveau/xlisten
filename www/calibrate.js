@@ -354,7 +354,7 @@
   //   claim check    = T - the Bluetooth claim read from normal playback BEFORE the mic opened
   // < confirmMs apart: Chrome's estimate is already right (nothing changed); otherwise T becomes the verified total (calibrated mode).
   // readings: [{signal, loopMs, nBursts, graphLoopMs}], base: {loopMs, claimMs, graphLoopMs}, preClaim: {ms, stable, src} | null.
-  const CAP_LIMITS = { agreeMs: 10, closeMs: 5, confirmMs: 25, crossMs: 50, minBursts: 6, maxLoopMs: 1500, maxTotalMs: 700, minTotalMs: -50, baseMaxLoopMs: 400 };
+  const CAP_LIMITS = { agreeMs: 10, closeMs: 5, confirmMs: 25, crossMs: 50, minBursts: 6, maxLoopMs: 1800, maxTotalMs: 1500, minTotalMs: -50, baseMaxLoopMs: 400 };
   const capGood = (readings, o) => (readings || []).filter((r) => r && isFinite(r.loopMs) && r.loopMs > 0 && r.loopMs < o.maxLoopMs && (r.nBursts == null || r.nBursts >= o.minBursts));
   // the closest pair of readings (from two different signals when asked)
   function capPair(good, needTwoSignals) {

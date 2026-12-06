@@ -40,3 +40,24 @@ console.log("Android Firefox automatic engine, migration and calibration latency
   assert.deepEqual(AutoSync.captureInputStats(track({latency:12.34,averageLatency:15.67,totalFrames:48000})),{latency:12.3,averageLatency:15.7,totalFrames:48000});
   assert.equal(AutoSync.captureInputStats({getAudioTracks(){throw Error("unsupported");}}),null);
 }
+
+{
+ const p={n:10,med:8,min:5,max:14}, rt={verifiable:true,before:p,after:p,eventsBefore:0,eventsDuring:0};
+ const mk=(signal,ms)=>({signal,capLoopMs:ms,capBursts:8,capSnrDb:14,capTs:{available:true,maxJumpMs:9}});
+ const readings=[mk("sweep400",1031.3),mk("noise500",1032.9)], mic={processing:false};
+ const q=AutoSync.quickCaptureDecision(readings,rt,mic);
+ assert(q.ok);assert.equal(q.applyTotalMs,1032);
+ assert(!AutoSync.quickCaptureDecision([readings[0]],rt,mic).ok);
+ assert(!AutoSync.quickCaptureDecision([readings[0],mk("sweep400",1032)],rt,mic).ok);
+ assert(!AutoSync.quickCaptureDecision([readings[0],mk("noise500",1050)],rt,mic).ok);
+ assert(!AutoSync.quickCaptureDecision([readings[0],{...readings[1],capTs:{available:true,maxJumpMs:99}}],rt,mic).ok);
+ assert(!AutoSync.quickCaptureDecision([mk("sweep400",1501),mk("noise500",1502)],rt,mic).ok);
+ assert(!AutoSync.quickCaptureDecision(readings,{...rt,eventsDuring:1},mic).ok);
+ assert(!AutoSync.quickCaptureDecision(readings,rt,{processing:true}).ok);
+ const x=new AutoSync({getEngine:()=>"webaudio",isListening:()=>true,applyVerified:v=>{assert.equal(v,1032);return ()=>{};}});
+ const result=()=>({ok:true,level:"ok",route:rt,capDecision:{...q,preClaimMs:8},postClaim:{ms:8},reasons:[]});
+ let rr=result();x._checkQuickPost(rr,"webaudio");assert(rr.ok);x._commitQuick(rr);assert(rr.applied);assert.equal(rr.appliedTotalMs,1032);assert.equal(typeof rr.undo,"function");
+ rr=result();rr.route={...rt,after:{...p,med:100,min:97,max:105}};rr.postClaim={ms:100};x._checkQuickPost(rr,"webaudio");assert(!rr.ok&&rr.routeUncertain&&rr.trialTotalMs===1032);
+ rr=result();rr.route={...rt,eventsDuring:1};x._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.routeUncertain);
+ rr=result();rr.postClaim=null;x._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.routeUncertain);
+}

@@ -319,11 +319,12 @@
     _capFlowAvailable() { const d = this.d; return !!(d.wap && d.captureFlow !== false && (d.simRoom ? d.simRoom.capTs : typeof root.MediaStreamTrackProcessor === "function")); }
     _signalFor(attempt) {
       const d = this.d;
+      if (d.quick) return ["sweep400", "noise500"][attempt % 2];
       if (d.signal && d.signal !== "auto" && XL.SIGNALS[d.signal]) return d.signal;
       if (this._capFlowActive) return ["sweep400", "noise500"][attempt % 2];
       return "sweep120";
     }
-    _needTwoSignals() { const d = this.d; return !!this._capFlowActive && !(d.signal && d.signal !== "auto" && XL.SIGNALS[d.signal]); }
+    _needTwoSignals() { const d = this.d; return !!this._capFlowActive && (d.quick || !(d.signal && d.signal !== "auto" && XL.SIGNALS[d.signal])); }
     _log(text) { try { if (this.d.log) this.d.log(text); } catch (e) {} }
     // ---- 0.6.12: verified totals for UNNAMED outputs (Chrome on Android gives most Bluetooth speakers and cars no name).  A profile is recognised
     // by a fingerprint: route class + Chrome's smoothed claim when it was verified (+ channels, sample rate, baseLatency, any label / groupId).
@@ -510,7 +511,7 @@
     async run(mode) {
       if (this.busy) return { ok: false, error: "busy" };
       this.busy = true; this.aborted = false; this._simMicOpen = false;
-      const R = { ok: false, mode, engineName: null, level: "low", applied: false, offsetMs: null, reasons: [], attempts: [] };
+      const R = { ok: false, mode, quick: !!this.d.quick, engineName: null, level: "low", applied: false, offsetMs: null, reasons: [], attempts: [] };
       const rt = R.route = { verifiable: true, changed: false, eventsBefore: 0, eventsDuring: 0, why: [] };
       let mic = null, devHandler = null, phase = "before", micHeld = false, captureSession = false;
       const engine0 = this.d.getEngine ? this.d.getEngine() : null; R.engineName = engine0;
@@ -533,6 +534,7 @@
         }
         // 0.6.11: the claim from normal playback, taken BEFORE the microphone opens (Chrome's claim while it is open is call-mode nonsense on Bluetooth)
         this._capFlowActive = (mode === "own" || mode === "mic") && this._capFlowAvailable(); R.capFlow = this._capFlowActive;
+        if (R.quick && !this._capFlowActive) { R.error = "quick-unsupported"; R.reasons.push("This browser does not expose microphone capture timestamps."); return R; }
         if (this._capFlowActive) { R.preClaim = this._preClaim(rt.before, mode === "own"); try { this.d.wap.holdForMic(true); micHeld = true; } catch (e) {} }
         this._say("Allow the microphone when your phone asks", 0.05);
         this._audioSnapshot("calibration before mic");
@@ -575,10 +577,10 @@
         // 0.6.8: "the beeps were not detected" vs "they were heard but the measurement was rejected" are different problems for the user
         R.detection = results.some((r) => r.detect === "heard" || r.detect === "heard, rejected") ? "heard" : results.some((r) => r.detect === "not detected") ? "not detected" : "n/a";
         if (this._capFlowActive) {
-          if (mode === "mic") this._finishCapBase(R, results, mic); else this._finishCapOwn(R, results, mic);
+          if (R.quick) this._finishQuick(R, results, mic); else if (mode === "mic") this._finishCapBase(R, results, mic); else this._finishCapOwn(R, results, mic);
           R.debug = this._debug(R, results, mic);
-          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._check(); this._checkPostClaim(R); }
-          if (mode !== "mic" && R.ok) this._commitCap(R, mic);
+          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._check(); if (R.quick) this._checkQuickPost(R, engine0); else this._checkPostClaim(R); }
+          if (mode !== "mic" && R.ok) { if (R.quick) this._commitQuick(R); else this._commitCap(R, mic); }
           R.debug = this._debug(R, results, mic);
           this._say("", 1); return R;
         }
@@ -778,6 +780,43 @@
       return R;
     }
     // Bluetooth / car: loop - speaker baseline loop = what the link adds; + the speaker's own claim = the total; compared with the claim from normal playback.
+    // Absolute capture-time estimate, explicitly experimental. Never reads or
+    // subtracts a saved speaker/microphone baseline; no guessed input offset.
+    static quickCaptureDecision(results, rt, mic) {
+      const fail = why => ({ok:false,level:"low",action:"none",reasons:[why]});
+      if (!rt || !rt.verifiable || rt.changed || rt.trackLost || rt.eventsBefore || rt.eventsDuring) return fail("Audio device changed or its route could not be checked.");
+      if (!mic || mic.processing || results.some(r=>r.error)) return fail("Microphone processing or a recording error prevents reliable Quick Auto-sync.");
+      const good = results.filter(r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= 7 && Number.isFinite(r.capSnrDb) && r.capSnrDb >= 10 && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500"));
+      const q = XL.pickCapturePair(good.map(r=>({signal:r.signal,loopMs:r.capLoopMs,nBursts:r.capBursts})),true);
+      if (!q.pair || q.pair.d > XL.CAP_LIMITS.closeMs) return fail("Quick Auto-sync needs two clear, different signals agreeing within 5 ms; try again.");
+      const loop=(q.pair.a.loopMs+q.pair.b.loopMs)/2;
+      return {ok:true,level:"ok",action:"apply",reasons:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:q.pair.d,signals:[q.pair.a.signal,q.pair.b.signal]};
+    }
+    _finishQuick(R, results, mic) {
+      const dec=AutoSync.quickCaptureDecision(results,R.route,mic);
+      R.capDecision=dec; R.ok=dec.ok; R.level=dec.level; R.reasons=dec.reasons; R.measuredMs=dec.totalMs; R.spreadMs=dec.spreadMs;
+      if (R.preClaim && Number.isFinite(R.preClaim.ms)) { dec.preClaimMs=R.preClaim.ms; dec.claimDiffMs=dec.totalMs == null ? null : dec.totalMs-dec.preClaimMs; }
+      this._log("Quick Auto-sync (absolute capture, NO baseline): "+(dec.ok ? dec.applyTotalMs+" ms, spread "+dec.spreadMs.toFixed(1)+" ms; checking output" : dec.reasons.join("; ")));
+    }
+    _checkQuickPost(R, engine0) {
+      const rt=R.route, dec=R.capDecision, pc=R.postClaim;
+      const fail=why=>{R.ok=false;R.level="low";R.outputChanged=true;R.reasons.unshift(why);this._log("Quick Auto-sync not applied: "+why);};
+      if (rt.changed || rt.trackLost || rt.eventsBefore || rt.eventsDuring || (this.d.getEngine && this.d.getEngine()!==engine0) || (this.d.isListening && !this.d.isListening())) return fail("Audio session or device changed; run Quick Auto-sync again.");
+      const steady=p=>p && p.n>=5 && Number.isFinite(p.med) && Number.isFinite(p.max-p.min) && p.max-p.min<=30;
+      if (!steady(rt.before) || !steady(rt.after) || !pc || !Number.isFinite(pc.ms) || Math.abs(pc.ms-rt.after.med)>40) return fail("Could not verify stable output readings after calibration.");
+      dec.postClaimMs=pc.ms;
+      if (Math.abs(rt.before.med-rt.after.med)>40 || (Number.isFinite(dec.preClaimMs) && Math.abs(dec.preClaimMs-pc.ms)>40)) {
+        R.trialTotalMs=dec.applyTotalMs; R.routeUncertain=true;
+        return fail("Browser output readings disagree; physical output is uncertain. Try the estimated timing only if still connected to the same speaker.");
+      }
+    }
+    _commitQuick(R) {
+      const dec=R.capDecision;
+      if (typeof this.d.applyVerified !== "function") { R.advisory=true; return; }
+      const u=this.d.applyVerified(dec.applyTotalMs,{measuredMs:dec.totalMs,preClaimMs:dec.preClaimMs,postClaimMs:dec.postClaimMs,diffMs:dec.claimDiffMs});
+      R.undo=typeof u==="function"?u:null; R.applied=true; R.appliedTotalMs=dec.applyTotalMs;
+      this._log("Quick Auto-sync APPLIED estimated total "+dec.applyTotalMs+" ms (no baseline; session only; confirm by ear)");
+    }
     _finishCapOwn(R, results, mic) {
       R.capFlow = true; const rate = this.ctx && this.ctx.sampleRate, rt = R.route || {};
       if (results.some((r) => r.error)) { R.error = results.find((r) => r.error).error; R.reasons.push(R.error); return R; }
@@ -945,7 +984,7 @@
           if (capTap.stop) capTap.stop();
           const offs = maps.ctx.map((c, i) => maps.perf[i] - c * 1000).sort((x, y) => x - y);
           const gw = (t) => t * 1000 + offs[offs.length >> 1];   // wall time (performance.now) at which the graph processes ctx time t
-          const E = gw(claimArrival);                            // when the engine believes the first beep was audible
+          const E = gw(d.quick && startedCtx != null ? startedCtx : claimArrival);                            // when the engine believes the first beep was audible
           const ca = offs.length ? captureArrival(capTap, train, fs, E) : { ok: false, why: "no clock map" };
           A.capTs = ca.ok ? { available: true, captureLoopMs: ca.perf - E, loopStartMs: startedCtx != null ? ca.perf - gw(startedCtx) : null, maxJumpMs: ca.maxJumpMs, chunks: ca.chunks, nBursts: ca.nBursts, snrDb: ca.snrDb, captureSr: ca.captureSr, graphSr: ca.graphSr, resampled: !!ca.resampled } : { available: false, why: ca.why, captureSr: ca.captureSr, graphSr: ca.graphSr };
           capCtx = { gw, ca };
@@ -956,8 +995,8 @@
         A.recPeak = XL.peakLevel ? XL.peakLevel(a.samples) : null; A.claimMsInRec = claimIdx / fs * 1000;
         if (root.__xlDumpRec) root.__xlDumpRec = { fs, samples: Array.from(a.samples.slice(0, Math.min(a.samples.length, fs * 14))), claimIdx };
         // 0.6.9: the search window comes from the same limits the decision accepts (XL.LIMITS) plus this capture's microphone delay (computed first)
-        const lat = this._micLatency(mic.settings, ctx, mic.label, AutoSync.micSig(mic.settings, ctx && ctx.sampleRate, A.engine, A.recKind)); const lIn = lat.ms;
-        const win = (micMode || capFlow) ? XL.searchWindowMs(0, -50, 700) : XL.searchWindowMs(lIn);
+        const lat = d.quick ? {ms:0,source:"not used (Quick Auto-sync)"} : this._micLatency(mic.settings, ctx, mic.label, AutoSync.micSig(mic.settings, ctx && ctx.sampleRate, A.engine, A.recKind)); const lIn = lat.ms;
+        const win = micMode ? XL.searchWindowMs(0, -50, 700) : capFlow ? XL.searchWindowMs(0, -50, XL.CAP_LIMITS.maxLoopMs) : XL.searchWindowMs(lIn);
         A.searchMs = [Math.round(win.loMs), Math.round(win.hiMs)];
         const m = XL.locateTrain(a.samples, fs, train, { searchLo: Math.max(0, claimIdx + win.loMs / 1000 * fs), searchHi: claimIdx + win.hiMs / 1000 * fs });
         A.detect = m.ok ? "heard" : (m.ambiguous || m.delayStep ? "heard, rejected" : "not detected");

@@ -182,3 +182,8 @@ console.log("C. the robust automatic-mode claim (Bill's BT log: 281 <-> 310 flic
 }
 console.log(fails ? "\n" + fails + " FAILED" : "\nRESULT: PASS"); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });
+
+{
+ const q=X.decideCapture({readings:[{signal:"sweep400",loopMs:1031.3,nBursts:8},{signal:"noise500",loopMs:1032.9,nBursts:8}],base:{loopMs:31.3,claimMs:3.4},preClaim:{ms:9,stable:true},needTwoSignals:true});
+ check(q.ok && q.applyTotalMs===1004,"real F-550 capture total above old 700 ms limit");
+}
