@@ -90,6 +90,19 @@
       this._gen = 0; this._wasStalled = false; this._elWanted = false; this._lastRecover = 0;
     }
 
+    // Experimental health checks: these identify a suspicious API state, NOT a physical route.
+    // The thresholds describe the observed 8 ms / negative-timestamp failure, not a fixed audio offset.
+    static suspiciousOutput(samples) {
+      if (samples.length < 4 || samples.some(s => !Number.isFinite(s.out) || s.out < 0 || s.out > 0.012 || !Number.isFinite(s.tsLat))) return false;
+      const a = samples.map(s => s.tsLat).sort((a,b) => a-b);
+      return a[0] < 0 && a[a.length >> 1] <= 0.008;
+    }
+    static plausibleReplacement(samples) {
+      if (samples.length < 10 || samples.some(s => !Number.isFinite(s.out) || !Number.isFinite(s.base) || !Number.isFinite(s.tsLat) || s.out < 0.018 || s.base < 0 || s.tsLat < 0)) return false;
+      const a = samples.map(s => s.tsLat).sort((a,b) => a-b);
+      const b = samples.map(s => s.out+s.base).sort((a,b) => a-b);
+      return a[a.length >> 1] >= 0.012 && a[a.length-1]-a[0] <= 0.080 && Math.abs(a[a.length >> 1]-b[b.length >> 1]) <= 0.040;
+    }
     // ---- diagnostics -------------------------------------------------------
     get outputLatency() { const c = this.ctx; return c && typeof c.outputLatency === "number" ? c.outputLatency : null; }
     get baseLatency() { const c = this.ctx; return c && typeof c.baseLatency === "number" ? c.baseLatency : null; }
@@ -229,7 +242,7 @@
     // Legacy WebKit can leave its render clock unhealthy after microphone capture.
     // Accept only an already running replacement context. Retain the player object,
     // decoded PCM, next-track cache, keepalive element and session timing.
-    replacePlaybackContext(next) {
+    replacePlaybackContext(next, reason = "legacy Safari: replaced audio context after microphone capture") {
       const old = this.ctx;
       if (!next || next === old || next.state !== "running" || this.route !== "keepalive" || !this._buf || this.readyState < 4) return false;
       this._stopNode(old.currentTime);
@@ -247,7 +260,7 @@
       if ("onstatechange" in next) next.onstatechange = () => this._onCtxState();
       this._startGraphKeepalive();
       try { const p = old.close(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
-      this._latEvent("legacy Safari: replaced audio context after microphone capture; retained decoded audio and timing");
+      this._latEvent(reason + "; retained decoded audio and timing");
       // The sync engine sees paused=true and seeks to the LIVE show position before playing.
       return true;
     }
@@ -735,7 +748,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.6.42";
+  WebAudioPlayer.build = "0.6.43";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

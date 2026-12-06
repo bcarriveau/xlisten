@@ -158,11 +158,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.42"></script>
-<script src="webaudio-player.js?v=0.6.42"></script>
-<script src="calibrate.js?v=0.6.42"></script>
-<script src="auto-sync.js?v=0.6.42"></script>
-<script src="timing-log.js?v=0.6.42"></script>
+<script src="sync-engine.js?v=0.6.43"></script>
+<script src="webaudio-player.js?v=0.6.43"></script>
+<script src="calibrate.js?v=0.6.43"></script>
+<script src="auto-sync.js?v=0.6.43"></script>
+<script src="timing-log.js?v=0.6.43"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -269,7 +269,7 @@
   }
   let lastFile = null;
 
-  // 0.6.42: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.43: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -553,7 +553,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.42";
+  const build = "0.6.43";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -571,11 +571,72 @@
       ", readyState " + el.readyState + ", networkState " + el.networkState + ", paused " + el.paused + ", seeking " + el.seeking + ", ended " + el.ended + (el.error ? ", media error " + el.error.code : ""));
     if (loadInfo !== tlogLastLoad) { tlogLastLoad = loadInfo; tlog.event("player: " + loadInfo); }
     tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file, mode:e.mode, uncMs:e.uncMs, sampleLagMs:e.sampleLagMs, sampleSpanMs:e.sampleSpanMs }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), residMs: wap && wap.mode === "calibrated" && wap.claimLatency != null ? shownResidual(curOff()) : curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
+    considerAndroidRecovery(p);
     showOff(curOff());   // the shown residual follows the browser's claim while the verified total is held
     if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader());
   }
-  function startTimingLog() { tlogLastLoad = ""; clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
-  function stopTimingLog() { clearInterval(tlogT); tlogT = null; tlog.event("listening stopped"); }
+  // Branch experiment: one bounded attempt per listening session. Never infer Bluetooth from latency.
+  let androidRecoverySamples = [], androidRecoveryTried = false, androidRecoveryBusy = false, androidRecoveryEpoch = 0;
+  function canAndroidRecover() {
+    return isAndroidChrome && latencyHint === "interactive" && qs.get("recover") !== "0" &&
+      !window.__xlSimRoom && on && wap && actx && actx.state === "running" &&
+      wap.route === "keepalive" && !wap.lockClaim && wap.mode === "automatic" &&
+      !wap._micHold && !(cal && cal.busy) && Date.now() >= calQuietUntil &&
+      curOff() === 0 && document.visibilityState === "visible" && wap.readyState >= 4 &&
+      !wap.paused && client.state && client.state.playing;
+  }
+  function considerAndroidRecovery(p) {
+    if (!canAndroidRecover() || androidRecoveryBusy || androidRecoveryTried ||
+        p.pairedAgeMs == null || p.pairedAgeMs > 1000 || p.tsMs == null || p.outMs == null) {
+      androidRecoverySamples = []; return;
+    }
+    androidRecoverySamples.push({out:p.outMs/1000, tsLat:p.tsMs/1000});
+    if (androidRecoverySamples.length > 4) androidRecoverySamples.shift();
+    if (WebAudioPlayer.suspiciousOutput(androidRecoverySamples)) probeAndroidContext();
+  }
+  async function probeAndroidContext() {
+    if (!canAndroidRecover() || androidRecoveryBusy || androidRecoveryTried) return;
+    androidRecoveryTried = true; androidRecoveryBusy = true;
+    const player = wap, old = actx, epoch = androidRecoveryEpoch, file = player.currentSrc, routeAt = player.lastRouteChangeAt;
+    const stillValid = () => canAndroidRecover() && epoch === androidRecoveryEpoch && wap === player &&
+      actx === old && player.currentSrc === file && player.lastRouteChangeAt === routeAt;
+    let next = null, probe = null, adopted = false, timer = null;
+    tlog.event("Android recovery: repeated low output / negative timestamp readings; probing a replacement context (physical route unknown)");
+    try {
+      next = new AC({latencyHint});
+      next._xlLatencyHint = latencyHint;
+      if (next.sampleRate !== old.sampleRate) throw Error("sample rate changed");
+      // Probe with the existing graph keepalive level, not the music, and do not touch the HTML audio element.
+      probe = new WebAudioPlayer({ctx:next, keepaliveLevel:player.keepaliveLevel});
+      probe._startGraphKeepalive();
+      await Promise.race([Promise.resolve(next.resume()), new Promise(resolve => {timer=setTimeout(resolve,1500);})]);
+      clearTimeout(timer);
+      if (next.state !== "running" || !probe._kaNode || !stillValid()) throw Error("replacement not active or session changed");
+      const fresh = [], original = [];
+      for (let i=0;i<12;i++) {
+        await new Promise(resolve => setTimeout(resolve,125));
+        if (!stillValid() || next.state !== "running") throw Error("session or context changed");
+        fresh.push(probe._clockSample()); original.push(player._clockSample());
+      }
+      if (!WebAudioPlayer.suspiciousOutput(original)) throw Error("original context no longer matches suspicious state");
+      if (!WebAudioPlayer.plausibleReplacement(fresh)) throw Error("replacement readings not more plausible");
+      probe._stopGraphKeepalive();
+      if (!player.replacePlaybackContext(next, "Android experimental recovery: replaced suspicious audio context")) throw Error("replacement rejected");
+      adopted = true; actx = next;
+      tlogPerf = null; tlogCtx = null;
+      tlog.event("Android recovery: adopted replacement; re-seeking live show, acoustic sync unverified");
+      client.resync(); client.kick();
+    } catch (e) {
+      tlog.event("Android recovery: kept original context (" + String(e) + ")");
+    } finally {
+      clearTimeout(timer);
+      if (probe) probe._stopGraphKeepalive();
+      if (next && !adopted) { try { const p=next.close(); if(p && p.catch) p.catch(()=>{}); } catch (_) {} }
+      androidRecoveryBusy = false; androidRecoverySamples = [];
+    }
+  }
+  function startTimingLog() { androidRecoverySamples = []; androidRecoveryTried = false; ++androidRecoveryEpoch; tlogLastLoad = ""; clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
+  function stopTimingLog() { ++androidRecoveryEpoch; androidRecoverySamples = []; clearInterval(tlogT); tlogT = null; tlog.event("listening stopped"); }
   document.addEventListener("visibilitychange", () => tlog.event("page " + document.visibilityState));
   try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => {
     tlog.event("audio device list changed");

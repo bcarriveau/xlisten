@@ -43,7 +43,7 @@
 #include "MiniServer.h"
 #include "SyncCore.h"
 
-#define PHONESYNC_VERSION "0.6.42"
+#define PHONESYNC_VERSION "0.6.43"
 
 using namespace phonesync;
 
