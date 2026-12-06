@@ -185,9 +185,9 @@
           el.srcObject = null; el.src = this._wav; el.loop = true;
         }
         if (!el._wapBound) {
-          el._wapBound = true;
           // Another app took audio focus, or the system paused us: try to take it back (see recover()).
           const ev = () => { if (this._elWanted) this._onCtxState(); };
+          el._wapBound = ev;
           el.addEventListener("pause", ev); el.addEventListener("play", ev); el.addEventListener("playing", ev);
         }
         this._startGraphKeepalive();
@@ -210,7 +210,7 @@
       } catch (e) { this._kaNode = null; }
     }
     _stopGraphKeepalive() { try { if (this._kaNode) this._kaNode.stop(); } catch (e) {} this._kaNode = null; }
-    shutdown() {
+    shutdown(suspend = true) {
       ++this._gen; // outstanding fetch/decode completions must not revive a stopped player
       for (const k of [...this._bytes.keys()]) this._discardBytes(k);
       this._src = ""; this.currentSrc = ""; this.readyState = 0; this.duration = NaN;
@@ -222,10 +222,22 @@
       const el = this.el;
       if (el) { try { el.pause(); el.removeAttribute("src"); el.srcObject = null; el.loop = false; el.load && el.load(); } catch (e) {} }
       this._buf = null; this._next = null; this._ahead = null; this._prefetchProgress = null; this._bytes.clear();
-      try { this.ctx.suspend(); } catch (e) {}
+      if (suspend) try { this.ctx.suspend(); } catch (e) {}
     }
     release() { this.shutdown(); try { this.ctx.close(); } catch (e) {} }
 
+    // Android startup experiment: close, rather than suspend, the previous output.
+    closeForFreshListen() {
+      this.shutdown(false);
+      const c = this.ctx, el = this.el;
+      try { c.onstatechange = null; } catch (_) {}
+      if (el && typeof el._wapBound === "function") {
+        for (const name of ["pause","play","playing"]) el.removeEventListener(name, el._wapBound);
+        el._wapBound = null;
+      }
+      if (this._wav) { try { URL.revokeObjectURL(this._wav); } catch (_) {} this._wav = null; }
+      return c.state === "closed" ? Promise.resolve() : Promise.resolve(c.close());
+    }
     // Legacy WebKit can leave its render clock unhealthy after microphone capture.
     // Accept only an already running replacement context. Retain the player object,
     // decoded PCM, next-track cache, keepalive element and session timing.
@@ -735,7 +747,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.6.42";
+  WebAudioPlayer.build = "0.6.44";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

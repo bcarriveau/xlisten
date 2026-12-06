@@ -1,0 +1,24 @@
+"use strict";
+const assert = require("node:assert/strict");
+const {WebAudioPlayer:W} = require("../www/webaudio-player.js");
+const {FakeCtx,FakeEl} = require("./fake-webaudio.js");
+(async()=>{
+  const el=new FakeEl();
+  el.removeEventListener=(n,f)=>{el.listeners[n]=(el.listeners[n]||[]).filter(x=>x!==f);};
+  const c=new FakeCtx({T:()=>1000,rnd:()=>.5});
+  let closed=0,suspended=0,finish;
+  c.suspend=()=>{suspended++;return Promise.resolve();};
+  c.close=()=>{closed++;return new Promise(r=>{finish=()=>{c.state="closed";r();};});};
+  const p=new W({ctx:c,el,keepaliveLevel:0});
+  p._wav="test"; await p.unlock();
+  assert.equal(el.listeners.pause.length,1);
+  let done=false; const closing=p.closeForFreshListen().then(()=>{done=true;});
+  assert.equal(closed,1); assert.equal(suspended,0); assert.equal(done,false);
+  assert.equal(c.onstatechange,null); assert.equal(el.listeners.pause.length,0); assert.equal(el.listeners.play.length,0); assert.equal(el.listeners.playing.length,0);
+  finish(); await closing; assert.equal(done,true);
+  const next=new FakeCtx({T:()=>2000,rnd:()=>.5});
+  const q=new W({ctx:next,el,keepaliveLevel:0});q._wav="test";await q.unlock();
+  assert.equal(el.listeners.pause.length,1); assert.equal(q.claimLatency,null); assert.equal(q.ctx,next);
+  el.pause(); assert.equal(q.stalls,1); assert.equal(p.stalls,0);
+  console.log("Android fresh Listen lifecycle: PASS");
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,3 +1,7 @@
+## 0.6.44 — experimental Android fresh Listen (test branch only)
+
+- Close idle/previous context before creating a new context in the Listen tap. Wait one second before starting the show connection, with startup diagnostics. Cancel pending startup on Stop. Android Chrome interactive keepalive only; disable with `?fresh=0`. Reset audio clock requires another Listen tap. No changes to estimator or calibration math. Based on master 0.6.42, excluding the failed 0.6.43 parallel context probe. Physical testing pending.
+
 ## 0.6.42 — Android Chrome interactive audio buffering
 
 - Default to the Web Audio interactive latency hint on Android Chrome only. Existing explicit latency preferences remain respected; `?latency=default` selects the platform default, and `?latency=playback` restores the previous buffering mode. Firefox, Apple, desktop and other Android browsers retain their previous defaults.
