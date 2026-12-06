@@ -512,7 +512,7 @@ void MiniServer::handleHttp(Conn& c, const HttpRequest& r) {
     h += std::string("Content-Type: ") + mime + "\r\nAccept-Ranges: bytes\r\n";
     h += "Content-Length: " + std::to_string(len) + "\r\n";
     if (status == 206) h += "Content-Range: bytes " + std::to_string(a) + "-" + std::to_string(b) + "/" + std::to_string(size) + "\r\n";
-    h += audio ? "Cache-Control: public, max-age=86400\r\n" : "Cache-Control: no-cache\r\n";
+    h += audio ? "Cache-Control: public, max-age=86400\r\n" : "Cache-Control: no-store, no-cache, must-revalidate\r\n";
     h += keepAlive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n";
     c.out += h;
     if (r.method == "HEAD" || len == 0) {

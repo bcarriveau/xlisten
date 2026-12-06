@@ -363,7 +363,14 @@
       if (this.prefetched) this.prefetched.delete(this.loadedFile); // it is playing now: a later announcement must prefetch again
       if (this._nextFetch && this._nextFetch.file === this.loadedFile) this._cancelNextFetch();
     }
-    setUserOffsetMs(ms) { this.userOffsetSec = ms / 1000; this.errs = []; }
+    setUserOffsetMs(ms) {
+      const next = ms / 1000;
+      if (next === this.userOffsetSec) return;
+      this.userOffsetSec = next; this.errs = []; this.ef = null;
+      // A manually moved target is not oscillator drift. Keep the existing
+      // learned estimate, but do not train it on the settling transient.
+      this.manualOffsetAt = this.now();
+    }
     // (drift compensation survives seeks and track changes: it is a property of the phone)
     // Call on visibilitychange->visible / network change: resync fast.
     kick() { this.resync(); this.pingsSent = 0; this._schedulePing(0); }
@@ -814,7 +821,7 @@
         // slow integrator: learns this device's clock drift vs the show.  It also
         // runs inside the deadband so a constant drift does not park the error at
         // the band edge.  Only from small errors -- seek residuals would wind it up.
-        if (aef < this.o.driftLearnMaxErrSec && now - this.lastSeekAt > this.o.driftLearnAfterSeekMs) {
+        if (aef < this.o.driftLearnMaxErrSec && now - this.lastSeekAt > this.o.driftLearnAfterSeekMs && now - (this.manualOffsetAt ?? -Infinity) > 10000) {
           const di = Math.max(-this.o.maxRateDelta, Math.min(this.o.maxRateDelta, -ef / this.o.correctionHorizonSec));
           this.driftComp = Math.max(-this.o.maxDriftComp, Math.min(this.o.maxDriftComp, this.driftComp + this.o.driftGain * di));
         }
@@ -902,7 +909,7 @@
     },
   };
 
-  const api = { PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
+  const api = { build: "0.6.40", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PhoneSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

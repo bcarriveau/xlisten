@@ -1,3 +1,10 @@
+## 0.6.40 — prevent mixed cached browser assets
+
+- Version all five player script URLs and serve non-audio static assets with no-store/no-cache headers. Audio cache policy is unchanged.
+- Log page, sync engine, Web Audio and timing-log build IDs; explicitly flag mixed assets. A reported 0.6.39 header with old log rows cannot verify the new timing code.
+- Reset the error filter on manual offset changes and hold drift learning for 10 seconds after the final adjustment; do not train oscillator compensation on user-driven target changes.
+- Firefox headless clock test explicitly permits audio activation in the test profile only and checks the context is running. Production autoplay behavior is unchanged.
+
 ## 0.6.39 — coherent clock sampling and latency diagnostics
 
 - Use one bracketed render-clock reading per Web Audio position estimate and compare the show target at that same monotonic instant. Native media reads use a midpoint bracket. Advance seek targets by elapsed time, not a browser-specific constant.

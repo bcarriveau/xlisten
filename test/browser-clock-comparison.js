@@ -25,7 +25,7 @@ const server=http.createServer((req,res)=>{
  try{
   await new Promise(r=>server.listen(0,"127.0.0.1",r));
   const engine=process.argv[2]||"chromium";
-  browser=await ({chromium,firefox}[engine]).launch({headless:true});
+  browser=await ({chromium,firefox}[engine]).launch({headless:true,...(engine==="firefox"?{firefoxUserPrefs:{"media.autoplay.default":0,"media.autoplay.block-webaudio":false}}:{})});
   console.log("Browser",engine,browser.version(),process.platform);
   for(const mode of ["element","webaudio"]){
    const page=await browser.newPage();let errors=[];
@@ -41,6 +41,10 @@ const server=http.createServer((req,res)=>{
        if(mode==="webaudio"){
         ctx=new AudioContext({latencyHint:"playback"});
         a=new WebAudioPlayer({ctx,el,route:"keepalive"});await a.unlock();
+        // Explicitly await graph activation in the controlled test environment.
+        // Do not change the production browser's autoplay permissions.
+        await Promise.race([ctx.resume(),sleep(3000)]);
+        if(ctx.state!=="running")throw Error("test AudioContext did not activate: "+ctx.state);
        }else{await el.play();el.pause();}
        const origin=performance.now(),rows=[];
        c=new PhoneSync.PhoneSyncClient({audio:a,audioBase:"/audio/",tuning:{platform:"android"},onStatus:s=>{

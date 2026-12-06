@@ -158,11 +158,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js"></script>
-<script src="webaudio-player.js"></script>
-<script src="calibrate.js"></script>
-<script src="auto-sync.js"></script>
-<script src="timing-log.js"></script>
+<script src="sync-engine.js?v=0.6.40"></script>
+<script src="webaudio-player.js?v=0.6.40"></script>
+<script src="calibrate.js?v=0.6.40"></script>
+<script src="auto-sync.js?v=0.6.40"></script>
+<script src="timing-log.js?v=0.6.40"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -551,8 +551,13 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
+  const build = "0.6.40";
+  const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
+  function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
+  const assetMismatch = () => assetBuilds().some(v => v !== build);
+  if (assetMismatch()) tlog.event("WARNING: mixed client assets; refresh the page (expected " + build + ", loaded " + assetBuilds().join("/") + ")");
   let tlogT = null, tlogPerf = null, tlogCtx = null, tlogRun = false;
-  function tlogHeader() { return "xlisten " + (document.title || "") + " | server " + (client && client.serverVersion || "unknown") + " | " + navigator.userAgent.slice(0, 180) + " | engine " + (wap ? "webaudio/" + wap.route + " | latency hint " + actx._xlLatencyHint + " (requested " + latencyHint + ")" : "element") + (wap ? (wap.lockClaim ? " | in-session lock ON (?lock=1)" : " | lock off (default)") : "") + " | now " + new Date().toLocaleTimeString(); }
+  function tlogHeader() { return "xlisten " + (document.title || "") + " | page " + build + " | modules(sync/audio/log) " + assetBuilds().join("/") + (assetMismatch() ? " [MIXED ASSETS]" : "") + " | server " + (client && client.serverVersion || "unknown") + " | " + navigator.userAgent.slice(0, 180) + " | engine " + (wap ? "webaudio/" + wap.route + " | latency hint " + actx._xlLatencyHint + " (requested " + latencyHint + ")" : "element") + (wap ? (wap.lockClaim ? " | in-session lock ON (?lock=1)" : " | lock off (default)") : "") + " | now " + new Date().toLocaleTimeString(); }
   let tlogLastLoad = "";
   function tlogSample() {
     if (!on || !client) return;
