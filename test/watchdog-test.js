@@ -123,7 +123,13 @@ const p95 = (errs, t0) => { const a = errs.filter(([t]) => t >= t0).map(([, e]) 
     console.log(`6a element stuck in "seeking": re-anchors ${reasons(c)}; source re-set ${a.srcSets - srcSets}x`);
     check(/seek-stuck/.test(reasons(c)) && a.srcSets > srcSets, "stuck seeking not repaired");
     const b = stubAudio({ neverReady: true }); const c2 = mkClient(b);
-    T = 0; for (let i = 0; i < 160; i++) { T += 200; c2.state.cb = T; c2._tick(); }
+    // This fake clock must not depend on Node's real fetch or a relative URL.
+    // Simulate an available file whose media element still cannot load metadata.
+    c2.audioProbeFetch = () => Promise.resolve({ ok: true, status: 200 });
+    T = 0; for (let i = 0; i < 160; i++) {
+      T += 200; c2.state.cb = T; c2._tick();
+      for (let j = 0; j < 12; j++) await null;
+    }
     console.log(`6b element never gets metadata: re-anchors ${reasons(c2)}; source set ${b.srcSets}x`);
     check(/load-stuck/.test(reasons(c2)) && b.srcSets >= 2, "stuck loading not retried");
   }
