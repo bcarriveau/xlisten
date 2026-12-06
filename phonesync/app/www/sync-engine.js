@@ -440,7 +440,28 @@
         if (this.state && m.epoch !== this.state.epoch) this.resync();   // fppd restarted / new run: one clean seek
         const prev = this.state;
         this.state = m;
-        if (!prev || prev.file !== m.file || prev.playing !== m.playing || prev.epoch !== m.epoch) this._wake("state");   // a song change must not wait for a (throttled) timer
+        const changed = !prev || prev.file !== m.file || prev.playing !== m.playing || prev.epoch !== m.epoch;
+        if (changed) this.log("show state: epoch " + m.epoch + ", " + (m.playing ? "playing" : "stopped") + ", pos " + m.pos + ", " + m.file);
+        // A repeated file is a new play instance even though its URL is unchanged.
+        // Native iOS media elements can remain stuck at end-of-media after a seek
+        // back to the start. Reload only on an authoritative near-end -> earlier
+        // timeline transition; normal mid-song seeks and Web Audio keep their path.
+        const a = this.audio;
+        let repeat = false;
+        if (changed && prev && m.playing && m.file === prev.file && m.file === this.loadedFile &&
+            this.o.platform === "ios" && a && !a.exactSeek && Number.isFinite(a.duration) && a.duration > 0 &&
+            Number.isFinite(m.pos) && Number.isFinite(prev.pos)) {
+          const oldPos = prev.pos + (prev.playing && Number.isFinite(m.at) && Number.isFinite(prev.at) ?
+            Math.max(0, (m.at - prev.at) / 1000) : 0);
+          repeat = (oldPos >= a.duration - 3 || a.ended === true) &&
+            oldPos - m.pos > 2 && m.pos < a.duration - 1;
+          if (repeat) {
+            this.log("same-song restart: reloading native iOS media element, " + oldPos.toFixed(2) + " -> " + m.pos.toFixed(2) + " s");
+            this.loadedFile = null;
+            this._audioProbe = null;
+          }
+        }
+        if (changed || repeat) this._wake("state");   // a song change must not wait for a (throttled) timer
       } else if (m.t === "prepare" && m.file) {
         this._prefetch(m.file);
       } else if (m.t === "hello") {

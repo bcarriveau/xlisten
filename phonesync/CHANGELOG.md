@@ -1,3 +1,8 @@
+## 0.6.36 — native iOS repeated-song restart
+
+- Reload the native iOS audio element once on a new show timeline epoch that moves backward from the end of the same file. Normal mid-track seeks, other platforms, and Web Audio keep the existing behavior. Preserve offsets and calibration.
+- Log show state/epoch transitions and native media readiness, network, paused, seeking and ended state for diagnosis. Candidate fix for the simulated iPhone failing to resume a repeated song; simulator playback verification is pending.
+
 ## 0.6.35 — recover stalled audio loads and log download/decode stages
 
 - Invalidate old asynchronous loads on stop; discard a stalled same-song request on watchdog reload instead of waiting on it again. Abort discarded downloads where supported and bound download/decode waits. Log actual bytes received, decode start, ready/failure, and player loading state in the timing log.

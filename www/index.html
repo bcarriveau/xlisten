@@ -414,6 +414,7 @@
   showOff(saved);   // slider shows the restored value on load
   client = new PhoneSync.PhoneSyncClient({
     wsUrl, audio, audioBase: base + "audio/", userOffsetMs: saved,
+    log: (msg) => tlog.event(msg),
     tuning: Object.assign({ forceAudioBase: true, platform }, isIOS && PhoneSync.PROFILES ? PhoneSync.PROFILES.ios : {}),
     onStatus: (s) => {
       lastS = s;
@@ -556,7 +557,8 @@
     let dev = null; const pn = performance.now();
     if (wap && actx) { const ct = actx.currentTime, runNow = actx.state === "running"; if (tlogPerf != null && tlogCtx > 0 && runNow && tlogRun && tlog.sec() > 10) dev = ((ct - tlogCtx) - (pn - tlogPerf) / 1000) * 1000; tlogPerf = pn; tlogCtx = ct; tlogRun = runNow; }
     if (wap) for (const t of wap.drainLatEvents()) tlog.event(t);
-    const loadInfo = (e.mode || "connecting") + (wap ? ", readyState " + wap.readyState + ", " + (wap._loadStage || "idle") + (wap.error ? ", error " + wap.error : "") : "");
+    const loadInfo = (e.mode || "connecting") + (wap ? ", readyState " + wap.readyState + ", " + (wap._loadStage || "idle") + (wap.error ? ", error " + wap.error : "") :
+      ", readyState " + el.readyState + ", networkState " + el.networkState + ", paused " + el.paused + ", seeking " + el.seeking + ", ended " + el.ended + (el.error ? ", media error " + el.error.code : ""));
     if (loadInfo !== tlogLastLoad) { tlogLastLoad = loadInfo; tlog.event("player: " + loadInfo); }
     tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), residMs: wap && wap.mode === "calibrated" && wap.claimLatency != null ? shownResidual(curOff()) : curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
     showOff(curOff());   // the shown residual follows the browser's claim while the verified total is held
