@@ -6,7 +6,7 @@ const source=part("  let btNoticeShown = false;","  function renderPlayback(s)")
 part("  function startListening() {","  // iPhone (element engine)")+
 part("  function stopListening() {",'  for (const ev of ["progress"');
 const make=new Function("env",`
- let on=false,isAndroidChrome=env.chrome,wap=env.wap,cal=null,lastS=null,actx={},ka=null,restoreAttempt=0,wakeLock=null;
+ let legacyTrialPrevious=null; let on=false,isAndroidChrome=env.chrome,wap=env.wap,cal=null,lastS=null,actx={},ka=null,restoreAttempt=0,wakeLock=null;
  const window={__xlSimRoom:env.sim},navigator={},el={play:()=>Promise.resolve()},silentWavUrl=()=>"silent";
  const d={open:false,showModal(){if(env.throwModal)throw Error("modal");this.open=true;env.shows++},setAttribute(){this.open=true;env.shows++},removeAttribute(){this.open=false},close(){this.open=false}};
  const nodes={};const $=id=>id==="btdialog"?d:nodes[id]||(nodes[id]={classList:{add(){},remove(){}},addEventListener(n,f){this.click=f}});

@@ -614,7 +614,10 @@
             R.ok = false; R.level = "low"; R.heldMs = R.offsetMs; R.offsetMs = null; R.applied = false; R.reasons.unshift("the player switched sound engine during the test, so the result would be saved for the wrong one");
           } else {
             R.previousOffsetMs = this.d.getOffsetMs();
-            if (this.d.advisory) {   // 0.6.7: measure only. Never touch the timing or the per-speaker memory.
+            if (R.legacyRouteTrial) {
+              R.advisory = true; R.suggestedMs = R.offsetMs; R.applied = false; R.debug.appliedMs = null; R.debug.advisory = true;
+              this._log("Legacy calibration: agreeing measured residual " + R.offsetMs + " ms; explicit trial required (physical route unknown)");
+            } else if (this.d.advisory) {   // 0.6.7: measure only. Never touch the timing or the per-speaker memory.
               R.advisory = true; R.suggestedMs = R.offsetMs; R.applied = false; R.debug.appliedMs = null; R.debug.advisory = true;
             } else {
               this._trace("offset-applied");
@@ -668,6 +671,7 @@
       if (a.noCorrection && b.noCorrection) return Object.assign({}, a, { offsetMs: a.mode === "listen" ? Math.round((a.offsetMs + b.offsetMs) / 10) * 5 : 0, level: pair.d <= AutoSync.CLOSE_MS ? "high" : "ok", signalLevel: sigLvl, agreed: true, noCorrection: true, measuredMs: (am + bm) / 2, readings: [am, bm], spreadMs: pair.d, uncMs: unc });
       const close = pair.d <= AutoSync.CLOSE_MS, avg = (a.offsetMs + b.offsetMs) / 2;
       const out = Object.assign({}, a, { offsetMs: Math.round(avg / 5) * 5, level: close && sigLvl === "high" ? "high" : "ok", signalLevel: sigLvl, agreed: close, noCorrection: false, measuredMs: (am + bm) / 2, readings: [am, bm], spreadMs: pair.d, uncMs: unc });
+      if (a.legacyRouteTrial || b.legacyRouteTrial) { out.legacyRouteTrial = true; out.level = "ok"; out.estimated = true; }
       if (!close) out.reasons = (out.reasons || []).concat(["the two readings differed by " + Math.round(pair.d) + " ms"]);
       return out;
     }
@@ -935,7 +939,7 @@
         if (capCtx && capCtx.ca.ok && A.capTs) A.capTs.graphMinusCaptureMs = capCtx.gw(a.t0 + m.lagSamples / fs) - capCtx.ca.perf;   // needs the primary detection
         A.btLikely = (A.outLatMs || 0) >= 90 || !!(mic && mic.btOut) || !!(d.simRoom && d.simRoom.btOut);
         const dec = XL.decideOwn(Object.assign({ rawMs: raw }, m), micMode ? { lInMs: 0, lInSource: "measured", btLikely: true, minMs: -50, maxMs: 700 }
-          : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely, claimMs: Math.max(A.outLatMs || 0, A.latMedMs || 0), allowBt: !!(d.simRoom && d.simRoom.allowBt), baselineOk: lat.source === "measured" && lat.baseClaimMs != null && lat.baseClaimMs < 90, deadMs: (lat.source === "measured" || lat.source === "sim") ? 15 : 30 });
+          : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely, claimMs: Math.max(A.outLatMs || 0, A.latMedMs || 0), allowBt: !!(d.simRoom && d.simRoom.allowBt), baselineOk: lat.source === "measured" && lat.baseClaimMs != null && lat.baseClaimMs < 90, legacyRouteTrial: !!d.legacyRouteTrial && A.recKind === "worklet", deadMs: (lat.source === "measured" || lat.source === "sim") ? 15 : 30 });
         if (this._baselineNote && !micMode) dec.reasons.push(this._baselineNote);
         if (a.gaps > 0 && a.maxGapMs > 20) { dec.reasons.push("the recording had a gap (" + a.maxGapMs.toFixed(0) + " ms)"); if (dec.level === "high") dec.level = "ok"; }
         if (mic.settings && mic.settings.echoCancellation === true) { dec.reasons.push("this phone keeps echo cancellation on, which can hide its own beeps"); }

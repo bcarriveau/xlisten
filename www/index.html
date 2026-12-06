@@ -79,7 +79,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.49</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.50</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -184,11 +184,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.49"></script>
-<script src="webaudio-player.js?v=0.6.49"></script>
-<script src="calibrate.js?v=0.6.49"></script>
-<script src="auto-sync.js?v=0.6.49"></script>
-<script src="timing-log.js?v=0.6.49"></script>
+<script src="sync-engine.js?v=0.6.50"></script>
+<script src="webaudio-player.js?v=0.6.50"></script>
+<script src="calibrate.js?v=0.6.50"></script>
+<script src="auto-sync.js?v=0.6.50"></script>
+<script src="timing-log.js?v=0.6.50"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -209,6 +209,7 @@
   const platform = isIOS ? "ios" : /Android/.test(ua) ? "android" : "desktop";
   // iOS 16.4+/17+: tell the OS this page is media playback (not an ambient sound effect).
   try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+  const isAndroidFirefox = platform === "android" && /Firefox\//.test(ua);
   const isAndroidChrome = /Android/.test(ua) && /Chrome\//.test(ua) && !/(Firefox|OPR|OPiOS|EdgA|SamsungBrowser|UCBrowser|MiuiBrowser)/.test(ua);
   if (qs.get("engine") === "auto") { localStorage.removeItem("phonesync.engine"); localStorage.removeItem("phonesync.waFail"); }
   else if (qs.get("engine")) localStorage.setItem("phonesync.engine", qs.get("engine").toLowerCase());
@@ -295,7 +296,7 @@
   }
   let lastFile = null;
 
-  // 0.6.49: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.50: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -519,6 +520,12 @@
   // 0.6.17: Web Audio calibration is session-only. Old named/unnamed profiles
   // are deliberately not read or written; the independent phone baseline stays saved.
   let calRouteId = null;
+  let legacyTrialPrevious = null; // element trial never persists to localStorage
+  function clearLegacyTrial() {
+    if (legacyTrialPrevious === null) return;
+    setOff(legacyTrialPrevious, "legacy calibration session ended");
+    legacyTrialPrevious = null; calUndoFn = null; calPrev = null;
+  }
   const appliedClaimMs = () => (wap && wap.audibleLatency != null ? Math.round(wap.audibleLatency * 1000) : (wap ? null : 0));
   // Allow the player to correct its position and the output buffer to settle before asking for an audible judgment.
   const CONFIRM_SETTLE_MS = 4000;
@@ -602,7 +609,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.49";
+  const build = "0.6.50";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -742,7 +749,7 @@
     stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on", "unavailable"); $("track").classList.remove("unavailable"); $("go").innerHTML = "Tap to<br>listen";
-    renderPlayback(null); client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
+    renderPlayback(null); client.stop(); if (legacyTrialPrevious !== null) clearLegacyTrial(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
@@ -872,6 +879,7 @@
     if (R.noAutoApply) { $("calmsg").className = "hint warn"; $("calmsg").textContent = why + "."; return; }
     if (R.needMicCal) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Heard the beeps " + Math.round(R.rawMs) + " ms late, but I can\u2019t tell how much of that is this phone\u2019s microphone (on Android it can be 100\u2013300 ms). Nothing was changed. Do Step 1 above first (Bluetooth off, measure this phone), or tune by ear with the + and \u2212 buttons."; return; }
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = (R.detection === "not detected" ? "Beeps NOT DETECTED by the microphone (" + why + "). Turn the volume up, hold the phone near the speaker, try somewhere quieter." : R.detection === "heard" ? "Beeps heard, but the MEASUREMENT WAS REJECTED (" + why + ")." : "Couldn\u2019t measure it reliably (" + why + ").") + " Nothing was changed."; return; }
+    if (R.ok && R.legacyRouteTrial && R.advisory) { calMsg("Measured an additional " + R.suggestedMs + " ms with agreeing readings. The browser cannot identify the output. Nothing changed. Try the measured timing and confirm by ear.", "warn"); return; }
     if (R.advisory && timingAlreadyClose(R)) { calMsg("Already in sync — no adjustment needed (measured " + sgn(Math.round(R.measuredMs)) + " ms). Check against the lights.", "ok"); $("calact").hidden = false; return; }
     if (R.advisory) {   // 0.6.7: Auto-sync only measures; the timing is never changed by it
       $("calmsg").className = "hint warn";
@@ -1016,6 +1024,11 @@
     if (R.applied && R.ok && !R.error && dec) { stepSt(2, "ok", "Timing adjusted — " + Math.round(R.appliedTotalMs) + " ms. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
     if (R.confirmed && R.ok && !R.error) { stepSt(2, "ok", "Timing already close. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
     if (R.applied && R.ok && !R.error) { stepSt(2, "ok", "Timing adjusted."); step2ConfirmButton(true); return; }
+    if (R.ok && R.legacyRouteTrial && R.advisory && Number.isFinite(R.suggestedMs)) {
+      stepSt(2, "todo", "Measured +" + R.suggestedMs + " ms — try it and check against the lights.");
+      $("calgo")._trialPending = { legacy: true, offset: R.suggestedMs, engine: offEngine(), at: Date.now() };
+      $("calgo").textContent = "Try measured timing — +" + R.suggestedMs + " ms"; return;
+    }
     if (R.routeUncertain && Number.isFinite(R.trialTotalMs)) {
       stepSt(2, "todo", "Measured " + R.trialTotalMs + " ms — output uncertain. Try it and check against the lights.");
       $("calgo")._trialPending = { total: R.trialTotalMs, at: Date.now(), pre: dec.preClaimMs, post: dec.postClaimMs };
@@ -1047,7 +1060,7 @@
     if (wap && mode !== "mic" && !on) { $("calmsg").textContent = "Start listening to music first, then run calibration."; stepSt(2, "bad", "Start listening to music first."); return; }
     if (mode === "listen" && !on) { $("calact").hidden = true; $("calmsg").className = "hint warn"; $("calmsg").textContent = "Tap the big button to start listening first, wait until it says in sync, then use this."; return; }
     cal = new XLAutoSync.AutoSync({ AC, actx, wap, el, client, platform, audioBase: base + "audio/",
-      getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), captureFlow: !/[?&]capflow=0/.test(location.search), log: (t) => tlog.event(t), audioSnapshot: (label, c) => audioSnapshot(label, c, el), applyVerified: applyMeasuredTotal, signal: (location.search.match(/[?&]signal=(sweep120|sweep400|noise500)/) || [])[1] || "auto", micStrict: /[?&]mic=strict/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
+      legacyRouteTrial: isAndroidFirefox && !wap, getOffsetMs: curOff, setOffsetMs: (v) => setOff(v, "auto-sync"), advisory: !/[?&]autoapply=1/.test(location.search), captureFlow: !/[?&]capflow=0/.test(location.search), log: (t) => tlog.event(t), audioSnapshot: (label, c) => audioSnapshot(label, c, el), applyVerified: applyMeasuredTotal, signal: (location.search.match(/[?&]signal=(sweep120|sweep400|noise500)/) || [])[1] || "auto", micStrict: /[?&]mic=strict/.test(location.search), getEngine: offEngine, trace: window.__xlTrace, onProgress: calProgress, simRoom: window.__xlSimRoom });
     try { cal.prepare(); } catch (e) {}
     calMode = mode; calBusy(true); calMsg("Starting...", 0.02);
     cal.run(mode).then((R) => {
@@ -1061,7 +1074,17 @@
   function tryMeasuredTiming() {
     const candidate = $("calgo")._trialPending;
     step2ConfirmButton(false);
-    if (!candidate || !on || !wap || (cal && cal.busy) || Date.now() - candidate.at > 60000) { calMsg("Measurement expired or audio session changed. Run Step 2 again.", "warn"); stepSt(2, "todo", "Run Step 2 again."); return; }
+    if (candidate && candidate.legacy && on && !wap && candidate.engine === offEngine() && !(cal && cal.busy) && Date.now() - candidate.at <= 60000) {
+      const previous = curOff();
+      if (legacyTrialPrevious === null) legacyTrialPrevious = previous;
+      setOff(candidate.offset, "legacy calibration trial");
+      calUndoFn = () => { setOff(previous, "legacy calibration undo"); if (previous === legacyTrialPrevious) legacyTrialPrevious = null; };
+      $("calact").hidden = false; $("calundo").hidden = false;
+      stepSt(2, "todo", "Trial timing — +" + candidate.offset + " ms. Check against the lights.");
+      calMsg("Trying the measured correction for this session. Confirm if it sounds right, or Undo.", "warn");
+      step2ConfirmButton(true); return;
+    }
+    if (!candidate || candidate.legacy || !on || !wap || (cal && cal.busy) || Date.now() - candidate.at > 60000) { calMsg("Measurement expired or audio session changed. Run Step 2 again.", "warn"); stepSt(2, "todo", "Run Step 2 again."); return; }
     calQuietUntil = 0;
     calUndoFn = applyMeasuredTotal(candidate.total, {measuredMs:candidate.total,preClaimMs:candidate.pre,postClaimMs:candidate.post});
     $("calact").hidden = false; $("calundo").hidden = !calUndoFn;
@@ -1112,7 +1135,7 @@
     // Do not trust identical output labels or reuse an old vehicle total.
     tlog.event("Possible audio route change (" + (real ? "device event" : "output names changed") + "): " + (prev && prev.id ? prev.id : "unnamed") + " -> " + (r.id || "unnamed"));
     if (wap) invalidateSessionCalibration("audio output changed");
-    else { step2ConfirmButton(false); closeSyncPopup(); routeMsg("Audio output changed. Run Step 2 again if needed."); }
+    else { clearLegacyTrial(); step2ConfirmButton(false); closeSyncPopup(); routeMsg("Audio output changed. Run Step 2 again if needed."); }
   }
   function startRouteWatch() {
     curRoute = null; routeCand = null; clearInterval(routePoll);
@@ -1131,7 +1154,7 @@
   function setOff(v, why) {
     v = Math.max(OFF_MIN, Math.min(OFF_MAX, v)); const was = parseInt($("offv").dataset.ms || "0", 10) || 0; showOff(v);
     if (v !== was && typeof tlog !== "undefined") tlog.event("timing " + (wap && wap.mode === "calibrated" ? "change on top of the verified total " : "offset ") + was + " -> " + v + " ms (" + (why || "manual") + ")");
-    if (!wap) { try { localStorage.setItem(OFF_KEY + "." + offEngine(), v); } catch (e) {} }   // 0.6.9: Web Audio offsets are session-only (see loadOff)
+    if (!wap && legacyTrialPrevious === null) { try { localStorage.setItem(OFF_KEY + "." + offEngine(), v); } catch (e) {} }   // 0.6.9: Web Audio offsets are session-only (see loadOff)
     client.setUserOffsetMs(v);
   }
   // No free-drag control: changes are deliberate taps inside a panel that is closed by default.

@@ -552,8 +552,14 @@
       score = 0; R.needMicCal = true;
       R.reasons.unshift("the beeps arrived " + Math.round(m.rawMs) + " ms late, but this phone's microphone delay has not been measured, and the microphone alone can add 100-300 ms on Android. Nothing was changed: do the one-time microphone measurement below first");
     } else if (score > 0 && d > o.implausibleMs && !o.btLikely) {
-      score = 0; R.implausible = true;
-      R.reasons.unshift("the delay (" + Math.round(d) + " ms) is bigger than a phone speaker can have, and no Bluetooth or car output was detected. Nothing was changed");
+      if (o.legacyRouteTrial && o.baselineOk && o.lInSource === "measured" && score >= 5 && d <= 700) {
+        R.legacyRouteTrial = true; R.estimated = true;
+        R.reasons.unshift("large delay with a matching speaker baseline; audio output cannot be identified, check by ear");
+        score = Math.min(score, 4);
+      } else {
+        score = 0; R.implausible = true;
+        R.reasons.unshift("the delay (" + Math.round(d) + " ms) is bigger than a phone speaker can have, and no Bluetooth or car output was detected. Nothing was changed");
+      }
     }
     R.score = score;
     R.level = score >= 5 ? "high" : score >= 3 ? "ok" : "low";

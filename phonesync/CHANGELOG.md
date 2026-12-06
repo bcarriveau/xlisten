@@ -1,3 +1,7 @@
+## 0.6.50 — Android Firefox calibration trial
+
+- Android Firefox standard player only: strong legacy chirp readings above 250 ms may become a reversible trial with matching phone-speaker baseline, agreeing independent readings, AudioWorklet and existing route/engine checks. No Bluetooth identification required. No auto-apply or persistence; Undo, Stop and detected route change restore previous timing. Chrome calibration and playback engines unchanged. Field test pending.
+
 ## 0.6.49 — show Bluetooth notice directly on Listen
 
 - Move the notice from playback-status rendering to the actual Listen start path, immediately after starting the player. No playing/buffering, output-latency or engine gate; Android Chrome only, once per session. Dismissal leaves playback running. Add a non-modal fallback if showModal fails and a visible page version for cache verification. No audio or synchronization changes. Physical test pending.

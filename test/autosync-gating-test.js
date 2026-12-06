@@ -18,6 +18,11 @@ d = dec(120, { lInMs: 25, lInSource: "assumed", btLikely: true });
 ok(d.level !== "low" && d.offsetMs === 95, "120 ms raw, mic assumed: below the guard, +95 applied (as in 0.6.0)");
 d = dec(330, { lInMs: 25, lInSource: "measured", btLikely: false });
 ok(d.level === "low" && d.implausible, "305 ms measured with no Bluetooth/car sign: refused (>250)");
+d = dec(323, { lInMs: 25, lInSource: "measured", btLikely: false, baselineOk: true, legacyRouteTrial: true });
+ok(d.level === "ok" && d.legacyRouteTrial && d.offsetMs === 300, "Firefox field case: 298 ms residual with matching baseline is a trial candidate");
+for (const opts of [{baselineOk:false},{lInSource:"assumed"},{legacyRouteTrial:false}]) { const q = dec(323, { lInMs:25,lInSource:"measured",btLikely:false,baselineOk:true,legacyRouteTrial:true,...opts }); ok(q.level==="low" && q.offsetMs==null,"trial guard rejects "+JSON.stringify(opts)); }
+const weak = X.decideOwn({rawMs:323,ok:true,trainZ:8,nBursts:5,spreadMs:3}, {lInMs:25,lInSource:"measured",btLikely:false,baselineOk:true,legacyRouteTrial:true});
+ok(weak.level==="low", "weak signal cannot bypass route gate");
 d = dec(330, { lInMs: 25, lInSource: "measured", btLikely: true });
 ok(d.level !== "low" && d.offsetMs === 305, "305 ms measured with Bluetooth likely: applied");
 d = X.decideOwn(Object.assign({ rawMs: 100 }, good), { lInMs: 0 });
