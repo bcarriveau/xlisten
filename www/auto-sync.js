@@ -551,7 +551,7 @@
         phase = "during";
         const maxTry = mode === "listen" || this._capFlowActive ? 4 : 3, results = [];
         const agreeMs = mode === "listen" ? AutoSync.AGREE_LISTEN_MS : AutoSync.AGREE_MS;
-        const capAgree = () => { const q = XL.pickCapturePair(results.filter((r) => r.capLoopMs != null && r.capBursts != null).map((r) => ({ signal: r.signal, loopMs: r.capLoopMs, nBursts: r.capBursts })), this._needTwoSignals()); return !!(q.pair && q.pair.d <= XL.CAP_LIMITS.agreeMs); };
+        const capAgree = () => { if (R.quick) { const q=AutoSync.quickCaptureDecision(results,rt,mic); return q.ok && !q.weak; } const q = XL.pickCapturePair(results.filter((r) => r.capLoopMs != null && r.capBursts != null).map((r) => ({ signal: r.signal, loopMs: r.capLoopMs, nBursts: r.capBursts })), this._needTwoSignals()); return !!(q.pair && q.pair.d <= XL.CAP_LIMITS.agreeMs); };
         const agree = () => { if (this._capFlowActive) return capAgree(); const g = results.filter((r) => r.level !== "low" && r.offsetMs != null && r.measuredMs != null); for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) if (Math.abs(g[i].measuredMs - g[j].measuredMs) <= agreeMs) return true; return false; };
         for (let k = 0; k < maxTry; k++) {
           this._check();
@@ -786,11 +786,22 @@
       const fail = why => ({ok:false,level:"low",action:"none",reasons:[why]});
       if (!rt || !rt.verifiable || rt.changed || rt.trackLost || rt.eventsBefore || rt.eventsDuring) return fail("Audio device changed or its route could not be checked.");
       if (!mic || mic.processing || results.some(r=>r.error)) return fail("Microphone processing or a recording error prevents reliable Quick Auto-sync.");
-      const good = results.filter(r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= 7 && Number.isFinite(r.capSnrDb) && r.capSnrDb >= 10 && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500"));
-      const q = XL.pickCapturePair(good.map(r=>({signal:r.signal,loopMs:r.capLoopMs,nBursts:r.capBursts})),true);
-      if (!q.pair || q.pair.d > XL.CAP_LIMITS.closeMs) return fail("Quick Auto-sync needs two clear, different signals agreeing within 5 ms; try again.");
-      const loop=(q.pair.a.loopMs+q.pair.b.loopMs)/2;
-      return {ok:true,level:"ok",action:"apply",reasons:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:q.pair.d,signals:[q.pair.a.signal,q.pair.b.signal]};
+      // The capture detector has already rejected ambiguous trains and delay
+      // steps. Automatic application still requires two strong signals.
+      // A weaker signal qualifies only for a trial, with 8/8 bursts and a strong corroborator.
+      const eligible = r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= 7 && Number.isFinite(r.capSnrDb) && (r.capSnrDb >= 10 || (r.capSnrDb >= 6 && r.capBursts === 8)) && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500");
+      const good=results.filter(eligible);
+      const describe=()=>results.map(r=>(r.signal||"?")+": "+(Number.isFinite(r.capLoopMs)?r.capLoopMs.toFixed(1)+" ms, "+r.capBursts+"/8, SNR "+(Number.isFinite(r.capSnrDb)?r.capSnrDb.toFixed(1):"?")+" dB, timestamp jump "+(r.capTs&&Number.isFinite(r.capTs.maxJumpMs)?r.capTs.maxJumpMs.toFixed(1):"?")+" ms":(r.capTs&&r.capTs.why)||"not detected")).join("; ");
+      if (good.length>=2 && Math.max(...good.map(r=>r.capLoopMs))-Math.min(...good.map(r=>r.capLoopMs))>XL.CAP_LIMITS.agreeMs) return fail("Quick Auto-sync detected inconsistent delays across attempts: "+describe());
+      let pair=null;
+      for (let i=0;i<good.length;i++) for (let j=i+1;j<good.length;j++) {
+        const x=good[i],y=good[j], d=Math.abs(x.capLoopMs-y.capLoopMs), weak=x.capSnrDb<10||y.capSnrDb<10;
+        if (x.signal===y.signal || d>XL.CAP_LIMITS.closeMs || (x.capSnrDb<10 && y.capSnrDb<10)) continue;
+        if (!pair || (pair.weak&&!weak) || (pair.weak===weak&&d<pair.d)) pair={x,y,d,weak};
+      }
+      if (!pair) return fail("Quick Auto-sync could not find a qualified two-signal pair (5 ms agreement, signal quality and timestamp continuity): "+describe());
+      const loop=(pair.x.capLoopMs+pair.y.capLoopMs)/2;
+      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal was weak but all 8 bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal]};
     }
     _finishQuick(R, results, mic) {
       const dec=AutoSync.quickCaptureDecision(results,R.route,mic);
@@ -812,6 +823,7 @@
     }
     _commitQuick(R) {
       const dec=R.capDecision;
+      if (dec.weak) { R.quickWeakTrial=true; R.trialTotalMs=dec.applyTotalMs; R.advisory=true; this._log("Quick Auto-sync: weaker but corroborated capture; offer reversible trial "+R.trialTotalMs+" ms (nothing applied)"); return; }
       if (typeof this.d.applyVerified !== "function") { R.advisory=true; return; }
       const u=this.d.applyVerified(dec.applyTotalMs,{measuredMs:dec.totalMs,preClaimMs:dec.preClaimMs,postClaimMs:dec.postClaimMs,diffMs:dec.claimDiffMs});
       R.undo=typeof u==="function"?u:null; R.applied=true; R.appliedTotalMs=dec.applyTotalMs;

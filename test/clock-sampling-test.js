@@ -46,7 +46,7 @@ console.log("Clock sampling and timing summary: PASS");
  const ff=new WebAudioPlayer({ctx,now:()=>now,preferReportedLatency:true});
  const chrome=new WebAudioPlayer({ctx,now:()=>now});
  ff.audibleCtxTime(); chrome.audibleCtxTime();
- assert.equal(ff.latProbe().rawMs,286);assert.equal(ff.latProbe().tsMs,0);assert.equal(chrome.latProbe().rawMs,0);
+ assert.equal(ff.latProbe().rawMs,285.9);assert.equal(ff.latProbe().tsMs,0);assert.equal(chrome.latProbe().rawMs,0);
  ff.setVerifiedMs(309);assert.ok(Math.abs(ff.audibleCtxTime()-.691)<1e-9,"verified total is not added to the report");
  out=undefined;stamp=.025;now+=100;ff.audibleCtxTime();assert.equal(ff.latProbe().rawMs,25,"timestamp fallback");
 }

@@ -61,3 +61,20 @@ console.log("Android Firefox automatic engine, migration and calibration latency
  rr=result();rr.route={...rt,eventsDuring:1};x._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.routeUncertain);
  rr=result();rr.postClaim=null;x._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.routeUncertain);
 }
+
+{
+ const p={n:10,med:8,min:5,max:14}, rt={verifiable:true,before:p,after:p,eventsBefore:0,eventsDuring:0};
+ const mk=(signal,ms,snr,bursts=8)=>({signal,capLoopMs:ms,capBursts:bursts,capSnrDb:snr,capTs:{available:true,maxJumpMs:7.7}});
+ const field=[mk("sweep400",1179.2,17.9),mk("noise500",1175.6,7)];
+ const mic={processing:false}, choose=(rs)=>AutoSync.quickCaptureDecision(rs,rt,mic);
+ let q=choose(field);assert(q.ok&&q.weak);assert.equal(q.applyTotalMs,1177);
+ q=choose([...field,mk("noise500",1177,12)]);assert(q.ok&&!q.weak);
+ assert(!choose([field[0],mk("noise500",1175.6,5.9)]).ok);
+ assert(!choose([field[0],mk("noise500",1175.6,7,7)]).ok);
+ assert(!choose([mk("sweep400",1179.2,8),field[1]]).ok);
+ assert(!choose([...field,mk("noise500",1250,12)]).ok);
+ assert(!choose([field[0],mk("noise500",1160,7)]).ok);
+ const x=new AutoSync({applyVerified:()=>{throw Error("must not auto-apply weak pair");}});
+ const R={capDecision:choose(field)};x._commitQuick(R);
+ assert(R.quickWeakTrial&&R.advisory&&!R.applied);assert.equal(R.trialTotalMs,1177);
+}

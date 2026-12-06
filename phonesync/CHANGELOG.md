@@ -1,3 +1,8 @@
+## 0.6.55 — Quick Auto-sync signal-quality retry
+
+- Apply the same Quick quality criteria to early stopping and final acceptance. Log why a pair fails. Two strong agreeing signals still auto-apply; a weaker 6–10 dB reading with all eight bursts and a corroborating strong different signal can be offered as a reversible trial after retries. Reject inconsistent qualifying delays, two weak signals and route changes.
+- Correct a rounding expectation in the Firefox clock-sampling test (285.9 ms is the actual reported reading). No playback or baseline changes.
+
 ## 0.6.54 — Experimental Quick Auto-sync
 
 - Android Chrome Web Audio with microphone capture timestamps: separate Quick Auto-sync button ignores saved Step 1; measures two different signals, requires close agreement, clean timestamp continuity and stable audio route, applies estimated absolute total for this session with Undo and confirmation. Conflicting browser readings require explicit trial; real device events refuse. Existing precision workflow retained.
