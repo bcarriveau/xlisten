@@ -58,6 +58,15 @@
   .sessionwarning { background:#35290e; color:#ffe49a; border:2px solid #e8b84c; border-radius:12px; padding:12px; font-size:1rem; font-weight:750; line-height:1.4; }
   #syncdialog { width:min(360px,calc(100% - 48px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:2px solid #47e07a; border-radius:20px; background:#151c33; color:#fff; padding:22px; text-align:center; }
   #syncdialog::backdrop { background:rgba(0,0,0,.78); }
+  #btdialog { width:min(360px,calc(100% - 32px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:1px solid #8ab4ff; border-radius:20px; background:#151c33; color:#fff; padding:20px; text-align:center; }
+  #btdialog::backdrop { background:rgba(0,0,0,.78); }
+  #btdialog h2 { color:#8ab4ff; font-size:1.35rem; margin:8px 0 12px; }
+  #btdialog .btsteps { display:grid; gap:14px; text-align:left; margin:18px 0; }
+  #btdialog .btstep { display:flex; align-items:center; gap:12px; line-height:1.35; }
+  #btdialog .btstep svg { flex:0 0 26px; color:#8ab4ff; }
+  #btdialog .btwarn { border-top:1px solid #33406e; padding-top:14px; color:#ffe49a; font-weight:700; line-height:1.4; }
+  #btdialog button { width:100%; min-height:54px; background:#087b3d; color:white; font-size:1.1rem; font-weight:800; border:0; border-radius:12px; margin-top:8px; }
+  #btdialog .btskip { color:#bac4da; font-size:.85rem; }
   #syncdialog h2 { color:#7be39b; font-size:1.5rem; margin:0 0 12px; }
   #syncdialog button { width:100%; min-height:54px; background:#087b3d; color:white; font-size:1.1rem; font-weight:800; border:0; border-radius:12px; margin-top:12px; }
   #calmsg { margin:8px 0 0; min-height:1.2em; text-align:left; opacity:.9; }
@@ -84,6 +93,22 @@
     <div id="nextlabel" hidden role="status" aria-live="polite"></div>
   </div>
   <button type="button" id="restoreaudio" hidden>Restore audio</button>
+  <dialog id="btdialog" aria-labelledby="bttitle" aria-describedby="btinstructions">
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#8ab4ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+    <h2 id="bttitle">Listening through Bluetooth?</h2>
+    <div id="btinstructions">
+      <p>For best synchronization:</p>
+      <div class="btsteps">
+        <div class="btstep"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18m-7-7 7 7 7-7"/></svg><span>Swipe down from the top of your phone.</span></div>
+        <div class="btstep"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5-3 3M7 17l3-3M3 3l18 18"/></svg><span>Turn Bluetooth off.</span></div>
+        <div class="btstep"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17M3 12h1m16 0h1"/></svg><span>Turn Bluetooth back on and select your Bluetooth device.</span></div>
+      </div>
+      <p class="btwarn">Keep listening! Do not press Stop or refresh the page.</p>
+      <p>Allow 15&ndash;20 seconds for the audio to synchronize.</p>
+      <p class="btskip">Not using Bluetooth audio? Skip these steps.</p>
+    </div>
+    <button id="btdismiss" type="button" autofocus>Got it</button>
+  </dialog>
   <dialog id="syncdialog" aria-labelledby="synctitle" aria-describedby="syncwarning">
     <h2 id="synctitle">✓ Synchronization confirmed!</h2>
     <p id="synctotal"></p>
@@ -158,11 +183,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.47"></script>
-<script src="webaudio-player.js?v=0.6.47"></script>
-<script src="calibrate.js?v=0.6.47"></script>
-<script src="auto-sync.js?v=0.6.47"></script>
-<script src="timing-log.js?v=0.6.47"></script>
+<script src="sync-engine.js?v=0.6.48"></script>
+<script src="webaudio-player.js?v=0.6.48"></script>
+<script src="calibrate.js?v=0.6.48"></script>
+<script src="auto-sync.js?v=0.6.48"></script>
+<script src="timing-log.js?v=0.6.48"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -197,15 +222,12 @@
   const wantWA = !!AC && (chosen ? chosen === "webaudio" : isAndroidChrome && !waFail);
   let engineNote = chosen ? "chosen" : "auto" + (waFail ? " (Web Audio failed earlier: " + waFail + ")" : "");
 
-  function createPlaybackElement() {
-    const a = new Audio();
-    a.preload = "auto";
-    // Plain resampling: rate nudges remain exact and linear.
-    a.preservesPitch = false; a.webkitPreservesPitch = false; a.mozPreservesPitch = false;
-    a.setAttribute("playsinline", "");
-    return a;
-  }
-  let el = createPlaybackElement();
+  const el = new Audio();
+  el.preload = "auto";
+  // false = plain resampling: rate nudges are exact and linear.  true (pitch-preserving)
+  // made Chrome skip small nudges and time-stretch larger ones non-linearly -> audible drift.
+  el.preservesPitch = false; el.webkitPreservesPitch = false; el.mozPreservesPitch = false;
+  el.setAttribute("playsinline", "");
   let audio = el, actx = null, wap = null, client = null, on = false;
 
   // Served by the plugin's own server (default port 8099): ws and audio are on the same origin.
@@ -272,7 +294,7 @@
   }
   let lastFile = null;
 
-  // 0.6.47: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.48: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -286,46 +308,6 @@
     return defaultHint;
   }
   const latencyHint = requestedLatencyHint();
-  const freshListen = wantWA && isAndroidChrome && route === "keepalive" && latencyHint === "interactive" && qs.get("fresh") !== "0" && !window.__xlSimRoom;
-  let freshClose = null, freshEpoch = 0, freshTimer = null;
-  const mediaFirst = freshListen && qs.get("prime") !== "0";
-  let primePending = null;
-  function closeFreshOutput() {
-    if (!wap) return;
-    const closing = {done:false, error:null};
-    freshClose = closing;
-    try {
-      wap.closeForFreshListen().then(() => { closing.done = true; }, e => { closing.error = String(e); });
-    } catch (e) { closing.error = String(e); }
-  }
-  function openFreshOutput(primed = null) {
-    if (!freshClose || !freshClose.done) {
-      const msg = freshClose && freshClose.error ? "Audio close failed. Reload the page." : "Audio is closing. Tap Listen again.";
-      tlog.event("Android fresh Listen: " + msg);
-      $("playlabel").textContent = msg;
-      return false;
-    }
-    try {
-      const previousElement = el;
-      el = primed ? primed.el : createPlaybackElement();
-      bindPlaybackElement(el);
-      if (previousElement === el) throw Error("audio element was reused");
-      // MediaSession belongs to the document; clear its old metadata, not its action handlers.
-      try { if (navigator.mediaSession) { navigator.mediaSession.playbackState = "none"; navigator.mediaSession.metadata = null; } } catch (_) {}
-      lastFile = null;
-      makeWap();
-      if (primed) wap._wav = primed.url; // transfer the already playing keepalive, no reload
-      client.setAudio(wap);
-      $("latencyactive").textContent = actx._xlLatencyHint + " (requested " + latencyHint + ")";
-      tlog.event(primed ? "Android media first: new context created after element playback; previous close completed" : "Android fresh Listen: new context AND HTML audio element created in tap; previous close completed");
-      freshClose = null;
-      return true;
-    } catch (e) {
-      tlog.event("Android fresh Listen: context creation failed: " + String(e));
-      fallbackToElement(String(e));
-      return true;
-    }
-  }
   XLAutoSync.AutoSync.storageMode = "";
   function makeWap() {
       let actual = latencyHint;
@@ -443,6 +425,25 @@
     if (arc.getAttribute("stroke-dasharray") !== dash) arc.setAttribute("stroke-dasharray", dash);
     if (label.textContent !== v.label) label.textContent = v.label;
   }
+  // Chrome cannot reliably identify the physical audio route. This is a conditional
+  // visitor instruction, not Bluetooth detection, calibration or an audio reset.
+  let btNoticeShown = false;
+  function maybeShowBluetoothNotice(phase) {
+    if (!on || btNoticeShown || !isAndroidChrome || !wap || window.__xlSimRoom ||
+        phase !== "playing" || document.visibilityState !== "visible") return;
+    const d = $("btdialog");
+    if (!d || typeof d.showModal !== "function" || $("syncdialog").open) return;
+    try {
+      d.showModal();
+      btNoticeShown = true;
+      tlog.event("Android Bluetooth reconnect notice shown (physical route unknown)");
+    } catch (_) {}
+  }
+  function closeBluetoothNotice() {
+    const d = $("btdialog");
+    if (d.open && typeof d.close === "function") d.close();
+  }
+  $("btdismiss").addEventListener("click", closeBluetoothNotice);
   function renderPlayback(s) {
     const matching = !!(client && s && s.file && client.loadedFile === s.file && client.state && client.state.file === s.file);
     const calibrating = $("calmicbtn").classList.contains("busy") || $("calgo").classList.contains("busy");
@@ -453,6 +454,7 @@
     if ($("playbuffer").innerHTML!==ranges) $("playbuffer").innerHTML=ranges;
     $("playposition").style.width=v.position+"%";
     renderNextAudio(on && !calibrating && v.phase==="playing");
+    maybeShowBluetoothNotice(v.phase);
   }
   let lastS = null, calQuietUntil = 0;
   const saved = loadOff();
@@ -596,7 +598,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.47";
+  const build = "0.6.48";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -629,16 +631,8 @@
   $("tlogd").addEventListener("toggle", () => { if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader()); });
   // 0.6.7: new AudioContext without a page refresh (a refresh used to be the only way to get a fresh audio clock / output reading).
   function resetAudioClock(quiet) {
-    if (primePending) stopListening();
     if (!wap) { $("tlogmsg").textContent = "Only the Web Audio player has an audio clock to reset."; return; }
     if (cal && cal.busy) return;
-    if (freshListen) {
-      if (on) stopListening();
-      else if (!freshClose) closeFreshOutput();
-      invalidateSessionCalibration("audio clock reset");
-      $("tlogmsg").textContent = "Audio closed. Tap Listen to open a fresh context.";
-      return;
-    }
     const wasOn = on, oldW = wap;
     tlog.event("audio clock reset (user): old AudioContext " + (actx ? actx.state : "?") + " closed, new one created; timing reset, repeat Step 2");
     if (wasOn) stopListening(); else invalidateSessionCalibration("audio clock reset");
@@ -672,8 +666,8 @@
   if ("mediaSession" in navigator) {
     const act = (n, f) => { try { navigator.mediaSession.setActionHandler(n, f); } catch (e) {} };
     act("play", () => { if (!on) startListening(); else { if (wap) wap.recover(); client.kick(); } });
-    act("pause", () => { if (on || primePending) stopListening(); });
-    act("stop", () => { if (on || primePending) stopListening(); });
+    act("pause", () => { if (on) stopListening(); });
+    act("stop", () => { if (on) stopListening(); });
   }
 
   // A 0.1 s silent WAV, played inside the tap, unlocks this <audio> element on
@@ -693,63 +687,13 @@
     try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
   }
 
-  // Media element is played in the actual user tap, before creating/resuming Web Audio.
-  // Wait for playback plus a short settling interval; never treat this as measured latency.
-  async function primeMediaElement(a, active, log, settleMs = 500, timeoutMs = 1500) {
-    let timer;
-    try {
-      const started = a.play();
-      await Promise.race([Promise.resolve(started), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Error("media play timed out")), timeoutMs);
-      })]);
-    } catch (e) {
-      if (active()) log("Android media first: play failed: " + String(e));
-      return false;
-    } finally { clearTimeout(timer); }
-    if (!active()) return false;
-    log("Android media first: element play resolved; waiting for output");
-    await new Promise(resolve => setTimeout(resolve, settleMs));
-    if (!active()) return false;
-    const ready = !a.paused && Number.isFinite(a.currentTime) && a.currentTime > 0;
-    log("Android media first: element " + (ready ? "playing" : "not advancing") + ", time " + a.currentTime);
-    return ready;
-  }
-  function disposePrime(q) {
-    try { q.el.pause(); q.el.removeAttribute("src"); q.el.load(); } catch (_) {}
-    try { URL.revokeObjectURL(q.url); } catch (_) {}
-  }
-  function startMediaFirst() {
-    const a = createPlaybackElement();
-    const url = keepaliveWavUrl(parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10));
-    const q = {el:a,url}; primePending = q;
-    a.src = url; a.loop = true;
-    $("go").classList.add("on"); $("go").innerHTML = "Starting<br><small>tap to stop</small>";
-    tlog.event("Android media first: play element in Listen tap before creating context");
-    primeMediaElement(a, () => primePending === q, msg => tlog.event(msg)).then(ready => {
-      if (primePending !== q) return;
-      primePending = null;
-      if (!ready) { disposePrime(q); tlog.event("Android media first: fallback to ordinary startup"); }
-      startListening(ready ? q : false);
-    });
-  }
-  function startListening(primed = null) {
-    if (primePending || on) return;
-    if (cal && cal.busy) { if (primed) disposePrime(primed); calMsg("Cancel calibration first, then start listening.", "warn"); return; }
-    if (mediaFirst && wap && primed === null && freshClose && freshClose.done) {
-      startMediaFirst(); return;
-    }
-    if (freshListen && wap && !openFreshOutput(primed || null)) {
-      if (primed) disposePrime(primed);
-      $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
-      return;
-    }
-    if (primed && (!wap || wap.el !== primed.el)) disposePrime(primed);
-    const epoch = ++freshEpoch;
+  function startListening() {
+    if (cal && cal.busy) { calMsg("Cancel calibration first, then start listening.", "warn"); return; }
+    btNoticeShown = false;
     on = true; lastS = null; renderPlayback(null); startRouteWatch(); startTimingLog(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
-    if (freshListen && wap) try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (_) {}
     // Everything that needs the tap's user activation is started synchronously, first.
     if (wap) {
-      const u = wap.unlock(!!primed);   // keep a successfully primed element playing without reloading
+      const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
       try { const b = actx.createBuffer(1, 1, 22050), n = actx.createBufferSource(); n.buffer = b; n.connect(actx.destination); n.start(); } catch (e) {}
       u.catch(() => {});
       // Do not restore a vehicle timing value from a previous listening session.
@@ -761,17 +705,7 @@
     try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}  // in the tap, before any sound
     setSession();
     client.loadedFile = null; // force the real file to load next tick
-    if (freshListen && wap) {
-      const player = wap, context = actx;
-      audioSnapshot("Android fresh Listen: after unlock", context, el);
-      freshTimer = setTimeout(() => {
-        freshTimer = null;
-        if (!on || epoch !== freshEpoch || wap !== player || actx !== context) return;
-        audioSnapshot("Android fresh Listen: after 1 s warm-up", context, el);
-        client.start(); client.kick();
-      }, 1000);
-      keepAwake();
-    } else { client.start(); client.kick(); keepAwake(); }
+    client.start(); client.kick(); keepAwake();
   }
   // iPhone (element engine): between two songs the show element ends and nothing is playing, and iOS then
   // suspends a locked page, so the next song could only start after unlocking.  A second <audio> element looping
@@ -796,34 +730,26 @@
     } catch (e) { ka = null; }
   }
   function stopListening() {
-    if (primePending) {
-      const q = primePending; primePending = null; disposePrime(q);
-      $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
-      tlog.event("Android media first: cancelled before context creation"); return;
-    }
-    ++freshEpoch; clearTimeout(freshTimer); freshTimer = null;
+    closeBluetoothNotice();
     ++restoreAttempt; $("restoreaudio").hidden = true;
     if (cal && cal.busy) cal.abort();
     stopVehicleAudio("main player stopped");
     stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
     on = false; $("go").classList.remove("on", "unavailable"); $("track").classList.remove("unavailable"); $("go").innerHTML = "Tap to<br>listen";
-    renderPlayback(null); client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); if (freshListen) closeFreshOutput(); else wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
+    renderPlayback(null); client.stop(); if (wap) { invalidateSessionCalibration("listening stopped"); wap.shutdown(); } else { step2ConfirmButton(false); closeSyncPopup(); }
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
-  $("go").addEventListener("click", () => { (on || primePending) ? stopListening() : startListening(); });
-  function bindPlaybackElement(a) {
-    for (const ev of ["progress","loadedmetadata","canplay","playing","waiting","seeking","seeked","pause","emptied","timeupdate"]) {
-      a.addEventListener(ev, () => { if (a === el && !wap && on) renderPlayback(lastS); });
-    }
+  $("go").addEventListener("click", () => { on ? stopListening() : startListening(); });
+  for (const ev of ["progress","loadedmetadata","canplay","playing","waiting","seeking","seeked","pause","emptied","timeupdate"]) {
+    el.addEventListener(ev, () => { if (!wap && on) renderPlayback(lastS); });
   }
-  bindPlaybackElement(el);
 
   // Back from screen-off / another app: the context may be suspended or interrupted and the
   // audio is certainly out of place; reconnect, re-measure and fix with one seek.
   function wake() {
-    if (!on || freshTimer != null) return;
+    if (!on) return;
     if (wap) wap.recover();
     client.kick(); keepAwake();
   }
@@ -1097,7 +1023,7 @@
   }
   $("calredo1").addEventListener("click", (e) => { e.preventDefault(); startCal("mic"); });
   function startCal(mode, fell) {
-    if (restoringAudio || primePending) return;
+    if (restoringAudio) return;
     $("restoreaudio").hidden = true;
     if (cal && cal.busy) { cal.abort(); return; }
     if (vehicleTest) { stopVehicleAudio("calibration requested"); }
@@ -1214,7 +1140,6 @@
   $("offreset").addEventListener("click", resetUserTiming);
   document.querySelectorAll("[data-d]").forEach((b) =>
     b.addEventListener("click", () => userSet(curOff() + parseInt(b.dataset.d, 10))));
-  if (freshListen && wap) { closeFreshOutput(); tlog.event("Android fresh Listen: closing idle page context before listening"); }
 })();
 </script>
 </body>

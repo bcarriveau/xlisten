@@ -1,3 +1,7 @@
+## 0.6.48 — Android Bluetooth reconnect notice (field-test candidate)
+
+- Restore the stable 0.6.42 playback, sync and calibration behavior; remove the unsuccessful fresh-context, sink-reset and media-first experiments. Add a dismissible Android Chrome Web Audio notice once music starts playing. Visitors using Bluetooth are instructed to swipe down, turn Bluetooth off, turn it back on and select their device while xListen continues listening. Allow roughly 15–20 seconds to resynchronize; other outputs skip. Once per listening session, not every song. No automatic Bluetooth detection, forced reset, guessed offset or change to Apple/Firefox behavior. Physical vehicle validation pending.
+
 ## 0.6.47 — experimental Android media-element-first startup
 
 - Remove failed silent/default sink switching from 0.6.46. On Android Chrome interactive keepalive fresh startup, start the replacement HTML audio element in the Listen tap, wait for its play promise and 500 ms of settling, then create/resume Web Audio using that same element and existing keepalive URL without resetting its source. No offset changes. Bounded play timeout (1.5 s) falls back to ordinary startup; Stop cancels pending startup. `?prime=0` is the 0.6.45 fresh-chain control; `?fresh=0` remains the suspend/resume control. No change to Firefox/Apple playback paths. Physical verification pending.
