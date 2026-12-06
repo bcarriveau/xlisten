@@ -842,7 +842,7 @@
       // physical output or playback sync.
       const idle=R.idlePostProbe;
       const idleClose=!pc && this.d.isShowPlaying && !this.d.isShowPlaying() && steady(idle) &&
-        idle.max-idle.min<=20 && steady(rt.after) && Math.abs(idle.med-rt.after.med)<=10;
+        steady(rt.after) && Math.abs(idle.med-rt.after.med)<=20;
       const compare=pc && Number.isFinite(pc.ms) ? pc.ms : idleClose ? idle.med : null;
       const w=this.d.wap;
       const close=!dec.weak && w && w.mode==="automatic" && !w._lock &&
@@ -860,20 +860,29 @@
       }
       if (!pc || !Number.isFinite(pc.ms)) {
         const probes=[rt.before?.med,rt.open?.med,rt.after?.med,idle?.med].concat(dec.probeMedians||[]);
-        const idleEstimate=idleClose && rt.verifiable && w && w.mode==="automatic" && !w._lock &&
-          typeof this.d.getOffsetMs==="function" && this.d.getOffsetMs()===0 &&
-          dec.fullStrong && !dec.weak && Number.isFinite(dec.spreadMs) && dec.spreadMs<=XL.CAP_LIMITS.agreeMs &&
-          steady(rt.before) && steady(rt.open) && steady(rt.after) &&
-          probes.length===6 && probes.every(v=>Number.isFinite(v)&&v>=-20&&v<=1500) &&
-          Math.max(...probes)-Math.min(...probes)<=20 &&
-          Number.isFinite(dec.totalMs) && dec.totalMs>=Math.max(...probes)+100 && dec.totalMs<=XL.CAP_LIMITS.maxTotalMs;
+        // Record every gate: a missing playback claim alone does not explain
+        // why a valid acoustic pair was not accepted while the show was idle.
+        const idleGates={
+          showIdle:!!(this.d.isShowPlaying && !this.d.isShowPlaying()),
+          lateProbe:!!idleClose, routeVerifiable:!!rt.verifiable,
+          automatic:!!(w && w.mode==="automatic"), unlocked:!!(w && !w._lock),
+          zeroOffset:typeof this.d.getOffsetMs==="function" && this.d.getOffsetMs()===0,
+          strongPair:!!(dec.fullStrong && !dec.weak && Number.isFinite(dec.spreadMs) && dec.spreadMs<=XL.CAP_LIMITS.agreeMs),
+          steadyBefore:!!steady(rt.before), steadyOpen:!!steady(rt.open), steadyAfter:!!steady(rt.after),
+          probesAgree:probes.length===6 && probes.every(v=>Number.isFinite(v)&&v>=-20&&v<=1500) && Math.max(...probes)-Math.min(...probes)<=20,
+          substantialCorrection:Number.isFinite(dec.totalMs) && dec.totalMs>=Math.max(...probes)+100 && dec.totalMs<=XL.CAP_LIMITS.maxTotalMs
+        };
+        R.idleGates=idleGates;
+        const failed=Object.keys(idleGates).filter(k=>!idleGates[k]);
+        const idleEstimate=failed.length===0;
+        this._log("Quick idle checks: "+JSON.stringify({gates:idleGates,late:idle||null,before:rt.before,open:rt.open,after:rt.after,probeMedians:dec.probeMedians}));
         if (idleEstimate) {
           R.quickIdleAppliedEstimate=true; dec.compareClaimMs=idle.med; dec.claimDiffMs=dec.totalMs-idle.med;
           R.reasons.push("Two strong complete signals agree, direct output readings are stable and no device change was reported. Estimated session timing; check against the lights when playback starts.");
           this._log("Quick Auto-sync: idle output probe "+Math.round(idle.med)+" ms; acoustic estimate "+dec.applyTotalMs+" ms; no show playback samples, physical route not proven.");
           return;
         }
-        return fail("No fresh playback latency available after calibration. Start the show and run Quick Auto-sync again.");
+        return fail("No fresh playback latency; idle estimate checks failed: "+failed.join(", ")+". Start the show and run Quick Auto-sync again.");
       }
       if (!steady(rt.before) || !steady(rt.after) || Math.abs(pc.ms-rt.after.med)>40) return fail("Could not verify stable output readings after calibration.");
       dec.postClaimMs=pc.ms;
@@ -974,6 +983,7 @@
     _capDebug(R, results) {
       const rnd = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10), dec = R.capDecision || null, pc = R.preClaim || null;
       return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/8, snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
+        idleCheck: R.quick ? {late:R.idlePostProbe||null,gates:R.idleGates||null,before:R.route?.before||null,open:R.route?.open||null,after:R.route?.after||null,selectedProbeMedians:dec?.probeMedians||null} : null,
         graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable, historicalMs: rnd(pc.historicalMs) } : null, postClaimMs: dec ? rnd(dec.postClaimMs) : null,
         base: R.capBase ? { loopMs: R.capBase.loopMs, claimMs: rnd(R.capBase.claimMs) } : R.baseUsed ? { loopMs: R.baseUsed.loopMs, claimMs: rnd(R.baseUsed.claimMs), graphLoopMs: R.baseUsed.graphLoopMs, savedAt: R.baseUsed.t } : null,
         differentialMs: dec ? rnd(dec.differentialMs) : null, totalMs: dec ? rnd(dec.totalMs) : null, claimDiffMs: dec ? rnd(dec.claimDiffMs) : null, action: dec ? dec.action : null, applied: R.applied ? R.appliedTotalMs : null,

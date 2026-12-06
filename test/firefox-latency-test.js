@@ -152,3 +152,18 @@ console.log("Android Firefox automatic engine, migration and calibration latency
  R=>{R.capDecision.totalMs=90;}
  ]){R=result();change(R);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickIdleAppliedEstimate);}
 }
+
+{
+ const probe=(med,span=22)=>({med,n:10,min:med-span/2,max:med+span/2});
+ const route={verifiable:true,before:probe(1.8),open:probe(7.5),after:probe(9.1),eventsBefore:0,eventsDuring:0};
+ const mk=(signal,ms,snr,latMedMs)=>({signal,capLoopMs:ms,capBursts:8,capSnrDb:snr,latMedMs,capTs:{available:true,maxJumpMs:4.5}});
+ const q=AutoSync.quickCaptureDecision([mk("sweep400",325.4,34.9,4.6),mk("noise500",321.8,20.1,4)],route,{processing:false});
+ assert(q.ok&&q.fullStrong);assert.equal(q.applyTotalMs,324);
+ const result=()=>({ok:true,route:{...route},capDecision:{...q,preClaimMs:1.8},postClaim:null,idlePostProbe:probe(5,26),reasons:[]});
+ const x=new AutoSync({wap:{mode:"automatic",_lock:null},getOffsetMs:()=>0,isShowPlaying:()=>false,isListening:()=>true,getEngine:()=>"webaudio",applyVerified:v=>{assert.equal(v,324);return ()=>{};}});
+ let R=result();x._checkQuickPost(R,"webaudio");assert(R.ok&&R.quickIdleAppliedEstimate);assert(Object.values(R.idleGates).every(Boolean));x._commitQuick(R);assert(R.applied&&R.appliedTotalMs===324);
+ R=result();R.idlePostProbe=probe(5,31);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.idleGates.lateProbe);assert(R.reasons[0].includes("lateProbe"));
+ R=result();R.idlePostProbe=probe(28,15);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.idleGates.probesAgree);
+ R=result();R.route.open=probe(7.5,31);x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.idleGates.steadyOpen);
+ assert(p.includes("Quick idle checks (0.6.59)"));
+}

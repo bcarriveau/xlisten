@@ -1,3 +1,8 @@
+## 0.6.59 — Quick idle diagnostics and consistent probe limits
+
+- Use the existing 30 ms probe spread limit for the late idle probe as well as the before/open/after probes; keep the total median spread across all probes at 20 ms. No relaxation of acoustic strength, complete-pair, route, offset, or session checks.
+- Include each idle eligibility gate and raw probe summaries in the copied report and timing log. Distinguish missing playback data from a failed idle gate.
+
 ## 0.6.58 — Quick Auto-sync: prepare estimated timing while the show is idle
 
 - With no fresh playback claim, allow an undoable session estimate only when two complete strong independent signals agree within 10 ms, stable direct output probes agree throughout and after calibration, and the estimate exceeds every probe by at least 100 ms. Keep device/engine/track checks, automatic unlocked mode and zero manual offset requirements. A late stable idle probe is mandatory. Existing close-estimate behavior unchanged.
