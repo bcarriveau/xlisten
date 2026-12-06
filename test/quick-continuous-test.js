@@ -43,3 +43,40 @@ let h=highCase(299);
 assert(h.ok&&h.quickNoAdjustment,"field-shaped steady high browser claim with 33 ms raw spread, acoustic match: no adjustment");
 h=highCase(322);
 assert(!h.ok&&h.quickNearTrial&&h.trialTotalMs===322,"near high claim disagreement offers reversible trial, not automatic shift");
+
+
+// Noisy captures with independent timing of both signal families. These
+// reproduce the low-energy/high-coherence failure observed on Bluetooth.
+function fieldFixture(fs,delay,bg,g,echo,offset=0,seed=47){
+ const t=X.makeQuickTrain(fs),pre=Math.round(.4*fs),n=pre+t.samples.length+Math.round(1.9*fs),x=new Float32Array(n);
+ for(let i=0;i<n;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;x[i]=(seed/4294967296-.5)*bg*2;}
+ for(const q of t.templates)for(let k=0;k<q.starts.length;k++){
+  const s=pre+q.starts[k]+Math.round((delay+(q.name==="noise500"?offset:0))*fs/1000),amp=q.name==="noise500"?g:.22;
+  for(let j=0;j<q.chirp.length;j++){x[s+j]+=amp*q.chirp[j];x[s+j+Math.round(fs*.003)]+=echo*amp*q.chirp[j];}
+ }
+ const chunks=[],size=Math.round(fs*.01);
+ for(let i=0;i<n;i+=size)chunks.push({ts:1000+i/fs*1000+1.5*Math.sin(i/size*.71),sr:fs,data:x.slice(i,i+size)});
+ return {T:{available:true,firstLagMs:10,chunks},start:1000+pre/fs*1000};
+}
+const quick=X.makeQuickTrain(48000),rms=a=>Math.sqrt(a.reduce((s,x)=>s+x*x,0)/a.length);
+assert(rms(quick.templates[1].chirp)>.49&&quick.samples.reduce((m,v)=>Math.max(m,Math.abs(v)),0)<=.801,"Quick noise has higher RMS without increasing peak amplitude");
+for(const fs of [44100,48000])for(const delay of [24,100,311,526,743,1004,1400]){
+ const f=fieldFixture(fs,delay,.012,.14,.1),r=quickCaptureReadings(f.T,f.start,48000),d=AutoSync.quickCaptureDecision(r,rt,mic);
+ assert(d.ok&&d.fullStrong&&Math.abs(d.totalMs-delay)<5,"echo and background noise, "+fs+" Hz / "+delay+" ms");
+}
+const field=fieldFixture(48000,311,.075,.12,.07);
+const fieldR=quickCaptureReadings(field.T,field.start,48000),fieldD=AutoSync.quickCaptureDecision(fieldR,rt,mic);
+assert(fieldR[1].capSnrDb<6&&fieldR[1].capBursts===5&&fieldD.ok&&fieldD.weak&&!fieldD.fullStrong,"low-energy coherent noise is trial-only, not rejected or automatically applied");
+const measured=fieldR.map((r,i)=>({...r,capLoopMs:i?310.3:311.3,capSnrDb:i?3.9:13.4,latMedMs:295.5}));
+const fieldD2=AutoSync.quickCaptureDecision(measured,rt,mic);
+assert(fieldD2.ok&&fieldD2.weak&&fieldD2.fullPair&&fieldD2.applyTotalMs===311,"field-shaped 311.3/310.3 ms and 13.4/3.9 dB with strong matched evidence");
+const missing=measured.map((r,i)=>i?{...r,measure:null}:r);
+assert(!AutoSync.quickCaptureDecision(missing,rt,mic).ok,"do not accept field-shaped low SNR without matched evidence");
+assert(!AutoSync.quickCaptureDecision(measured.map(r=>({...r,capSnrDb:3.9})),rt,mic).ok,"two weak trains do not qualify");
+assert(!AutoSync.quickCaptureDecision(measured.map((r,i)=>i?{...r,capLoopMs:326}:r),rt,mic).ok,"coherent but inconsistent delays do not qualify");
+assert(!AutoSync.quickCaptureDecision(measured.map((r,i)=>i?{...r,measure:{...r.measure,rivalRatio:.5}}:r),rt,mic).ok,"strong alternative peak rejects low-energy train");
+let applied=0;
+const auto=new AutoSync({wap:{mode:"automatic"},getOffsetMs:()=>0,isListening:()=>true,isShowPlaying:()=>false,applyVerified:()=>applied++});
+const weakRoute={ok:true,reasons:[],route:{verifiable:true,before:probe(293.5,284.8,305.5),open:probe(300.4,286.3,310.2),after:probe(290.2,280.4,308.9)},idlePostProbe:{...probe(295,280,310,24),centralRange:20,halfDelta:3},capDecision:fieldD2};
+auto._checkQuickPost(weakRoute,null);if(weakRoute.ok)auto._commitQuick(weakRoute);
+assert(weakRoute.trialTotalMs===311&&applied===0,"idle Bluetooth field-shaped case offers trial, never silently applies");

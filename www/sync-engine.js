@@ -909,7 +909,7 @@
     },
   };
 
-  const api = { build: "0.6.63", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
+  const api = { build: "0.6.64", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PhoneSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

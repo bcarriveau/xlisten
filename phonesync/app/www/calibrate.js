@@ -113,9 +113,14 @@
   // Keep the precision waveforms and their eight-burst detector unchanged.
   function makeQuickTrain(fs) {
     const sweep=makeChirp(fs,{f0:400,f1:3000,chirpSec:0.22});
-    const noise=makeCodedNoise(fs,{sec:0.24});
+    // Peak-normalized noise has a much higher crest factor than a sweep.
+    // Compress its peaks smoothly, using the same deterministic reference
+    // for playback and matching. No increased peak amplitude or duration.
+    const noise=makeCodedNoise(fs,{sec:0.24}).map(x=>Math.tanh(3*x)/Math.tanh(3));
     const templates=[{name:"sweep400",chirp:sweep,xcorrBand:[320,3600],starts:[]},{name:"noise500",chirp:noise,xcorrBand:[250,4500],starts:[]}];
-    const gaps=[0.11,0.17,0.09,0.14,0.12,0.18,0.10,0.16,0.13];
+    // Distinct same-family spacings avoid the competing earlier alignment
+    // seen with the old short pattern at 44.1 kHz and a 743 ms delay.
+    const gaps=[0.04,0.12,0.27,0.06,0.20,0.04,0.08,0.29,0.09];
     let at=Math.round(0.30*fs);
     for(let i=0;i<10;i++){
       const t=templates[i%2];t.starts.push(at);at+=t.chirp.length;

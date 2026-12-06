@@ -1,3 +1,9 @@
+## 0.6.64 — stronger short coded signal and regression bench
+
+- Quick coded noise has higher RMS at the same peak, with irregular spacing to avoid competing alignments at 44.1 kHz. Measurement duration remains under four seconds of signal. Precision waveforms unchanged.
+- Low-energy complete five-burst trains with strong independent matched-filter evidence and tight timestamp agreement may corroborate a strong train for an explicit reversible trial only. No low-SNR automatic application. Keep route checks and log individual matched-filter strengths and rivals.
+- Expanded exact-code regression tests for noisy/echoed recordings, seven delays at two sample rates, and field-shaped Bluetooth rejection. Added an opt-in Chromium OfflineAudioContext bench (`node test/quick-browser-test.js` with Playwright); not an Android hardware emulator or new automatic CI workflow. Physical field verification pending.
+
 ## 0.6.63 — Quick clock validation repair
 
 - Keep 0.6.62's short shared recording. Assess render-clock stationarity using quarter medians rather than rejecting steady block-clock oscillation above 15 ms; retain bounded jitter and reject actual shifts. Include separate failure reasons, clock statistics and capture chunk counts in copied diagnostics.

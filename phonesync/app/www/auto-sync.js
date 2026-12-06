@@ -851,9 +851,18 @@
       // steps. Automatic application still requires two strong signals.
       // A weaker signal qualifies only for a trial, with 8/8 bursts and a strong corroborator.
       const expected=r=>r.capExpected===5?5:8, complete=r=>r.capBursts===expected(r);
-      const eligible = r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= expected(r)-1 && Number.isFinite(r.capSnrDb) && (r.capSnrDb >= 10 || (r.capSnrDb >= 6 && complete(r))) && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500");
+      // A low energy SNR can coexist with a strong matched-filter peak.
+      // Permit a fully corroborated short train as a reversible trial only;
+      // never auto-apply on this evidence.
+      const matchedWeak=r=>r.capExpected===5&&complete(r)&&r.capSnrDb>=0&&r.measure?.ok===true&&
+        Number.isFinite(r.measure.trainZ)&&r.measure.trainZ>=24&&
+        Array.isArray(r.measure.bursts)&&r.measure.bursts.length===5&&r.measure.bursts.every(b=>Number.isFinite(b.z)&&b.z>=12)&&
+        Number.isFinite(r.burstSpreadMs)&&r.burstSpreadMs<=5&&
+        !r.measure.ambiguous&&!r.measure.delayStep&&
+        (!Number.isFinite(r.measure.rivalRatio)||r.measure.rivalRatio<0.4);
+      const eligible = r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= expected(r)-1 && Number.isFinite(r.capSnrDb) && (r.capSnrDb >= 10 || (r.capSnrDb >= 6 && complete(r)) || matchedWeak(r)) && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500");
       const good=results.filter(eligible);
-      const describe=()=>results.map(r=>(r.signal||"?")+": "+(Number.isFinite(r.capLoopMs)?r.capLoopMs.toFixed(1)+" ms, "+r.capBursts+"/"+expected(r)+", SNR "+(Number.isFinite(r.capSnrDb)?r.capSnrDb.toFixed(1):"?")+" dB, timestamp jump "+(r.capTs&&Number.isFinite(r.capTs.maxJumpMs)?r.capTs.maxJumpMs.toFixed(1):"?")+" ms":(r.capTs&&r.capTs.why)||"not detected")).join("; ");
+      const describe=()=>results.map(r=>(r.signal||"?")+": "+(Number.isFinite(r.capLoopMs)?r.capLoopMs.toFixed(1)+" ms, "+r.capBursts+"/"+expected(r)+", SNR "+(Number.isFinite(r.capSnrDb)?r.capSnrDb.toFixed(1):"?")+" dB, timestamp jump "+(r.capTs&&Number.isFinite(r.capTs.maxJumpMs)?r.capTs.maxJumpMs.toFixed(1):"?")+" ms, matched Z "+(Number.isFinite(r.measure?.trainZ)?r.measure.trainZ.toFixed(1):"?"):(r.capTs&&r.capTs.why)||"not detected")).join("; ");
       if (good.length>=2 && Math.max(...good.map(r=>r.capLoopMs))-Math.min(...good.map(r=>r.capLoopMs))>XL.CAP_LIMITS.agreeMs) return fail("Quick Auto-sync detected inconsistent delays across attempts: "+describe());
       let pair=null;
       for (let i=0;i<good.length;i++) for (let j=i+1;j<good.length;j++) {
@@ -866,7 +875,7 @@
       }
       if (!pair) return fail("Quick Auto-sync could not find a qualified two-signal pair (10 ms for two strong complete trains; otherwise 5 ms, signal quality and timestamp continuity): "+describe());
       const loop=(pair.x.capLoopMs+pair.y.capLoopMs)/2;
-      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal was weak but all 8 bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && complete(pair.x) && complete(pair.y),probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
+      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal had low energy SNR but all its bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && complete(pair.x) && complete(pair.y),fullPair:complete(pair.x)&&complete(pair.y),probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
     }
     _finishQuick(R, results, mic) {
       const dec=AutoSync.quickCaptureDecision(results,R.route,mic);
@@ -916,9 +925,9 @@
       const idleShow=!!(this.d.isShowPlaying&&!this.d.isShowPlaying());
       const highCompare=pc&&Number.isFinite(pc.ms)?pc.ms:idleShow?idle?.med:null;
       const highValues=[rt.before?.med,rt.open?.med,rt.after?.med,idle?.med,highCompare].concat(dec.probeMedians||[]);
-      const highStable=rt.verifiable&&dec.fullStrong&&!dec.weak&&dec.spreadMs<=XL.CAP_LIMITS.agreeMs&&w&&w.mode==="automatic"&&!w._lock&&typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0&&
+      const highStable=rt.verifiable&&(dec.fullStrong&&!dec.weak||dec.fullPair&&dec.weak&&dec.spreadMs<=XL.CAP_LIMITS.closeMs)&&dec.spreadMs<=XL.CAP_LIMITS.agreeMs&&w&&w.mode==="automatic"&&!w._lock&&typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0&&
         boundedHigh(rt.before)&&boundedHigh(rt.open)&&boundedHigh(rt.after)&&highLate&&highValues.length===7&&highValues.every(v=>Number.isFinite(v)&&v>=90)&&Math.max(...highValues)-Math.min(...highValues)<=20;
-      if(highStable&&highValues.every(v=>Math.abs(v-dec.totalMs)<=10)){
+      if(highStable&&!dec.weak&&highValues.every(v=>Math.abs(v-dec.totalMs)<=10)){
         dec.action="confirmed";dec.compareClaimMs=highCompare;dec.claimDiffMs=dec.totalMs-highCompare;
         R.quickNoAdjustment=true;R.idleVerifiedClose=!pc;return;
       }
@@ -928,6 +937,11 @@
       if(highStable&&Math.abs(highCompare-dec.totalMs)<=40){
         R.trialTotalMs=dec.applyTotalMs;R.routeUncertain=true;R.quickNearTrial=true;
         return fail("Stable browser estimate and acoustic timing differ by "+Math.round(dec.totalMs-highCompare)+" ms; try only if the lights are not already synchronized.");
+      }
+      // Weak pairs must not be silently discarded merely because FPP is idle.
+      const weakValues=[rt.before?.med,rt.open?.med,rt.after?.med,idle?.med].concat(dec.probeMedians||[]);
+      if(idleShow&&!pc&&rt.verifiable&&dec.weak&&dec.fullPair&&dec.spreadMs<=XL.CAP_LIMITS.closeMs&&w&&w.mode==="automatic"&&!w._lock&&typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0&&steady(rt.before)&&steady(rt.open)&&steady(rt.after)&&steady(idle)&&weakValues.length===6&&weakValues.every(Number.isFinite)&&Math.max(...weakValues)-Math.min(...weakValues)<=20){
+        R.quickWeakTrial=true;R.trialTotalMs=dec.applyTotalMs;R.advisory=true;return;
       }
       const close=!dec.weak && w && w.mode==="automatic" && !w._lock &&
         typeof this.d.getOffsetMs==="function" && this.d.getOffsetMs()===0 &&
@@ -1127,7 +1141,7 @@
       const rnd = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10), dec = R.capDecision || null, pc = R.preClaim || null;
       return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/" + (r.capExpected||8) + ", snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
         quickClock: R.quick ? results[0]?.quickClock||null : null,
-        quickCapture: R.quick ? results.map(r=>({signal:r.signal,expected:r.capExpected,burstDelaysMs:r.burstDelaysMs,burstSpreadMs:r.burstSpreadMs,chunks:r.captureChunks,firstLagMs:r.captureFirstLagMs,reason:r.capTs?.why||null})) : null,
+        quickCapture: R.quick ? results.map(r=>({signal:r.signal,expected:r.capExpected,burstDelaysMs:r.burstDelaysMs,burstSpreadMs:r.burstSpreadMs,matchedZ:r.measure?.trainZ,burstZ:r.measure?.bursts?.map(b=>b.z),rivalRatio:r.measure?.rivalRatio,chunks:r.captureChunks,firstLagMs:r.captureFirstLagMs,reason:r.capTs?.why||null})) : null,
         idleCheck: R.quick ? {late:R.idlePostProbe||null,gates:R.idleGates||null,recoveryGates:R.idleRecoveryGates||null,jitterGates:R.quickJitterGates||null,postPlayback:R.postClaim||null,before:R.route?.before||null,open:R.route?.open||null,after:R.route?.after||null,selectedProbeMedians:dec?.probeMedians||null} : null,
         graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable, historicalMs: rnd(pc.historicalMs) } : null, postClaimMs: dec ? rnd(dec.postClaimMs) : null,
         base: R.capBase ? { loopMs: R.capBase.loopMs, claimMs: rnd(R.capBase.claimMs) } : R.baseUsed ? { loopMs: R.baseUsed.loopMs, claimMs: rnd(R.baseUsed.claimMs), graphLoopMs: R.baseUsed.graphLoopMs, savedAt: R.baseUsed.t } : null,
@@ -1153,7 +1167,7 @@
           return ok.length ? { available: true, loops: cs.map((c) => (c.available ? rnd(c.captureLoopMs) : "x")), deltas: cs.map((c) => (c.available && c.graphMinusCaptureMs != null ? rnd(c.graphMinusCaptureMs) : "x")), maxJumpMs: rnd(Math.max.apply(null, ok.map((c) => c.maxJumpMs || 0))), captureSr: cs[0].captureSr || null, graphSr: cs[0].graphSr || null } : { available: false, why: cs[0].why, captureSr: cs[0].captureSr || null, graphSr: cs[0].graphSr || null }; })(),
         callShift: (() => { const dur = results.map((r) => r.latMedMs).filter((x) => x != null).sort((x, y) => x - y); if (!rt.before || rt.before.med == null || !dur.length) return null;
           const sh = rt.before.med - dur[dur.length >> 1]; return { shiftMs: rnd(sh), correctedResidualMs: rnd(avg("rawMs") - sh) }; })(),
-        rivalRatio: rnd(b.measure && b.measure.rivalRatio), alts: b.measure && b.measure.alts ? b.measure.alts.map((x) => (x.dMs > 0 ? "+" : "") + x.dMs + " ms (" + x.n + "/8, " + x.pw + ")").join("; ") : null, readings: R.readings ? R.readings.map(rnd) : null };
+        rivalRatio: rnd(b.measure && b.measure.rivalRatio), alts: b.measure && b.measure.alts ? b.measure.alts.map((x) => (x.dMs > 0 ? "+" : "") + x.dMs + " ms (" + x.n + "/"+(R.quick?5:8)+", " + x.pw + ")").join("; ") : null, readings: R.readings ? R.readings.map(rnd) : null };
     }
 
     // ---- own chirps -----------------------------------------------------------------------------------------------------
