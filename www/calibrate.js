@@ -109,6 +109,28 @@
     throw new Error("unknown test signal " + name);
   }
 
+  // Quick only: two independent five-burst templates on one shared timeline.
+  // Keep the precision waveforms and their eight-burst detector unchanged.
+  function makeQuickTrain(fs) {
+    const sweep=makeChirp(fs,{f0:400,f1:3000,chirpSec:0.22});
+    const noise=makeCodedNoise(fs,{sec:0.24});
+    const templates=[{name:"sweep400",chirp:sweep,xcorrBand:[320,3600],starts:[]},{name:"noise500",chirp:noise,xcorrBand:[250,4500],starts:[]}];
+    const gaps=[0.11,0.17,0.09,0.14,0.12,0.18,0.10,0.16,0.13];
+    let at=Math.round(0.30*fs);
+    for(let i=0;i<10;i++){
+      const t=templates[i%2];t.starts.push(at);at+=t.chirp.length;
+      if(i<9)at+=Math.round(gaps[i]*fs);
+    }
+    const n=at+Math.round(0.10*fs),samples=new Float32Array(n);
+    for(const t of templates){
+      t.fs=fs;t.chirpLen=t.chirp.length;t.length=n;t.durationSec=n/fs;
+      for(const s of t.starts)for(let j=0;j<t.chirp.length;j++)samples[s+j]=0.8*t.chirp[j];
+      // Other bursts are not background noise. Use only the common quiet lead.
+      t.quickQuiet=true;
+    }
+    return {samples,templates,durationSec:n/fs,fs};
+  }
+
   // A long "marker" for FPP to play (tools/make-marker.js): chirps whose spacing is searched (seeded, so always the same file)
   // so that no time shift of up to +-1.2 s lines up more than two bursts: the phone/radio delay can then never be mistaken for a
   // neighbouring burst.  Returns { samples, starts (seconds), maxCoincidences }.
@@ -294,7 +316,7 @@
     const resid = pts.map((q) => q.t - (t0 + (1 + eps) * q.s));
     const adev = resid.map(Math.abs).sort((a, b) => a - b);
     out.nBursts = pts.length;
-    out.bursts = pts.map((q, i) => ({ k: q.k, residMs: resid[i] / fs * 1000, z: q.z }));
+    out.bursts = pts.map((q, i) => ({ k: q.k, sample: q.t * f, expectedSample: q.s * f, residMs: resid[i] / fs * 1000, z: q.z }));
     out.spreadMs = adev[adev.length >> 1] / fs * 1000;
     out.trainZ = pts.map((q) => q.z).sort((a, b) => a - b)[pts.length >> 1];
     // 0.6.8: a delay that CHANGED during the recording (e.g. a 165 ms Bluetooth step) has no single answer.  Per beep: the strongest
@@ -336,6 +358,7 @@
     const blocks = [], B = Math.round(0.05 * fs);
     for (let i = 0; i + B < train.length; i += B) {
       const i0 = Math.round(lag) + i; if (i0 < 0 || i0 + B > rec.length) continue;
+      if (train.quickQuiet && i + B > 0.25 * fs) continue;
       let near = false; for (const s of train.starts) if (i > s - 0.02 * fs && i < s + train.chirpLen + 0.25 * fs) { near = true; break; }
       if (!near) blocks.push(rmsOf(rec, i0, i0 + B));
     }
@@ -620,6 +643,6 @@
   }
 
   const api = { fft, nextPow2, DEFAULTS, makeChirp, makeTrain, makeMarker, xcorr, robustSigma, peakIn, locateTrain, locateDualAB, decimate,
-                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs, SIGNALS, makeSignal, makeCodedNoise, recStats, spectrogram, decideCapture, pickCapturePair, CAP_LIMITS };
+                decideOwn, decideDual, pickMic, peakLevel, estimateSnr, LIMITS, searchWindowMs, SIGNALS, makeSignal, makeQuickTrain, makeCodedNoise, recStats, spectrogram, decideCapture, pickCapturePair, CAP_LIMITS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLCal = api;
 })(typeof self !== "undefined" ? self : this);

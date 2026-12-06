@@ -180,6 +180,41 @@
     let k = 0; while (k + 1 < starts.length && starts[k + 1] <= m.lagSamples) k++;
     return { ok: true, captureSr: sr, graphSr: fs, resampled: sr !== fs, perf: T.chunks[k].ts + (m.lagSamples - starts[k]) / sr * 1000, maxJumpMs, nBursts: m.nBursts, chunks: T.chunks.length, snrDb: m.snrDb, trainZ: m.trainZ };
   }
+  // Quick only: detect both waveforms in one timestamped recording and
+  // map EVERY matched burst to its own microphone chunk, not the first chunk.
+  function quickCaptureReadings(T, startPerf, graphSr) {
+    const bad=why=>["sweep400","noise500"].map(signal=>({signal,capExpected:5,capTs:{available:false,why},detect:"not detected",reasons:[why]}));
+    if(!T||!T.available||T.err||!T.chunks.length||!Number.isFinite(startPerf)||!(Math.abs(T.firstLagMs)<3000))return bad("No usable page-relative capture timestamps or audio clock.");
+    const sr=T.chunks[0].sr;
+    if(!(sr>0)||T.chunks.some(c=>c.sr!==sr||!Number.isFinite(c.ts)))return bad("Microphone sample rate or timestamps changed.");
+    const starts=[],all=new Float32Array(T.chunks.reduce((n,c)=>n+c.data.length,0));
+    let offset=0,maxJumpMs=0;
+    for(let i=0;i<T.chunks.length;i++){
+      const c=T.chunks[i];starts.push(offset);all.set(c.data,offset);offset+=c.data.length;
+      if(i){const p=T.chunks[i-1];maxJumpMs=Math.max(maxJumpMs,Math.abs(c.ts-p.ts-p.data.length/sr*1000));}
+    }
+    if(maxJumpMs>20)return bad("Microphone timestamps jumped more than 20 ms.");
+    const at=sample=>{
+      let lo=0,hi=starts.length;
+      while(lo+1<hi){const mid=(lo+hi)>>1;if(starts[mid]<=sample)lo=mid;else hi=mid;}
+      return T.chunks[lo].ts+(sample-starts[lo])/sr*1000;
+    };
+    const med=values=>{const v=values.slice().sort((a,b)=>a-b);return (v[(v.length-1)>>1]+v[v.length>>1])/2;};
+    const idx0=(startPerf-T.chunks[0].ts)/1000*sr;
+    const train=XL.makeQuickTrain(sr);
+    return train.templates.map(t=>{
+      const m=XL.locateTrain(all,sr,t,{searchLo:Math.max(0,idx0-0.15*sr),searchHi:idx0+1.8*sr});
+      const A={signal:t.name,capExpected:t.starts.length,capFlow:true,engine:"webaudio",recKind:"capture-timestamps",detect:m.ok?"heard":(m.ambiguous||m.delayStep?"heard, rejected":"not detected"),measure:m,reasons:m.reasons||[]};
+      if(!m.ok){A.capTs={available:false,why:A.reasons[0]||"No consistent signal."};return A;}
+      const delays=m.bursts.map(b=>at(b.sample)-startPerf-b.expectedSample/sr*1000);
+      const loop=med(delays),spread=Math.max(...delays)-Math.min(...delays);
+      A.capBursts=m.nBursts;A.capSnrDb=m.snrDb;A.burstDelaysMs=delays;A.burstSpreadMs=spread;
+      if(!Number.isFinite(loop)||spread>15){A.capTs={available:false,why:"Individual burst timestamps disagree ("+spread.toFixed(1)+" ms)."};A.reasons=[A.capTs.why];return A;}
+      A.capLoopMs=loop;A.capTs={available:true,captureLoopMs:loop,loopStartMs:loop,maxJumpMs,nBursts:m.nBursts,snrDb:m.snrDb,captureSr:sr,graphSr,resampled:sr!==graphSr,chunks:T.chunks.length};
+      A.level=m.nBursts===t.starts.length?"high":"ok";
+      return A;
+    });
+  }
   function assemble(rec) {
     const ch = rec.chunks.slice().sort((a, b) => a.t - b.t), fs = rec.fs;
     if (!ch.length) return { samples: new Float32Array(0), t0: 0, fs, gaps: 0, maxGapMs: 0, gapMs: 0, overlaps: 0, maxOverlapMs: 0 };
@@ -554,7 +589,7 @@
         try { const t0 = mic.stream && mic.stream.getAudioTracks()[0]; rt.micDeviceId = t0 && t0.getSettings().deviceId; if (t0 && t0.addEventListener) t0.addEventListener("ended", () => { if (!mic.closing) rt.micEndedEarly = true; }); } catch (e) {}
         // let the microphone (and any Bluetooth profile switch it causes) settle BEFORE the beeps
         this._say("Letting the microphone settle...", 0.08);
-        await sleep(1200); this._check();
+        await sleep(R.quick ? 700 : 1200); this._check();
         rt.open = await this._sampleRoute(500); this._check();
         this._audioSnapshot("calibration mic settled");
         phase = "during";
@@ -562,7 +597,7 @@
         const agreeMs = mode === "listen" ? AutoSync.AGREE_LISTEN_MS : AutoSync.AGREE_MS;
         const capAgree = () => { if (R.quick) { const q=AutoSync.quickCaptureDecision(results,rt,mic); return q.ok && !q.weak; } const q = XL.pickCapturePair(results.filter((r) => r.capLoopMs != null && r.capBursts != null).map((r) => ({ signal: r.signal, loopMs: r.capLoopMs, nBursts: r.capBursts })), this._needTwoSignals()); return !!(q.pair && q.pair.d <= XL.CAP_LIMITS.agreeMs); };
         const agree = () => { if (this._capFlowActive) return capAgree(); const g = results.filter((r) => r.level !== "low" && r.offsetMs != null && r.measuredMs != null); for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) if (Math.abs(g[i].measuredMs - g[j].measuredMs) <= agreeMs) return true; return false; };
-        for (let k = 0; k < maxTry; k++) {
+        if (R.quick) { results.push(...await this._runQuick(mic)); } else for (let k = 0; k < maxTry; k++) {
           this._check();
           const one = mode === "listen" ? await this._runListen(mic) : await this._runOwn(mic, k, mode === "mic");
           R.attempts.push(one); results.push(one);
@@ -588,7 +623,7 @@
         if (this._capFlowActive) {
           if (R.quick) this._finishQuick(R, results, mic); else if (mode === "mic") this._finishCapBase(R, results, mic); else this._finishCapOwn(R, results, mic);
           R.debug = this._debug(R, results, mic);
-          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._check(); if (R.quick) { R.idlePostProbe = await this._sampleRoute(1400); this._check(); } if (R.quick) this._checkQuickPost(R, engine0); else this._checkPostClaim(R); }
+          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); if (R.quick) { const idle=this.d.isShowPlaying && !this.d.isShowPlaying(); [R.postClaim,R.idlePostProbe]=await Promise.all([idle?Promise.resolve(null):this._postMicClaim(),this._sampleRoute(1400)]); this._check(); this._checkQuickPost(R,engine0); } else { R.postClaim=await this._postMicClaim(); this._check(); this._checkPostClaim(R); } }
           if (mode !== "mic" && R.ok) { if (R.quick) this._commitQuick(R); else this._commitCap(R, mic); }
           R.debug = this._debug(R, results, mic);
           this._say("", 1); return R;
@@ -798,14 +833,15 @@
       // The capture detector has already rejected ambiguous trains and delay
       // steps. Automatic application still requires two strong signals.
       // A weaker signal qualifies only for a trial, with 8/8 bursts and a strong corroborator.
-      const eligible = r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= 7 && Number.isFinite(r.capSnrDb) && (r.capSnrDb >= 10 || (r.capSnrDb >= 6 && r.capBursts === 8)) && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500");
+      const expected=r=>r.capExpected===5?5:8, complete=r=>r.capBursts===expected(r);
+      const eligible = r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= expected(r)-1 && Number.isFinite(r.capSnrDb) && (r.capSnrDb >= 10 || (r.capSnrDb >= 6 && complete(r))) && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500");
       const good=results.filter(eligible);
-      const describe=()=>results.map(r=>(r.signal||"?")+": "+(Number.isFinite(r.capLoopMs)?r.capLoopMs.toFixed(1)+" ms, "+r.capBursts+"/8, SNR "+(Number.isFinite(r.capSnrDb)?r.capSnrDb.toFixed(1):"?")+" dB, timestamp jump "+(r.capTs&&Number.isFinite(r.capTs.maxJumpMs)?r.capTs.maxJumpMs.toFixed(1):"?")+" ms":(r.capTs&&r.capTs.why)||"not detected")).join("; ");
+      const describe=()=>results.map(r=>(r.signal||"?")+": "+(Number.isFinite(r.capLoopMs)?r.capLoopMs.toFixed(1)+" ms, "+r.capBursts+"/"+expected(r)+", SNR "+(Number.isFinite(r.capSnrDb)?r.capSnrDb.toFixed(1):"?")+" dB, timestamp jump "+(r.capTs&&Number.isFinite(r.capTs.maxJumpMs)?r.capTs.maxJumpMs.toFixed(1):"?")+" ms":(r.capTs&&r.capTs.why)||"not detected")).join("; ");
       if (good.length>=2 && Math.max(...good.map(r=>r.capLoopMs))-Math.min(...good.map(r=>r.capLoopMs))>XL.CAP_LIMITS.agreeMs) return fail("Quick Auto-sync detected inconsistent delays across attempts: "+describe());
       let pair=null;
       for (let i=0;i<good.length;i++) for (let j=i+1;j<good.length;j++) {
         const x=good[i],y=good[j], d=Math.abs(x.capLoopMs-y.capLoopMs), weak=x.capSnrDb<10||y.capSnrDb<10;
-        const fullStrong=!weak && x.capBursts===8 && y.capBursts===8;
+        const fullStrong=!weak && complete(x) && complete(y);
         // Match the proven two-step tolerance for two complete, strong trains.
         // Partial or weaker trains still need the tighter agreement.
         if (x.signal===y.signal || d>(fullStrong ? XL.CAP_LIMITS.agreeMs : XL.CAP_LIMITS.closeMs) || (x.capSnrDb<10 && y.capSnrDb<10)) continue;
@@ -813,7 +849,7 @@
       }
       if (!pair) return fail("Quick Auto-sync could not find a qualified two-signal pair (10 ms for two strong complete trains; otherwise 5 ms, signal quality and timestamp continuity): "+describe());
       const loop=(pair.x.capLoopMs+pair.y.capLoopMs)/2;
-      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal was weak but all 8 bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && pair.x.capBursts===8 && pair.y.capBursts===8,probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
+      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal was weak but all 8 bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && complete(pair.x) && complete(pair.y),probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
     }
     _finishQuick(R, results, mic) {
       const dec=AutoSync.quickCaptureDecision(results,R.route,mic);
@@ -994,7 +1030,7 @@
     // 0.6.12 (review): after the microphone closed, wait for the claim to settle (the player distrusts reads for 3 s), then read it fresh.
     async _postMicClaim() {
       const w = this.d.wap; if (!w || typeof w.freshClaim !== "function") return null;
-      const t0 = Date.now(), wait = (this.d.postMicWaitMs != null ? this.d.postMicWaitMs : 5500);
+      const t0 = Date.now(), wait = (this.d.postMicWaitMs != null ? this.d.postMicWaitMs : this.d.quick ? 0 : 5500);
       while (Date.now() - t0 < wait + 4000) {
         if (this.aborted) return null;
         await new Promise((r) => setTimeout(r, 250));
@@ -1051,7 +1087,8 @@
     // applied = residual - microphone delay.
     _capDebug(R, results) {
       const rnd = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10), dec = R.capDecision || null, pc = R.preClaim || null;
-      return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/8, snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
+      return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/" + (r.capExpected||8) + ", snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
+        quickCapture: R.quick ? results.map(r=>({signal:r.signal,expected:r.capExpected,burstDelaysMs:r.burstDelaysMs,burstSpreadMs:r.burstSpreadMs,reason:r.capTs?.why||null})) : null,
         idleCheck: R.quick ? {late:R.idlePostProbe||null,gates:R.idleGates||null,recoveryGates:R.idleRecoveryGates||null,jitterGates:R.quickJitterGates||null,postPlayback:R.postClaim||null,before:R.route?.before||null,open:R.route?.open||null,after:R.route?.after||null,selectedProbeMedians:dec?.probeMedians||null} : null,
         graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable, historicalMs: rnd(pc.historicalMs) } : null, postClaimMs: dec ? rnd(dec.postClaimMs) : null,
         base: R.capBase ? { loopMs: R.capBase.loopMs, claimMs: rnd(R.capBase.claimMs) } : R.baseUsed ? { loopMs: R.baseUsed.loopMs, claimMs: rnd(R.baseUsed.claimMs), graphLoopMs: R.baseUsed.graphLoopMs, savedAt: R.baseUsed.t } : null,
@@ -1081,6 +1118,49 @@
     }
 
     // ---- own chirps -----------------------------------------------------------------------------------------------------
+    async _runQuick(mic) {
+      const ctx=this.ctx,d=this.d,fs=ctx.sampleRate,train=XL.makeQuickTrain(fs);
+      let sim=null,cap=null,src=null,sampler=null,dst=null;
+      const offsets=[],probes=[];
+      const sample=()=>{
+        const p0=perfNow(),c=ctx.currentTime,p1=perfNow();
+        if(Number.isFinite(c)&&p1-p0<=2)offsets.push((p0+p1)/2-c*1000);
+        probes.push(this._probeMs());
+      };
+      this._mute(true);
+      try{
+        let stream=mic.stream;
+        if(d.simRoom){sim=this._simMicStream(ctx,d.simRoom);dst=ctx.createMediaStreamDestination();sim.out.connect(dst);stream=dst.stream;}
+        cap=startCaptureTap(stream);
+        if(!cap.available)return quickCaptureReadings(cap,NaN,fs);
+        this._say("Measuring audio delay...",0.15);
+        sample();sampler=setInterval(sample,20);
+        await sleep(150);this._check();
+        src=ctx.createBufferSource();const buf=ctx.createBuffer(1,train.samples.length,fs);buf.getChannelData(0).set(train.samples);
+        src.buffer=buf;src.connect(d.wap.outputNode());if(sim)sim.attach(src);
+        this._ownSource=src;const start=ctx.currentTime+0.12;src.start(start);
+        await this._ownWait(Math.ceil((train.durationSec+0.12+1.65)*1000));this._check();
+        sample();clearInterval(sampler);sampler=null;cap.stop();
+        this._say("Checking measured delay...",0.8);
+        const sorted=offsets.slice().sort((a,b)=>a-b),mid=sorted[sorted.length>>1];
+        const range=sorted[Math.floor(sorted.length*0.9)]-sorted[Math.floor(sorted.length*0.1)];
+        const startPerf=sorted.length>=10&&range<=15?start*1000+mid:NaN;
+        const readings=quickCaptureReadings(cap,startPerf,fs);
+        const l=probes.filter(Number.isFinite).sort((a,b)=>a-b);
+        if(l.length)for(const r of readings){r.latMedMs=l[l.length>>1];r.latMinMs=l[0];r.latMaxMs=l[l.length-1];}
+        // Keep a local WAV for diagnostic export; no upload.
+        if(cap.chunks.length){const samples=new Float32Array(cap.chunks.reduce((n,c)=>n+c.data.length,0));let pos=0;for(const c of cap.chunks){samples.set(c.data,pos);pos+=c.data.length;}AutoSync.lastRecording={samples,fs:cap.chunks[0].sr,t:Date.now(),info:"Quick Auto-sync shared microphone capture"};}
+        this._log("Quick continuous capture: "+JSON.stringify({durationSec:train.durationSec,clockRangeMs:range,bursts:readings.map(r=>({signal:r.signal,delays:r.burstDelaysMs,spread:r.burstSpreadMs,why:r.capTs?.why}))}));
+        return readings;
+      }finally{
+        if(sampler)clearInterval(sampler);
+        if(cap&&cap.stop)cap.stop();
+        if(src){try{src.stop();}catch(e){}try{src.disconnect();}catch(e){}}
+        this._ownSource=null;
+        if(sim)sim.close();if(dst)try{dst.disconnect();}catch(e){}
+        this._mute(false);
+      }
+    }
     async _runOwn(mic, attempt, micMode) {
       const d = this.d, ctx = this.ctx, fs = ctx.sampleRate, capFlow = !!this._capFlowActive, train = XL.makeSignal(this._signalFor(attempt), fs);   // 0.6.10: ?signal= selects a test signal; 0.6.11: the capture-timestamp flow alternates sweep400 / noise500
       const A = { mode: "own", attempt, signal: train.name };
@@ -1298,6 +1378,6 @@
     }
   }
 
-  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, getMic, micReport, workletReady, MIC_BASE, setAudioSession, prepareCaptureSession, stopMicStream, get workletLoads() { return workletLoads; } };
+  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, quickCaptureReadings, getMic, micReport, workletReady, MIC_BASE, setAudioSession, prepareCaptureSession, stopMicStream, get workletLoads() { return workletLoads; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLAutoSync = api;
 })(typeof self !== "undefined" ? self : this);
