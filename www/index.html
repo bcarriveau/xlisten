@@ -158,11 +158,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.44"></script>
-<script src="webaudio-player.js?v=0.6.44"></script>
-<script src="calibrate.js?v=0.6.44"></script>
-<script src="auto-sync.js?v=0.6.44"></script>
-<script src="timing-log.js?v=0.6.44"></script>
+<script src="sync-engine.js?v=0.6.45"></script>
+<script src="webaudio-player.js?v=0.6.45"></script>
+<script src="calibrate.js?v=0.6.45"></script>
+<script src="auto-sync.js?v=0.6.45"></script>
+<script src="timing-log.js?v=0.6.45"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -197,12 +197,15 @@
   const wantWA = !!AC && (chosen ? chosen === "webaudio" : isAndroidChrome && !waFail);
   let engineNote = chosen ? "chosen" : "auto" + (waFail ? " (Web Audio failed earlier: " + waFail + ")" : "");
 
-  const el = new Audio();
-  el.preload = "auto";
-  // false = plain resampling: rate nudges are exact and linear.  true (pitch-preserving)
-  // made Chrome skip small nudges and time-stretch larger ones non-linearly -> audible drift.
-  el.preservesPitch = false; el.webkitPreservesPitch = false; el.mozPreservesPitch = false;
-  el.setAttribute("playsinline", "");
+  function createPlaybackElement() {
+    const a = new Audio();
+    a.preload = "auto";
+    // Plain resampling: rate nudges remain exact and linear.
+    a.preservesPitch = false; a.webkitPreservesPitch = false; a.mozPreservesPitch = false;
+    a.setAttribute("playsinline", "");
+    return a;
+  }
+  let el = createPlaybackElement();
   let audio = el, actx = null, wap = null, client = null, on = false;
 
   // Served by the plugin's own server (default port 8099): ws and audio are on the same origin.
@@ -269,7 +272,7 @@
   }
   let lastFile = null;
 
-  // 0.6.44: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.45: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -301,9 +304,16 @@
       return false;
     }
     try {
+      const previousElement = el;
+      el = createPlaybackElement();
+      bindPlaybackElement(el);
+      if (previousElement === el) throw Error("audio element was reused");
+      // MediaSession belongs to the document; clear its old metadata, not its action handlers.
+      try { if (navigator.mediaSession) { navigator.mediaSession.playbackState = "none"; navigator.mediaSession.metadata = null; } } catch (_) {}
+      lastFile = null;
       makeWap(); client.setAudio(wap);
       $("latencyactive").textContent = actx._xlLatencyHint + " (requested " + latencyHint + ")";
-      tlog.event("Android fresh Listen: new context created in tap; previous close completed");
+      tlog.event("Android fresh Listen: new context AND HTML audio element created in tap; previous close completed");
       freshClose = null;
       return true;
     } catch (e) {
@@ -582,7 +592,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.44";
+  const build = "0.6.45";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -745,9 +755,12 @@
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
   $("go").addEventListener("click", () => { on ? stopListening() : startListening(); });
-  for (const ev of ["progress","loadedmetadata","canplay","playing","waiting","seeking","seeked","pause","emptied","timeupdate"]) {
-    el.addEventListener(ev, () => { if (!wap && on) renderPlayback(lastS); });
+  function bindPlaybackElement(a) {
+    for (const ev of ["progress","loadedmetadata","canplay","playing","waiting","seeking","seeked","pause","emptied","timeupdate"]) {
+      a.addEventListener(ev, () => { if (a === el && !wap && on) renderPlayback(lastS); });
+    }
   }
+  bindPlaybackElement(el);
 
   // Back from screen-off / another app: the context may be suspended or interrupted and the
   // audio is certainly out of place; reconnect, re-measure and fix with one seek.

@@ -1,3 +1,8 @@
+## 0.6.45 — experimental full playback chain restart
+
+- On the existing Android fresh Listen path, replace the HTML audio element as well as the already-closed AudioContext. Bind playback handlers to the new element and ignore stale element events. Clear document MediaSession metadata and playback state before starting, preserving action handlers. Retain the one-second warm-up. No changes to latency estimator or calibration math.
+- 0.6.44 had one successful Bluetooth startup (8 ms at unlock, 270 ms after warm-up), but two later starts stayed at 8 ms, including Stop/Listen after a successful physical reconnect. Bill reports a full page refresh restores correct Bluetooth reporting; Stop/Listen does not. This experiment cannot recreate the document itself or guarantee an Android route reset. Physical verification pending. Same test branch; disable with `?fresh=0`.
+
 ## 0.6.44 — experimental Android fresh Listen (test branch only)
 
 - Close idle/previous context before creating a new context in the Listen tap. Wait one second before starting the show connection, with startup diagnostics. Cancel pending startup on Stop. Android Chrome interactive keepalive only; disable with `?fresh=0`. Reset audio clock requires another Listen tap. No changes to estimator or calibration math. Based on master 0.6.42, excluding the failed 0.6.43 parallel context probe. Physical testing pending.

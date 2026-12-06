@@ -20,5 +20,21 @@ const {FakeCtx,FakeEl} = require("./fake-webaudio.js");
   const q=new W({ctx:next,el,keepaliveLevel:0});q._wav="test";await q.unlock();
   assert.equal(el.listeners.pause.length,1); assert.equal(q.claimLatency,null); assert.equal(q.ctx,next);
   el.pause(); assert.equal(q.stalls,1); assert.equal(p.stalls,0);
-  console.log("Android fresh Listen lifecycle: PASS");
+  // Execute the actual page functions: each successful Listen creates a different element.
+  const page=require("node:fs").readFileSync(require("node:path").join(__dirname,"../www/index.html"),"utf8");
+  const part=(a,b)=>{const i=page.indexOf(a);const j=page.indexOf(b,i);assert.ok(i>=0&&j>i);return page.slice(i,j);};
+  class AudioMock extends FakeEl { setAttribute(n,v){this[n]=v;} }
+  const state={created:[],bound:[],events:[],session:{metadata:{title:"old"},playbackState:"playing"}};
+  const setup=new Function("Audio","state",part("  function createPlaybackElement()","  let el = createPlaybackElement();")+
+    'let el=createPlaybackElement(),wap={},actx=null,lastFile="old",freshClose={done:true},latencyHint="interactive",on=true,lastS=null;'+
+    'const navigator={mediaSession:state.session},$=()=>({}),tlog={event(x){state.events.push(x)}},client={setAudio(a){state.created.push(a.el)}},makeWap=()=>{wap={el};actx={_xlLatencyHint:"interactive"};},fallbackToElement=e=>{throw Error(e)},renderPlayback=()=>{state.bound.push(el)};'+
+    part("  function openFreshOutput()","  XLAutoSync.AutoSync.storageMode =")+
+    part("  function bindPlaybackElement(a)","  bindPlaybackElement(el);")+
+    'return {openFreshOutput,ready(){freshClose={done:true}},current(){return el},native(){wap=null},pending(){freshClose={done:false}}};');
+  const api=setup(AudioMock,state), initial=api.current();
+  api.pending(); assert.equal(api.openFreshOutput(),false);assert.equal(api.current(),initial);
+  api.ready(); assert.equal(api.openFreshOutput(),true);const first=api.current();assert.notEqual(first,initial);assert.equal(first.preload,"auto");assert.equal(first.preservesPitch,false);assert.equal(state.session.metadata,null);
+  api.ready();assert.equal(api.openFreshOutput(),true);const second=api.current();assert.notEqual(second,first);assert.equal(state.created[1],second);
+  api.native();first.listeners.playing[0]();assert.equal(state.bound.length,0);second.listeners.playing[0]();assert.equal(state.bound.length,1);
+  console.log("Android fresh Listen lifecycle and element replacement: PASS");
 })().catch(e=>{console.error(e);process.exitCode=1;});
