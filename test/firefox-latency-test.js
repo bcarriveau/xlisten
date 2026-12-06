@@ -107,3 +107,20 @@ console.log("Android Firefox automatic engine, migration and calibration latency
  rr=result();new AutoSync({getEngine:()=>"element",isListening:()=>true})._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.trialTotalMs);
  rr=result();new AutoSync({getEngine:()=>"webaudio",isListening:()=>false})._checkQuickPost(rr,"webaudio");assert(!rr.ok&&!rr.trialTotalMs);
 }
+
+{
+ const probe=med=>({med,n:10,min:med-3,max:med+3});
+ const route={verifiable:true,before:probe(24.9),open:probe(24.4),after:probe(24.4),eventsBefore:0,eventsDuring:0};
+ const mk=(signal,ms,bursts,latMedMs)=>({signal,capLoopMs:ms,capBursts:bursts,capSnrDb:32,latMedMs,capTs:{available:true,maxJumpMs:5}});
+ const q=AutoSync.quickCaptureDecision([mk("sweep400",19.3,7,25.5),mk("noise500",23.5,8,24.4)],route,{processing:false});
+ assert(q.ok);assert.equal(q.totalMs,21.4);
+ const result=()=>({ok:true,route:{...route},capDecision:{...q,preClaimMs:24.9},postClaim:null,idlePostProbe:probe(24.4),reasons:[]});
+ const make=(playing=false,mode="automatic",offset=0,lock=false)=>new AutoSync({wap:{mode,_lock:lock},getOffsetMs:()=>offset,isShowPlaying:()=>playing,isListening:()=>true,getEngine:()=>"webaudio",applyVerified:()=>{throw Error("no adjustment needed");}});
+ let x=make(),R=result();x._checkQuickPost(R,"webaudio");assert(R.ok&&R.quickNoAdjustment&&R.idleVerifiedClose);x._commitQuick(R);assert(R.confirmed&&!R.applied);
+ for(const x of [make(true),make(false,"calibrated"),make(false,"automatic",50),make(false,"automatic",0,true)]){R=result();x._checkQuickPost(R,"webaudio");assert(!R.ok&&!R.quickNoAdjustment);}
+ x=make();R=result();R.route.eventsDuring=1;x._checkQuickPost(R,"webaudio");assert(!R.ok);
+ R=result();R.idlePostProbe=probe(95);x._checkQuickPost(R,"webaudio");assert(!R.ok);
+ R=result();R.capDecision.totalMs=750;x._checkQuickPost(R,"webaudio");assert(!R.ok);
+ R=result();R.capDecision.weak=true;x._checkQuickPost(R,"webaudio");assert(!R.ok);
+ x=make(true);R=result();R.postClaim={ms:24.4};x._checkQuickPost(R,"webaudio");assert(R.ok&&R.quickNoAdjustment&&!R.idleVerifiedClose);
+}

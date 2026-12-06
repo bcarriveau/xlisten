@@ -579,7 +579,7 @@
         if (this._capFlowActive) {
           if (R.quick) this._finishQuick(R, results, mic); else if (mode === "mic") this._finishCapBase(R, results, mic); else this._finishCapOwn(R, results, mic);
           R.debug = this._debug(R, results, mic);
-          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._check(); if (R.quick) this._checkQuickPost(R, engine0); else this._checkPostClaim(R); }
+          if (mode !== "mic" && R.ok) { this._say("Checking the output after the test\u2026", 0.97); R.postClaim = await this._postMicClaim(); this._check(); if (R.quick && !R.postClaim && this.d.isShowPlaying && !this.d.isShowPlaying()) { R.idlePostProbe = await this._sampleRoute(600); this._check(); } if (R.quick) this._checkQuickPost(R, engine0); else this._checkPostClaim(R); }
           if (mode !== "mic" && R.ok) { if (R.quick) this._commitQuick(R); else this._commitCap(R, mic); }
           R.debug = this._debug(R, results, mic);
           this._say("", 1); return R;
@@ -835,7 +835,29 @@
       const fail=why=>{R.ok=false;R.level="low";R.outputChanged=true;R.reasons.unshift(why);this._log("Quick Auto-sync not applied: "+why);};
       if (rt.changed || rt.trackLost || rt.eventsBefore || rt.eventsDuring || (this.d.getEngine && this.d.getEngine()!==engine0) || (this.d.isListening && !this.d.isListening())) return fail("Audio session or device changed; run Quick Auto-sync again.");
       const steady=p=>p && p.n>=5 && Number.isFinite(p.med) && Number.isFinite(p.max-p.min) && p.max-p.min<=30;
-      if (!steady(rt.before) || !steady(rt.after) || !pc || !Number.isFinite(pc.ms) || Math.abs(pc.ms-rt.after.med)>40) return fail("Could not verify stable output readings after calibration.");
+      // A missing playback claim is normal while FPP is idle. A second,
+      // late direct probe can confirm an already-close automatic estimate,
+      // but must never authorize a large correction or replace playback proof.
+      const idle=R.idlePostProbe;
+      const idleClose=!pc && this.d.isShowPlaying && !this.d.isShowPlaying() && steady(idle) &&
+        idle.max-idle.min<=20 && Math.abs(idle.med-rt.after.med)<=10;
+      const compare=pc && Number.isFinite(pc.ms) ? pc.ms : idleClose ? idle.med : null;
+      const w=this.d.wap;
+      const close=!dec.weak && w && w.mode==="automatic" && !w._lock &&
+        typeof this.d.getOffsetMs==="function" && this.d.getOffsetMs()===0 &&
+        steady(rt.before) && steady(rt.open) && steady(rt.after) &&
+        [rt.before.med,rt.open.med,rt.after.med,compare].every(v=>Number.isFinite(v)&&Math.abs(v-dec.totalMs)<=10) &&
+        (!pc || Math.abs(pc.ms-rt.after.med)<=10) &&
+        Array.isArray(dec.probeMedians) && dec.probeMedians.length===2 &&
+        dec.probeMedians.every(v=>Number.isFinite(v)&&Math.abs(v-dec.totalMs)<=10);
+      if (close && (pc || idleClose)) {
+        dec.action="confirmed"; dec.compareClaimMs=compare; dec.claimDiffMs=dec.totalMs-compare;
+        dec.postClaimMs=pc ? pc.ms : null; R.quickNoAdjustment=true; R.idleVerifiedClose=!!idleClose;
+        this._log("Quick Auto-sync: acoustic estimate "+Math.round(dec.totalMs)+" ms agrees with "+(idleClose?"idle output probe":"fresh playback claim")+" "+Math.round(compare)+" ms; automatic timing unchanged.");
+        return;
+      }
+      if (!pc || !Number.isFinite(pc.ms)) return fail("No fresh playback latency available after calibration. Start the show and run Quick Auto-sync again.");
+      if (!steady(rt.before) || !steady(rt.after) || Math.abs(pc.ms-rt.after.med)>40) return fail("Could not verify stable output readings after calibration.");
       dec.postClaimMs=pc.ms;
       if (Math.abs(rt.before.med-rt.after.med)>40 || (Number.isFinite(dec.preClaimMs) && Math.abs(dec.preClaimMs-pc.ms)>40)) {
         if (AutoSync.quickClaimCollapse(R)) {
@@ -850,6 +872,7 @@
     }
     _commitQuick(R) {
       const dec=R.capDecision;
+      if (R.quickNoAdjustment) { R.confirmed=true; R.noChange=true; R.applied=false; return; }
       if (dec.weak) { R.quickWeakTrial=true; R.trialTotalMs=dec.applyTotalMs; R.advisory=true; this._log("Quick Auto-sync: weaker but corroborated capture; offer reversible trial "+R.trialTotalMs+" ms (nothing applied)"); return; }
       if (typeof this.d.applyVerified !== "function") { R.advisory=true; return; }
       const u=this.d.applyVerified(dec.applyTotalMs,{measuredMs:dec.totalMs,preClaimMs:dec.preClaimMs,postClaimMs:dec.postClaimMs,diffMs:dec.claimDiffMs});

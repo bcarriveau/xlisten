@@ -1,3 +1,8 @@
+## 0.6.57 — Quick Auto-sync: already-close output while idle
+
+- If the automatic estimate, both acoustic signals and steady before/open/after readings agree within 10 ms, keep automatic timing unchanged. When show playback is idle and the fresh playback claim is unavailable, allow a second steady direct output probe to establish this no-change result only. Do not authorize a correction from idle probes, change an existing calibration/manual offset, or bypass device-change checks.
+- Distinguish missing playback samples from unstable output. No change to chirps, normal playback or the two-step workflow.
+
 ## 0.6.56 — Quick Auto-sync: fewer retries and narrow claim-collapse handling
 
 - Use 10 ms agreement for two strong 8/8 capture trains, matching the two-step tolerance; weaker/partial pairs still need 5 ms. No signal or recording-duration change.
