@@ -1,6 +1,6 @@
 "use strict";
 const X=require("../www/calibrate.js");
-const {AutoSync,quickCaptureReadings}=require("../www/auto-sync.js");
+const {AutoSync,quickCaptureReadings,quickClockMap}=require("../www/auto-sync.js");
 const assert=(v,m)=>{if(!v)throw Error(m);console.log("PASS: "+m);};
 const rt={verifiable:true},mic={processing:false};
 function fixture(fs,delay,opts={}){
@@ -25,3 +25,21 @@ for(const o of [{noiseDiff:14},{step:true}]){
 const f=fixture(48000,320);f.T.chunks[100].ts+=50;
 assert(!AutoSync.quickCaptureDecision(quickCaptureReadings(f.T,f.start,48000),rt,mic).ok,"reject discontinuous capture timestamps");
 assert(X.makeSignal("sweep400",48000).starts.length===8,"precision signal remains eight bursts");
+
+const clockJitter=Array.from({length:160},(_,i)=>1200+20*Math.sin(i*1.7));
+let c=quickClockMap(clockJitter,3);
+assert(c.ok&&c.centralRangeMs>15&&Math.abs(c.startPerf-4200)<3,"steady render clock oscillation does not veto measurement");
+c=quickClockMap(clockJitter.map((v,i)=>v+(i>=80?40:0)),3);
+assert(!c.ok&&c.why.includes("shifted"),"real clock step rejected");
+assert(!quickClockMap([1,2,3],3).ok,"insufficient clock observations rejected");
+assert(quickCaptureReadings({available:true,chunks:[]},NaN,48000)[0].capTs.why.includes("chunks"),"distinct microphone failure reason");
+const probe=(med,min,max,n=10)=>({med,min,max,n});
+function highCase(total){
+ const a=new AutoSync({wap:{mode:"automatic"},getOffsetMs:()=>0,isListening:()=>true,isShowPlaying:()=>false});
+ const R={ok:true,reasons:[],route:{verifiable:true,before:probe(298.5,277,310),open:probe(292.5,285,306),after:probe(299.6,286,310)},idlePostProbe:{...probe(299,278,314,24),centralRange:25,halfDelta:3},capDecision:{totalMs:total,applyTotalMs:Math.round(total),spreadMs:1,fullStrong:true,probeMedians:[296.9,296.9]}};
+ a._checkQuickPost(R,null);return R;
+}
+let h=highCase(299);
+assert(h.ok&&h.quickNoAdjustment,"field-shaped steady high browser claim with 33 ms raw spread, acoustic match: no adjustment");
+h=highCase(322);
+assert(!h.ok&&h.quickNearTrial&&h.trialTotalMs===322,"near high claim disagreement offers reversible trial, not automatic shift");

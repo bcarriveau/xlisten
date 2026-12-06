@@ -79,7 +79,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.62</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.63</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -189,11 +189,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.62"></script>
-<script src="webaudio-player.js?v=0.6.62"></script>
-<script src="calibrate.js?v=0.6.62"></script>
-<script src="auto-sync.js?v=0.6.62"></script>
-<script src="timing-log.js?v=0.6.62"></script>
+<script src="sync-engine.js?v=0.6.63"></script>
+<script src="webaudio-player.js?v=0.6.63"></script>
+<script src="calibrate.js?v=0.6.63"></script>
+<script src="auto-sync.js?v=0.6.63"></script>
+<script src="timing-log.js?v=0.6.63"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -304,7 +304,7 @@
   }
   let lastFile = null;
 
-  // 0.6.62: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.63: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -620,7 +620,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.62";
+  const build = "0.6.63";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -876,6 +876,7 @@
     if (R.quickNoAdjustment) { $("calact").hidden=true; calUndoFn=null; calMsg("Quick Auto-sync measured "+Math.round(R.capDecision.totalMs)+" ms; browser "+(R.idleVerifiedClose?"idle output probe":"playback estimate")+" "+Math.round(R.capDecision.compareClaimMs)+" ms. Already close — no adjustment needed. "+(R.idleVerifiedClose?"Check against the lights when the show starts.":"Check against the lights."), "ok"); return; }
     if (R.quick && R.applied) { calUndoFn=R.undo; $("calundo").hidden=!R.undo; if (R.quickIdleAppliedEstimate) calQuietUntil=0; calMsg("Quick Auto-sync applied an estimated "+R.appliedTotalMs+" ms without Step 1. "+(R.quickClaimCollapsed?"Chrome’s output estimate changed, but both complete test signals agreed. ":R.quickJitterAccepted?"Chrome’s short output readings were noisy, but the longer probe and acoustic signals agreed. ":"")+(R.quickIdleAppliedEstimate?"Ready for the show to start. Check against the lights once audio plays, then confirm. ":"Check against the lights, fine-tune if needed, then confirm. ")+"Undo restores the previous timing.", "ok"); return; }
     if (R.quickWeakTrial && Number.isFinite(R.trialTotalMs)) { calMsg("Quick Auto-sync measured "+R.trialTotalMs+" ms. One signal was weak but independently corroborated. Nothing applied yet. Try the measured timing and confirm by ear, or Undo.", "warn"); return; }
+    if (R.quickNearTrial && Number.isFinite(R.trialTotalMs)) { calMsg("Browser timing is stable and the acoustic estimate is "+R.trialTotalMs+" ms. If the music already matches the lights, leave it alone. Otherwise try the measured timing.", "warn"); return; }
     if (R.quick && R.routeUncertain && Number.isFinite(R.trialTotalMs)) { calMsg("Quick Auto-sync measured "+R.trialTotalMs+" ms, but browser output readings changed. Nothing applied. Try the measured timing only if you are still connected to the same speaker.", "warn"); return; }
     if (R.routeUncertain && Number.isFinite(R.trialTotalMs)) { calMsg("Measured " + R.trialTotalMs + " ms consistently, but Chrome reports conflicting output latency. Nothing has been changed. Try the measured timing, then check against the lights.", "warn"); return; }
     if (R.outputChanged) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Output changed after the test, run Step 2 again. Nothing was changed (" + ((R.reasons && R.reasons[0]) || "") + ")."; return; }
@@ -960,7 +961,7 @@
       "graph-clock loops " + C.graphLoops.map(fmt).join(" / ") + "   (cross-check only)",
       "claim before mic " + (C.preClaim ? fmt(C.preClaim.ms) + "   (" + C.preClaim.src + ", " + C.preClaim.n + " reads, range " + fmt(C.preClaim.rangeMs) + (C.preClaim.stable ? "" : ", NOT steady") + ")" : "n/a"),
       "historical playback claim " + (C.preClaim && C.preClaim.historicalMs != null ? fmt(C.preClaim.historicalMs) + " (not used for route comparison)" : "n/a") + "; fresh post-mic claim " + fmt(C.postClaimMs),
-      ...(R.quick ? ["Quick per-burst capture "+JSON.stringify(C.quickCapture||[]), "Quick idle checks (0.6.62) "+JSON.stringify(C.idleCheck||{})] : []),
+      ...(R.quick ? ["Quick clock "+JSON.stringify(C.quickClock||{}), "Quick per-burst capture "+JSON.stringify(C.quickCapture||[]), "Quick idle checks (0.6.63) "+JSON.stringify(C.idleCheck||{})] : []),
       "speaker baseline " + (C.base ? "loop " + fmt(C.base.loopMs) + ", its own claim " + fmt(C.base.claimMs) : R.quick ? "not used" : "none saved"),
       "differential     " + fmt(C.differentialMs) + "   (loop - speaker baseline loop)",
       "measured total   " + fmt(C.totalMs) + (R.quick ? "   (absolute capture estimate, no baseline)   vs Chrome before the mic: " : "   (differential + the speaker's own claim)   vs Chrome before the mic: ") + fmt(C.claimDiffMs),

@@ -1,3 +1,8 @@
+## 0.6.63 — Quick clock validation repair
+
+- Keep 0.6.62's short shared recording. Assess render-clock stationarity using quarter medians rather than rejecting steady block-clock oscillation above 15 ms; retain bounded jitter and reject actual shifts. Include separate failure reasons, clock statistics and capture chunk counts in copied diagnostics.
+- Stable high browser claims with corroborating long post-mic probe may confirm a close acoustic estimate despite short probe jitter. Near disagreement offers a reversible trial instead of silently changing already-working playback. No precision-calibration or playback-controller changes. Physical accuracy not yet verified.
+
 ## 0.6.62 — Continuous Quick Auto-sync (field candidate)
 
 - Quick only: one interleaved five-sweep/five-coded-noise buffer, one capture clock, per-burst capture timestamp mapping, no automatic repeat trains. Reject unstable burst timestamps and retain the 10 ms full-signal agreement gate. Keep existing route checks, reversible session estimate and precision calibration unchanged.

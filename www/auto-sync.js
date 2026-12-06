@@ -182,9 +182,26 @@
   }
   // Quick only: detect both waveforms in one timestamped recording and
   // map EVERY matched burst to its own microphone chunk, not the first chunk.
-  function quickCaptureReadings(T, startPerf, graphSr) {
+  // The render clock advances in blocks. Its instantaneous wall-clock
+  // offset can oscillate even on a perfectly steady output. Test for a
+  // shift across time, rather than mistaking the oscillation for a shift.
+  function quickClockMap(offsets, startCtx) {
+    const v=offsets.filter(Number.isFinite), med=a=>{const s=a.slice().sort((x,y)=>x-y);return s.length?(s[(s.length-1)>>1]+s[s.length>>1])/2:null;};
+    const n=v.length, s=v.slice().sort((a,b)=>a-b);
+    const range=n?s[Math.floor((n-1)*.9)]-s[Math.floor((n-1)*.1)]:null;
+    const quarters=Array.from({length:4},(_,i)=>med(v.slice(Math.floor(i*n/4),Math.floor((i+1)*n/4))));
+    const movement=n>=20?Math.max(...quarters)-Math.min(...quarters):null;
+    const offsetMs=med(v);
+    const why=n<20?"Too few audio-clock samples":!Number.isFinite(startCtx)?"Invalid scheduled audio start":range>80?"Excessive audio-clock jitter":movement>12?"Audio clock shifted during the measurement":null;
+    return {ok:!why,why,n,centralRangeMs:range,quarterMediansMs:quarters,quarterMovementMs:movement,offsetMs,startPerf:why?null:startCtx*1000+offsetMs};
+  }
+  function quickCaptureReadings(T, startPerf, graphSr, clock) {
     const bad=why=>["sweep400","noise500"].map(signal=>({signal,capExpected:5,capTs:{available:false,why},detect:"not detected",reasons:[why]}));
-    if(!T||!T.available||T.err||!T.chunks.length||!Number.isFinite(startPerf)||!(Math.abs(T.firstLagMs)<3000))return bad("No usable page-relative capture timestamps or audio clock.");
+    if(!T||!T.available)return bad(T?.why||"Microphone capture processor unavailable.");
+    if(T.err)return bad("Microphone capture reader: "+T.err);
+    if(!T.chunks.length)return bad("No microphone audio chunks received.");
+    if(!Number.isFinite(T.firstLagMs)||Math.abs(T.firstLagMs)>=3000)return bad("Microphone timestamp origin mismatch: "+T.firstLagMs+" ms.");
+    if(!Number.isFinite(startPerf))return bad((clock?.why||"Invalid audio-clock mapping")+"; "+JSON.stringify(clock||{}));
     const sr=T.chunks[0].sr;
     if(!(sr>0)||T.chunks.some(c=>c.sr!==sr||!Number.isFinite(c.ts)))return bad("Microphone sample rate or timestamps changed.");
     const starts=[],all=new Float32Array(T.chunks.reduce((n,c)=>n+c.data.length,0));
@@ -891,6 +908,27 @@
         steady(rt.after) && Math.abs(idle.med-rt.after.med)<=20;
       const compare=pc && Number.isFinite(pc.ms) ? pc.ms : idleClose ? idle.med : null;
       const w=this.d.wap;
+      // Steady high claims also have timestamp jitter. A strong shared
+      // acoustic measurement plus consistent probe medians can confirm
+      // close timing, or offer an explicit trial, without assuming a route.
+      const boundedHigh=p=>p&&p.n>=5&&Number.isFinite(p.med)&&p.med>=90&&Number.isFinite(p.max-p.min)&&p.max-p.min<=80;
+      const highLate=boundedHigh(idle)&&idle.n>=15&&Number.isFinite(idle.centralRange)&&idle.centralRange<=30&&Number.isFinite(idle.halfDelta)&&idle.halfDelta<=10;
+      const idleShow=!!(this.d.isShowPlaying&&!this.d.isShowPlaying());
+      const highCompare=pc&&Number.isFinite(pc.ms)?pc.ms:idleShow?idle?.med:null;
+      const highValues=[rt.before?.med,rt.open?.med,rt.after?.med,idle?.med,highCompare].concat(dec.probeMedians||[]);
+      const highStable=rt.verifiable&&dec.fullStrong&&!dec.weak&&dec.spreadMs<=XL.CAP_LIMITS.agreeMs&&w&&w.mode==="automatic"&&!w._lock&&typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0&&
+        boundedHigh(rt.before)&&boundedHigh(rt.open)&&boundedHigh(rt.after)&&highLate&&highValues.length===7&&highValues.every(v=>Number.isFinite(v)&&v>=90)&&Math.max(...highValues)-Math.min(...highValues)<=20;
+      if(highStable&&highValues.every(v=>Math.abs(v-dec.totalMs)<=10)){
+        dec.action="confirmed";dec.compareClaimMs=highCompare;dec.claimDiffMs=dec.totalMs-highCompare;
+        R.quickNoAdjustment=true;R.idleVerifiedClose=!pc;return;
+      }
+      // Preserve working automatic timing when a high claim and acoustic
+      // estimate are not quite identical. Never silently change a near
+      // match: absolute capture timing still has an unknown input bias.
+      if(highStable&&Math.abs(highCompare-dec.totalMs)<=40){
+        R.trialTotalMs=dec.applyTotalMs;R.routeUncertain=true;R.quickNearTrial=true;
+        return fail("Stable browser estimate and acoustic timing differ by "+Math.round(dec.totalMs-highCompare)+" ms; try only if the lights are not already synchronized.");
+      }
       const close=!dec.weak && w && w.mode==="automatic" && !w._lock &&
         typeof this.d.getOffsetMs==="function" && this.d.getOffsetMs()===0 &&
         steady(rt.before) && steady(rt.open) && steady(rt.after) &&
@@ -1088,7 +1126,8 @@
     _capDebug(R, results) {
       const rnd = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10), dec = R.capDecision || null, pc = R.preClaim || null;
       return { loops: results.map((r) => (r.capLoopMs != null ? (r.signal || "?") + " " + rnd(r.capLoopMs) + " ms (" + r.capBursts + "/" + (r.capExpected||8) + ", snr " + rnd(r.capSnrDb) + ")" : (r.signal || "?") + " x: " + ((r.reasons && r.reasons[0]) || r.error || "no reading"))),
-        quickCapture: R.quick ? results.map(r=>({signal:r.signal,expected:r.capExpected,burstDelaysMs:r.burstDelaysMs,burstSpreadMs:r.burstSpreadMs,reason:r.capTs?.why||null})) : null,
+        quickClock: R.quick ? results[0]?.quickClock||null : null,
+        quickCapture: R.quick ? results.map(r=>({signal:r.signal,expected:r.capExpected,burstDelaysMs:r.burstDelaysMs,burstSpreadMs:r.burstSpreadMs,chunks:r.captureChunks,firstLagMs:r.captureFirstLagMs,reason:r.capTs?.why||null})) : null,
         idleCheck: R.quick ? {late:R.idlePostProbe||null,gates:R.idleGates||null,recoveryGates:R.idleRecoveryGates||null,jitterGates:R.quickJitterGates||null,postPlayback:R.postClaim||null,before:R.route?.before||null,open:R.route?.open||null,after:R.route?.after||null,selectedProbeMedians:dec?.probeMedians||null} : null,
         graphLoops: results.map((r) => rnd(r.graphLoopMs)), preClaim: pc ? { ms: rnd(pc.ms), src: pc.src, n: pc.n, rangeMs: pc.rangeMs, stable: pc.stable, historicalMs: rnd(pc.historicalMs) } : null, postClaimMs: dec ? rnd(dec.postClaimMs) : null,
         base: R.capBase ? { loopMs: R.capBase.loopMs, claimMs: rnd(R.capBase.claimMs) } : R.baseUsed ? { loopMs: R.baseUsed.loopMs, claimMs: rnd(R.baseUsed.claimMs), graphLoopMs: R.baseUsed.graphLoopMs, savedAt: R.baseUsed.t } : null,
@@ -1134,7 +1173,7 @@
         cap=startCaptureTap(stream);
         if(!cap.available)return quickCaptureReadings(cap,NaN,fs);
         this._say("Measuring audio delay...",0.15);
-        sample();sampler=setInterval(sample,20);
+        sample();sampler=setInterval(sample,17);
         await sleep(150);this._check();
         src=ctx.createBufferSource();const buf=ctx.createBuffer(1,train.samples.length,fs);buf.getChannelData(0).set(train.samples);
         src.buffer=buf;src.connect(d.wap.outputNode());if(sim)sim.attach(src);
@@ -1142,15 +1181,14 @@
         await this._ownWait(Math.ceil((train.durationSec+0.12+1.65)*1000));this._check();
         sample();clearInterval(sampler);sampler=null;cap.stop();
         this._say("Checking measured delay...",0.8);
-        const sorted=offsets.slice().sort((a,b)=>a-b),mid=sorted[sorted.length>>1];
-        const range=sorted[Math.floor(sorted.length*0.9)]-sorted[Math.floor(sorted.length*0.1)];
-        const startPerf=sorted.length>=10&&range<=15?start*1000+mid:NaN;
-        const readings=quickCaptureReadings(cap,startPerf,fs);
+        const clock=quickClockMap(offsets,start);
+        const readings=quickCaptureReadings(cap,clock.ok?clock.startPerf:NaN,fs,clock);
+        for(const r of readings){r.quickClock=clock;r.captureChunks=cap.chunks.length;r.captureFirstLagMs=cap.firstLagMs;}
         const l=probes.filter(Number.isFinite).sort((a,b)=>a-b);
         if(l.length)for(const r of readings){r.latMedMs=l[l.length>>1];r.latMinMs=l[0];r.latMaxMs=l[l.length-1];}
         // Keep a local WAV for diagnostic export; no upload.
         if(cap.chunks.length){const samples=new Float32Array(cap.chunks.reduce((n,c)=>n+c.data.length,0));let pos=0;for(const c of cap.chunks){samples.set(c.data,pos);pos+=c.data.length;}AutoSync.lastRecording={samples,fs:cap.chunks[0].sr,t:Date.now(),info:"Quick Auto-sync shared microphone capture"};}
-        this._log("Quick continuous capture: "+JSON.stringify({durationSec:train.durationSec,clockRangeMs:range,bursts:readings.map(r=>({signal:r.signal,delays:r.burstDelaysMs,spread:r.burstSpreadMs,why:r.capTs?.why}))}));
+        this._log("Quick continuous capture: "+JSON.stringify({durationSec:train.durationSec,clock,captureChunks:cap.chunks.length,captureFirstLagMs:cap.firstLagMs,bursts:readings.map(r=>({signal:r.signal,delays:r.burstDelaysMs,spread:r.burstSpreadMs,why:r.capTs?.why}))}));
         return readings;
       }finally{
         if(sampler)clearInterval(sampler);
@@ -1378,6 +1416,6 @@
     }
   }
 
-  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, quickCaptureReadings, getMic, micReport, workletReady, MIC_BASE, setAudioSession, prepareCaptureSession, stopMicStream, get workletLoads() { return workletLoads; } };
+  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, quickCaptureReadings, quickClockMap, getMic, micReport, workletReady, MIC_BASE, setAudioSession, prepareCaptureSession, stopMicStream, get workletLoads() { return workletLoads; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLAutoSync = api;
 })(typeof self !== "undefined" ? self : this);
