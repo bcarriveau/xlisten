@@ -1,3 +1,7 @@
+## 0.6.46 — experimental Android output sink reset
+
+- Android Chrome interactive Web Audio keepalive only: after fresh-context warm-up, try `AudioContext.setSinkId({type:"none"})` then `setSinkId("")` before connecting to the show, then settle one second. Log transitions and latency. Unsupported/denied silent switch with confirmed default output falls through; timeout or failed default restore closes the context and disables the experiment for this tab. Next Listen uses normal output. No microphone/device selection prompt requested. `?sinkreset=0` restores 0.6.45 startup; `?fresh=0` remains the suspend/resume control. No estimator or Apple/Firefox behavior change. Physical verification pending.
+
 ## 0.6.45 — experimental full playback chain restart
 
 - On the existing Android fresh Listen path, replace the HTML audio element as well as the already-closed AudioContext. Bind playback handlers to the new element and ignore stale element events. Clear document MediaSession metadata and playback state before starting, preserving action handlers. Retain the one-second warm-up. No changes to latency estimator or calibration math.

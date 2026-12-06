@@ -158,11 +158,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.45"></script>
-<script src="webaudio-player.js?v=0.6.45"></script>
-<script src="calibrate.js?v=0.6.45"></script>
-<script src="auto-sync.js?v=0.6.45"></script>
-<script src="timing-log.js?v=0.6.45"></script>
+<script src="sync-engine.js?v=0.6.46"></script>
+<script src="webaudio-player.js?v=0.6.46"></script>
+<script src="calibrate.js?v=0.6.46"></script>
+<script src="auto-sync.js?v=0.6.46"></script>
+<script src="timing-log.js?v=0.6.46"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -272,7 +272,7 @@
   }
   let lastFile = null;
 
-  // 0.6.45: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.46: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -288,6 +288,7 @@
   const latencyHint = requestedLatencyHint();
   const freshListen = wantWA && isAndroidChrome && route === "keepalive" && latencyHint === "interactive" && qs.get("fresh") !== "0" && !window.__xlSimRoom;
   let freshClose = null, freshEpoch = 0, freshTimer = null;
+  let sinkResetDisabled = qs.get("sinkreset") === "0";
   function closeFreshOutput() {
     if (!wap) return;
     const closing = {done:false, error:null};
@@ -592,7 +593,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.45";
+  const build = "0.6.46";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -688,6 +689,38 @@
     try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
   }
 
+  // Android-only output reset before the show connection. No microphone or device selection.
+  async function cycleDefaultSink(c, active, log, timeoutMs = 1500) {
+    const isDefault = () => c.sinkId === "" || c.sinkId === "default";
+    if (typeof c.setSinkId !== "function") { log("Android sink reset: unsupported (normal output retained)"); return "skip"; }
+    if (!isDefault()) { log("Android sink reset: unexpected initial sink; skipped"); return "skip"; }
+    async function change(value) {
+      let timer;
+      try {
+        await Promise.race([
+          Promise.resolve(c.setSinkId(value)),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("sink operation timed out")), timeoutMs); })
+        ]);
+      } finally { clearTimeout(timer); }
+    }
+    if (!active()) return "cancelled";
+    try { await change({type:"none"}); }
+    catch (e) {
+      if (!active()) return "cancelled";
+      log("Android sink reset: silent switch failed: " + String(e));
+      // A timed-out operation could still complete later; do not start playback on it.
+      return isDefault() && !String(e).includes("sink operation timed out") ? "skip" : "failed";
+    }
+    if (!active()) return "cancelled";
+    log("Android sink reset: silent switch completed");
+    try { await change(""); }
+    catch (e) { if (!active()) return "cancelled"; log("Android sink reset: default restore failed: " + String(e)); return "failed"; }
+    if (!active()) return "cancelled";
+    if (!isDefault()) { log("Android sink reset: default output not confirmed"); return "failed"; }
+    log("Android sink reset: default output restored");
+    return "ok";
+  }
+
   function startListening() {
     if (cal && cal.busy) { calMsg("Cancel calibration first, then start listening.", "warn"); return; }
     if (freshListen && wap && !openFreshOutput()) return;
@@ -711,11 +744,34 @@
     if (freshListen && wap) {
       const player = wap, context = actx;
       audioSnapshot("Android fresh Listen: after unlock", context, el);
-      freshTimer = setTimeout(() => {
+      const active = () => on && epoch === freshEpoch && wap === player && actx === context;
+      const begin = () => {
+        if (!active()) return;
         freshTimer = null;
-        if (!on || epoch !== freshEpoch || wap !== player || actx !== context) return;
-        audioSnapshot("Android fresh Listen: after 1 s warm-up", context, el);
         client.start(); client.kick();
+      };
+      freshTimer = setTimeout(async () => {
+        if (!active()) return;
+        audioSnapshot("Android fresh Listen: after 1 s warm-up", context, el);
+        if (sinkResetDisabled) { tlog.event("Android sink reset: disabled"); begin(); return; }
+        if (!window.isSecureContext) { tlog.event("Android sink reset: secure context required"); begin(); return; }
+        const result = await cycleDefaultSink(context, active, msg => tlog.event(msg));
+        if (!active() || result === "cancelled") return;
+        if (result === "failed") {
+          // Close the possibly late-changing sink; a new Listen creates a normal default context.
+          sinkResetDisabled = true;
+          stopListening();
+          $("playlabel").textContent = "Audio output reset failed. Tap Listen again.";
+          tlog.event("Android sink reset: stopped safely; next Listen uses normal output");
+          return;
+        }
+        if (result !== "ok") { begin(); return; }
+        audioSnapshot("Android sink reset: immediately after default restore", context, el);
+        freshTimer = setTimeout(() => {
+          if (!active()) return;
+          audioSnapshot("Android sink reset: after 1 s settling", context, el);
+          begin();
+        }, 1000);
       }, 1000);
       keepAwake();
     } else { client.start(); client.kick(); keepAwake(); }

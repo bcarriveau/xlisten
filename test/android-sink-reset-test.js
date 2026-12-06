@@ -1,0 +1,25 @@
+"use strict";
+const assert=require("node:assert/strict");
+const page=require("node:fs").readFileSync(require("node:path").join(__dirname,"../www/index.html"),"utf8");
+const start=page.indexOf("  async function cycleDefaultSink("), end=page.indexOf("  function startListening()",start);
+assert.ok(start>=0&&end>start);
+const cycle=new Function(page.slice(start,end)+"\nreturn cycleDefaultSink;")();
+(async()=>{
+ const logs=[],calls=[],log=x=>logs.push(x);
+ let c={sinkId:"",async setSinkId(v){calls.push(v);this.sinkId=v;}};
+ assert.equal(await cycle(c,()=>true,log),"ok");
+ assert.deepEqual(calls,[{type:"none"},""]);assert.equal(c.sinkId,"");
+ assert.equal(await cycle({sinkId:""},()=>true,log),"skip");
+ assert.equal(await cycle({sinkId:"other",setSinkId(){throw Error("must not call")}},()=>true,log),"skip");
+ assert.equal(await cycle({sinkId:"",async setSinkId(){throw Error("denied")}},()=>true,log),"skip");
+ let fail={sinkId:"",async setSinkId(v){if(v==="")throw Error("denied");this.sinkId=v;}};
+ assert.equal(await cycle(fail,()=>true,log),"failed");
+ assert.equal(await cycle({sinkId:"",setSinkId(){return new Promise(()=>{});}},()=>true,log,10),"failed");
+ let active=true;const cancelled={sinkId:"",async setSinkId(v){assert.notEqual(v,"");this.sinkId=v;active=false;}};
+ assert.equal(await cycle(cancelled,()=>active,log),"cancelled");
+ let mismatch={sinkId:"",async setSinkId(v){if(v!=="")this.sinkId=v;}};
+ assert.equal(await cycle(mismatch,()=>true,log),"failed");
+ assert.ok(page.includes('if (!window.isSecureContext)'));
+ assert.ok(page.includes('sinkResetDisabled = true;\n          stopListening();'));
+ console.log("Android sink reset lifecycle: PASS");
+})().catch(e=>{console.error(e);process.exitCode=1;});
