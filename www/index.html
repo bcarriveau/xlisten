@@ -93,7 +93,7 @@
 
   <div class="card" id="timing">
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
-    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The phone only estimates a Bluetooth speaker&rsquo;s or car&rsquo;s delay, so those may need a few tens of ms either way. When it sounds right, confirm the timing for this listening session. Refresh or reconnect your audio? Run Step 2 again.</p>
+    <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The browser estimates output delay, even for the phone speaker. Some audio outputs need manual fine-tuning. When it sounds right, confirm the timing for this listening session. Refresh or reconnect your audio? Run Step 2 again.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
     <div id="offpanel">
       <div id="offbar" aria-hidden="true"><i id="offtick"></i><i id="offdot"></i></div>
@@ -158,11 +158,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.40"></script>
-<script src="webaudio-player.js?v=0.6.40"></script>
-<script src="calibrate.js?v=0.6.40"></script>
-<script src="auto-sync.js?v=0.6.40"></script>
-<script src="timing-log.js?v=0.6.40"></script>
+<script src="sync-engine.js?v=0.6.41"></script>
+<script src="webaudio-player.js?v=0.6.41"></script>
+<script src="calibrate.js?v=0.6.41"></script>
+<script src="auto-sync.js?v=0.6.41"></script>
+<script src="timing-log.js?v=0.6.41"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -551,13 +551,13 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.40";
+  const build = "0.6.41";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
   if (assetMismatch()) tlog.event("WARNING: mixed client assets; refresh the page (expected " + build + ", loaded " + assetBuilds().join("/") + ")");
   let tlogT = null, tlogPerf = null, tlogCtx = null, tlogRun = false;
-  function tlogHeader() { return "xlisten " + (document.title || "") + " | page " + build + " | modules(sync/audio/log) " + assetBuilds().join("/") + (assetMismatch() ? " [MIXED ASSETS]" : "") + " | server " + (client && client.serverVersion || "unknown") + " | " + navigator.userAgent.slice(0, 180) + " | engine " + (wap ? "webaudio/" + wap.route + " | latency hint " + actx._xlLatencyHint + " (requested " + latencyHint + ")" : "element") + (wap ? (wap.lockClaim ? " | in-session lock ON (?lock=1)" : " | lock off (default)") : "") + " | now " + new Date().toLocaleTimeString(); }
+  function tlogHeader() { return "xlisten " + (document.title || "") + " | page " + build + " | modules(sync/audio/log) " + assetBuilds().join("/") + (assetMismatch() ? " [MIXED ASSETS]" : "") + " | server " + (client && client.serverVersion || "unknown") + " | " + navigator.userAgent.slice(0, 180) + " | engine " + (wap ? "webaudio/" + wap.route + " | latency hint " + actx._xlLatencyHint + " (requested " + latencyHint + ") | sample rate " + actx.sampleRate + " Hz" : "element") + (wap ? (wap.lockClaim ? " | in-session lock ON (?lock=1)" : " | lock off (default)") : "") + " | now " + new Date().toLocaleTimeString(); }
   let tlogLastLoad = "";
   function tlogSample() {
     if (!on || !client) return;
@@ -845,7 +845,7 @@
       "agreement        readings " + (D.readings ? D.readings.map(fmt).join(" / ") : "none agreed") + "   spread " + fmt(D.spreadMs),
       "measured         " + fmt(D.measuredMs) + "   (phone later than the show by this much; negative = phone earlier)",
       "applied          " + (D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
-      "output looks BT  " + (D.btLikely ? "yes" : "no") + "   (output delay " + fmt(D.route && D.route.beforeMs) + ")   ctx " + D.ctxRate + " Hz",
+      "high-delay flag  " + (D.btLikely ? "yes" : "no") + " (not route identification)" + "   (output delay " + fmt(D.route && D.route.beforeMs) + ")   ctx " + D.ctxRate + " Hz",
       rtl,
       "recorder         " + (D.recorder || "?") + "   overlaps " + D.overlaps + "   gaps " + D.gaps + " (max " + fmt(D.maxGapMs) + ")",
       "confidence       " + (D.confidence ? "signal " + D.confidence.signal + ", route " + D.confidence.route : "n/a"),
@@ -862,7 +862,7 @@
       "call-mode shift  " + (D.callShift ? "output delay fell " + fmt(D.callShift.shiftMs) + " when the mic opened; residual corrected for it " + fmt(D.callShift.correctedResidualMs) + "   (informational, not applied)" : "n/a"),
       "other peaks      " + (D.alts || "n/a") + "   (candidate alignments relative to the chosen one: beeps matched, strength)",
       "applied          " + (D.appliedTotalMs != null ? "verified total " + D.appliedTotalMs + " ms (session)" : D.appliedMs == null ? (D.held ? "nothing: " + D.held : "nothing") : (D.appliedMs > 0 ? "+" : "") + D.appliedMs + " ms"),
-      "bluetooth guess  " + (D.btLikely ? "yes" : "no") + "   ctx " + D.ctxRate + " Hz  base " + fmt(D.baseLatMs) + "  out " + fmt(D.ctxOutLatMs),
+      "high-delay flag  " + (D.btLikely ? "yes" : "no") + " (not route identification)" + "   ctx " + D.ctxRate + " Hz  base " + fmt(D.baseLatMs) + "  out " + fmt(D.ctxOutLatMs),
       "audio route      " + (D.route ? D.route.state + "   output delay before " + fmt(D.route.beforeMs) + ", mic open " + fmt(D.route.openMs) + ", during " + (D.route.duringMs || []).map(fmt).join(" / ") + ", after " + fmt(D.route.afterMs) + "   biggest change " + fmt(D.route.deltaMs) + "   device-change events " + D.route.eventsBefore + "+" + D.route.eventsDuring : "n/a"),
       "latency hint     " + (wap && actx ? actx._xlLatencyHint + " (requested " + latencyHint + ")" : "standard player") + "\n" +
       "test signal      " + (D.signal || "sweep120") + "   mic request: " + (D.micAsk || "n/a") + (D.workletError ? "   WORKLET ERROR: " + D.workletError : ""),
@@ -918,7 +918,7 @@
   }
   function btBaselineReady() {
     if (capSupported()) return capBaseReady();   // 0.6.11: the capture-timestamp method always compares with the speaker baseline
-    const rl = routeLatMs(); if (rl == null || rl < 130) return true;   // phone speaker / wire: no baseline needed
+    const rl = window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null); if (rl == null || rl < 130) return true;   // phone speaker / wire: no baseline needed
     try { const st = JSON.parse(localStorage.getItem(XLAutoSync.AutoSync.micKey()) || "null"); return !!(st && st.claimMs != null && st.claimMs < 90); } catch (e) { return false; }
   }
   // 0.6.11: Auto-sync's capture-timestamp measurement becomes the verified TOTAL of this route (calibrated mode): the player then holds it whatever Chrome's
@@ -1022,7 +1022,8 @@
   $("calagain").addEventListener("click", () => startCal("auto"));
   $("calundo").addEventListener("click", () => { step2ConfirmButton(false); stepSt(2, "todo", "Undone. Tap Step 2 to measure again."); if (calUndoFn) { const f = calUndoFn; calUndoFn = null; f(); calMsg("Back to what you had before Auto-sync.", "ok"); $("calundo").hidden = true; tlog.event("Auto-sync result undone (user)"); return; } if (calPrev != null) { setOff(calPrev, "auto-sync undo"); calMsg("Back to " + sgn(calPrev) + " ms.", "ok"); $("calundo").hidden = true; } });
   // ---- audio route monitoring (session-only calibration) ----
-  const routeLatMs = () => (window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.audibleLatency != null ? wap.audibleLatency * 1000 : null));
+  // Report browser claim, not verified compensation, as the delay class.
+  const routeLatMs = () => (window.__xlSimOutLat != null ? window.__xlSimOutLat : (wap && wap.claimLatency != null ? wap.claimLatency * 1000 : null));
   let curRoute = null, routePoll = null, routeCand = null;
   function routeMsg(text, undo) {   // undo: a function (restores what was there), or a number (an offset in ms)
     const m = $("routemsg"); m.textContent = text || "";
@@ -1032,12 +1033,13 @@
     let labels = [];
     try { if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) labels = (await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === "audiooutput" && x.label).map((x) => x.label); } catch (e) {}
     const lat = routeLatMs();
-    const sig = XLAutoSync.AutoSync.routeSig(labels, lat);
+    const cls = XLAutoSync.AutoSync.delayClass(lat);
+    const sig = labels.slice().sort().join("|") + "#" + cls;
     // 0.6.8: only a NAMED output is identifiable; "unnamed#bt" would make every speaker, car and headset share one value
     const specific = labels.some((l) => !/^\s*(default|communications|speaker|phone|)\s*$/i.test(l));
     // 0.6.9: id = the names alone (the "#local/#bt" class in sig comes from Chrome's movable claim, so it is not part of an output's identity)
     const id = labels.slice().sort().join("|");
-    return { sig, id, cls: lat == null ? null : lat < 90 ? "local" : "bt", lat, labels, specific };
+    return { sig, id, cls, lat, labels, specific };
   }
   function userSet(v, why) { if ($("calgo")._trialPending) { step2ConfirmButton(false); stepSt(2, "todo", "Manual adjustment — run Step 2 to measure again."); } setOff(v, why || "manual"); if ($("calgo")._confirmPending && !(cal && cal.busy)) step2ConfirmButton(true); }
   // A browser latency-class change is not a physical route change. Detected device changes invalidate the session.
@@ -1048,13 +1050,13 @@
     if (!real && !idChanged) {
       if (prev && prev.sig === r.sig) return;
       // Crossing a latency threshold is not evidence of a different physical output; retain the statistical history.
-      tlog.event(prev ? "browser output delay class changed " + (prev.cls === "bt" ? "high" : prev.cls === "local" ? "low" : "unknown") + " -> " + (r.cls === "bt" ? "high" : r.cls === "local" ? "low" : "unknown") + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms); no device event, " + (wap && wap.mode === "calibrated" ? "verified total " + Math.round(wap.verifiedMs) + " ms HELD" : "automatic mode follows the browser") : "output at start: " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms), timing offset " + curOff() + " ms");
-      if (!prev && r.cls === "bt" && !(wap && wap.mode === "calibrated")) routeMsg("High reported output delay (physical route unknown). Chrome only estimates its delay: fine-tune with + / \u2212 by ear if the drum hits sound doubled, then tap \u201CSounds right\u201D.");
+      tlog.event(prev ? "browser output delay class changed " + prev.cls + " -> " + r.cls + " (reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms); no device event, " + (wap && wap.mode === "calibrated" ? "verified total " + Math.round(wap.verifiedMs) + " ms HELD" : "automatic mode follows the browser") : "output at start: " + r.cls + " delay (physical route unknown; reported " + (r.lat == null ? "?" : Math.round(r.lat)) + " ms), timing offset " + curOff() + " ms");
+      if (!prev && r.cls === "high" && !(wap && wap.mode === "calibrated")) routeMsg("High reported output delay (physical route unknown). Chrome only estimates its delay: fine-tune with + / \u2212 by ear if the drum hits sound doubled, then tap \u201CSounds right\u201D.");
       return;
     }
     // Device events outside the calibration quiet window may mean a new audio link.
     // Do not trust identical output labels or reuse an old vehicle total.
-    tlog.event("REAL route change (" + (real ? "device event" : "output names changed") + "): " + (prev && prev.id ? prev.id : "unnamed") + " -> " + (r.id || "unnamed"));
+    tlog.event("Possible audio route change (" + (real ? "device event" : "output names changed") + "): " + (prev && prev.id ? prev.id : "unnamed") + " -> " + (r.id || "unnamed"));
     if (wap) invalidateSessionCalibration("audio output changed");
     else { step2ConfirmButton(false); closeSyncPopup(); routeMsg("Audio output changed. Run Step 2 again if needed."); }
   }
@@ -1063,7 +1065,7 @@
     setTimeout(() => { if (on) routeChanged(false); }, 3000);
     routePoll = setInterval(() => {      // only watches and logs: the class flips when Bluetooth connects or drops, or when Chrome re-reports the delay
       if (!on) return; const lat = routeLatMs(); if (lat == null || !curRoute) return;
-      const cls = lat < 90 ? "local" : "bt";
+      const cls = XLAutoSync.AutoSync.delayClass(lat);
       if (cls === curRoute.cls) { routeCand = null; return; }
       if (routeCand === cls) { routeCand = null; routeChanged(false); } else routeCand = cls;      // two polls in a row
     }, 2000);

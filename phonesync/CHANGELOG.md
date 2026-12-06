@@ -1,3 +1,9 @@
+## 0.6.41 — audio route reporting and latency investigation
+
+- Report low/high/unknown browser delay instead of guessing Bluetooth from a 90 ms threshold. A high-latency phone speaker is not evidence of a Bluetooth route. Log possible device changes rather than claiming physical identity.
+- Include audio sample rate and browser-reported latency min/median/max in timing logs, separating browser claim from applied compensation. Preserve the existing timing controller, latency estimator, calibration mathematics and conservative Step 1 safety limits.
+- Document Android observations: speaker compensation varied from 62 ms (manual +120–140 ms) to 184–202 ms (manual 0 ms sounded close). Browser buffering or timestamp reporting may vary; acoustic verification is needed to distinguish them. No device-specific offset or automatic reset.
+
 ## 0.6.40 — prevent mixed cached browser assets
 
 - Version all five player script URLs and serve non-audio static assets with no-store/no-cache headers. Audio cache policy is unchanged.

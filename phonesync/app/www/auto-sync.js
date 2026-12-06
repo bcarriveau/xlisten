@@ -391,7 +391,7 @@
       return AutoSync.freshSpeakerClaim({ routeBefore: before, lastRouteAt: w && w.lastRouteChangeAt, now });
     }
     _btRefuse(ms, src) {
-      return "the phone says its sound output is delayed by " + Math.round(ms) + " ms right now (" + (src || "current reading") + "), which looks like Bluetooth or a car. Turn your phone’s Bluetooth off (or unplug from the car) and turn the car radio down, then tap Step 1 again";
+      return "the phone says its sound output is delayed by " + Math.round(ms) + " ms right now (" + (src || "current reading") + "), which exceeds the conservative Step 1 safety limit. High delay can also occur on the built-in speaker; it does not prove Bluetooth is connected. Confirm Bluetooth is off (or unplug from the car), turn the car radio down, and tap Step 1 again. If the report remains high, use manual timing for now";
     }
     async _ensureSpeakerRoute(rt) {
       const allow = this.d.simRoom && this.d.simRoom.micAllowBt;
@@ -464,6 +464,9 @@
       xs.sort((a, b) => a - b);
       return { med: xs[xs.length >> 1], min: xs[0], max: xs[xs.length - 1], n: xs.length };
     }
+    // Delay magnitude is not Bluetooth detection. Keep the legacy profile
+    // key format below for compatibility, but never use it as hardware proof.
+    static delayClass(ms) { return !Number.isFinite(ms) ? "unknown" : ms < 90 ? "low" : "high"; }
     static routeSig(outLabels, latMs) {   // what the output "is", as far as a web page can tell: device names + a coarse latency class
       const cls = latMs == null ? "?" : latMs < 90 ? "local" : "bt";   // two classes only: Chrome's claim for one Bluetooth speaker varies 190-310 ms between runs
       return (outLabels && outLabels.length ? outLabels.slice().sort().join("|") : "unnamed") + "#" + cls;

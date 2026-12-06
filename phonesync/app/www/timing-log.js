@@ -36,7 +36,7 @@
       const f = (v, d) => (v == null ? "-" : (typeof v === "number" ? (d ? v.toFixed(d) : String(Math.round(v))) : String(v)));
       const lines = [];
       if (header) lines.push(header);
-      lines.push("xlisten timing log, last " + Math.round(this.keepMs / 60000) + " min. Columns (ms): t(s) ctx | raw = browser reading now, locked(source), APPLIED = output latency the player compensates (= browser claim in automatic mode, = the verified total in calibrated mode), mode = automatic | calibrated, verified = the held total, browser-claim = what Chrome says now, residual = derived: (verified total + change) - browser claim (in automatic mode = your offset), user = your change on top (engine offset), global = show-wide global_offset_ms, src = latency source | outputLatency baseLatency timestamp-latency | err rate drift ppm | counters steps/ignored/jumps/stalls/resumes/seeks/selfRepairs | page | song");
+      lines.push("xlisten timing log, last " + Math.round(this.keepMs / 60000) + " min. Columns (ms): t(s) ctx | raw = browser reading now, locked(source), APPLIED = output latency the player compensates (= browser claim in automatic mode, = the verified total in calibrated mode), mode = automatic | calibrated, verified = the held total, browser-claim = smoothed browser estimate, residual = derived: (verified total + change) - browser claim (in automatic mode = your offset), user = your change on top (engine offset), global = show-wide global_offset_ms, src = latency source | outputLatency baseLatency timestamp-latency | err rate drift ppm | counters steps/ignored/jumps/stalls/resumes/seeks/selfRepairs | page | song");
       // Summarize the latest uninterrupted configuration, not mixed manual
       // offsets or calibrated/automatic modes. These are internal errors, not acoustics.
       const tail = this.rows[this.rows.length-1];
@@ -55,6 +55,13 @@
           lines.push("Estimated sync summary (latest matching configuration, n="+v.length+", "+f(group[group.length-1].t,1)+"–"+f(tail.t,1)+"s): signed mean "+f(mean,2)+" ms | abs p95 "+f(abs[Math.ceil(.95*abs.length)-1],2)+" ms | jitter SD "+f(sd,2)+" ms | clock uncertainty ±"+f(avg("unc"),2)+" ms | mean sample lag "+f(avg("sampleLag"),2)+" ms | NOT acoustic verification");
         }
       }
+      // Separate the browser API reports from applied compensation and never
+      // infer hardware transport from the magnitude of either number.
+      const playing = this.rows.filter(r=>r.playMode==="playing" && r.st==="running" && Number.isFinite(r.bclaim));
+      if (playing.length) {
+        const range = k => { const v=playing.map(r=>r[k]).filter(Number.isFinite).sort((a,b)=>a-b); return v.length ? f(v[0],1)+"/"+f(v[Math.floor(v.length/2)],1)+"/"+f(v[v.length-1],1) : "-"; };
+        lines.push("Browser latency report min/median/max (playing samples n="+playing.length+", ms): output "+range("out")+" | base "+range("base")+" | timestamp "+range("ts")+" | browser claim "+range("bclaim")+" | applied "+range("claim")+" | physical route unknown");
+      }
       lines.push("ts = paired estimator timestamp; liveTs = separate diagnostic sample; pairAge/span = estimator sample age/read bracket (ms).");
       const evs = this.events.slice(), rows = this.rows.slice(); let i = 0;
       for (const r of rows) {
@@ -66,6 +73,6 @@
       return lines.join("\n");
     }
   }
-  const api = { build: "0.6.40", TimingLog };
+  const api = { build: "0.6.41", TimingLog };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLTimingLog = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
