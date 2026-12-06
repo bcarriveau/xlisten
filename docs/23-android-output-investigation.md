@@ -126,3 +126,7 @@ Review of 0.6.55 first two captures (742.6/734.9 ms, 8/8, SNR 22.4/10.7) shows 7
 ### 0.6.57 — phone speaker idle test
 
 0.6.56 phone speaker with listening active but show player idle: absolute capture loops 19.3/23.5 ms (7/8, 8/8; SNR 34.6/31.7), mean 21.4 ms; pre-probe 24.9 ms, open 24.4, during 25.5/24.4, after 24.4; no device events, max timestamp jump 5 ms. Rejected because fresh playback claim unavailable. The acoustic estimate agrees with automatic timing to about 3.5 ms; no independent lights comparison. New no-adjustment path requires zero manual offset, automatic/unlocked mode, strong pair and all route probes within 10 ms of acoustic total, and either fresh playback claim or second stable late direct probe with show idle. No new calibration held. Idle high-delay correction remains unsupported without a fresh playback claim. Physical retest pending.
+
+### 0.6.57 — phone speaker idle field pass
+
+Retest: listening active, show not playing; absolute capture 23.3/24.3 ms (7/8 and 8/8 bursts, SNR 53.4/48.9 dB), mean 23.8 ms, agreement 1.0 ms. Browser probes before/open/during/after 24.4/24.8/23.8 & 24.7/24.7 ms, maximum route difference 0.6 ms, no device events, timestamp jump 4.6 ms. Fresh playback claim unavailable as expected. Quick returned CONFIRMED / result ok / nothing applied, no baseline used. Field confirmation of idle no-adjustment logic, not an independent acoustic show-sync test. Next validate high-delay auto-application in Android Auto, and Bluetooth separately. No runtime change.
