@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22'
       - run: node test/android-fresh-listen-test.js
-      - run: node test/android-sink-reset-test.js
+      - run: node test/android-media-first-test.js
       - run: node test/latency-hint-default-test.js
       - run: node test/output-delay-report-test.js
       - run: node test/clock-sampling-test.js

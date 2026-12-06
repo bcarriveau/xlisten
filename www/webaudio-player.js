@@ -166,7 +166,7 @@
     reanchor() { this._chk = null; this._resetLat(); }   // a held lock survives: it is only released by a real output change
 
     // ---- lifecycle: call unlock() inside a tap, shutdown() when the listener stops ----------
-    unlock() {
+    unlock(primed = false) {
       const c = this.ctx, el = this.el;
       this._elWanted = !!el;
       this.releaseLock(null); this._storedTried = false; this._firstRead = null;   // a new listening session starts from the stored value for this speaker, or measures afresh
@@ -182,7 +182,9 @@
           this.route = "keepalive";
           this._out = null;                     // ctx.destination
           if (!this._wav) this._wav = keepaliveWavUrl(this.keepaliveLevel);
-          el.srcObject = null; el.src = this._wav; el.loop = true;
+          if (!(primed && el.src === this._wav && el.loop && !el.paused)) {
+            el.srcObject = null; el.src = this._wav; el.loop = true;
+          }
         }
         if (!el._wapBound) {
           // Another app took audio focus, or the system paused us: try to take it back (see recover()).
@@ -747,7 +749,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.6.46";
+  WebAudioPlayer.build = "0.6.47";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

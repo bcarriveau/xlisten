@@ -158,11 +158,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.46"></script>
-<script src="webaudio-player.js?v=0.6.46"></script>
-<script src="calibrate.js?v=0.6.46"></script>
-<script src="auto-sync.js?v=0.6.46"></script>
-<script src="timing-log.js?v=0.6.46"></script>
+<script src="sync-engine.js?v=0.6.47"></script>
+<script src="webaudio-player.js?v=0.6.47"></script>
+<script src="calibrate.js?v=0.6.47"></script>
+<script src="auto-sync.js?v=0.6.47"></script>
+<script src="timing-log.js?v=0.6.47"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -272,7 +272,7 @@
   }
   let lastFile = null;
 
-  // 0.6.46: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.47: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -288,7 +288,8 @@
   const latencyHint = requestedLatencyHint();
   const freshListen = wantWA && isAndroidChrome && route === "keepalive" && latencyHint === "interactive" && qs.get("fresh") !== "0" && !window.__xlSimRoom;
   let freshClose = null, freshEpoch = 0, freshTimer = null;
-  let sinkResetDisabled = qs.get("sinkreset") === "0";
+  const mediaFirst = freshListen && qs.get("prime") !== "0";
+  let primePending = null;
   function closeFreshOutput() {
     if (!wap) return;
     const closing = {done:false, error:null};
@@ -297,7 +298,7 @@
       wap.closeForFreshListen().then(() => { closing.done = true; }, e => { closing.error = String(e); });
     } catch (e) { closing.error = String(e); }
   }
-  function openFreshOutput() {
+  function openFreshOutput(primed = null) {
     if (!freshClose || !freshClose.done) {
       const msg = freshClose && freshClose.error ? "Audio close failed. Reload the page." : "Audio is closing. Tap Listen again.";
       tlog.event("Android fresh Listen: " + msg);
@@ -306,15 +307,17 @@
     }
     try {
       const previousElement = el;
-      el = createPlaybackElement();
+      el = primed ? primed.el : createPlaybackElement();
       bindPlaybackElement(el);
       if (previousElement === el) throw Error("audio element was reused");
       // MediaSession belongs to the document; clear its old metadata, not its action handlers.
       try { if (navigator.mediaSession) { navigator.mediaSession.playbackState = "none"; navigator.mediaSession.metadata = null; } } catch (_) {}
       lastFile = null;
-      makeWap(); client.setAudio(wap);
+      makeWap();
+      if (primed) wap._wav = primed.url; // transfer the already playing keepalive, no reload
+      client.setAudio(wap);
       $("latencyactive").textContent = actx._xlLatencyHint + " (requested " + latencyHint + ")";
-      tlog.event("Android fresh Listen: new context AND HTML audio element created in tap; previous close completed");
+      tlog.event(primed ? "Android media first: new context created after element playback; previous close completed" : "Android fresh Listen: new context AND HTML audio element created in tap; previous close completed");
       freshClose = null;
       return true;
     } catch (e) {
@@ -593,7 +596,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.46";
+  const build = "0.6.47";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -626,6 +629,7 @@
   $("tlogd").addEventListener("toggle", () => { if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader()); });
   // 0.6.7: new AudioContext without a page refresh (a refresh used to be the only way to get a fresh audio clock / output reading).
   function resetAudioClock(quiet) {
+    if (primePending) stopListening();
     if (!wap) { $("tlogmsg").textContent = "Only the Web Audio player has an audio clock to reset."; return; }
     if (cal && cal.busy) return;
     if (freshListen) {
@@ -668,8 +672,8 @@
   if ("mediaSession" in navigator) {
     const act = (n, f) => { try { navigator.mediaSession.setActionHandler(n, f); } catch (e) {} };
     act("play", () => { if (!on) startListening(); else { if (wap) wap.recover(); client.kick(); } });
-    act("pause", () => { if (on) stopListening(); });
-    act("stop", () => { if (on) stopListening(); });
+    act("pause", () => { if (on || primePending) stopListening(); });
+    act("stop", () => { if (on || primePending) stopListening(); });
   }
 
   // A 0.1 s silent WAV, played inside the tap, unlocks this <audio> element on
@@ -689,47 +693,63 @@
     try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
   }
 
-  // Android-only output reset before the show connection. No microphone or device selection.
-  async function cycleDefaultSink(c, active, log, timeoutMs = 1500) {
-    const isDefault = () => c.sinkId === "" || c.sinkId === "default";
-    if (typeof c.setSinkId !== "function") { log("Android sink reset: unsupported (normal output retained)"); return "skip"; }
-    if (!isDefault()) { log("Android sink reset: unexpected initial sink; skipped"); return "skip"; }
-    async function change(value) {
-      let timer;
-      try {
-        await Promise.race([
-          Promise.resolve(c.setSinkId(value)),
-          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("sink operation timed out")), timeoutMs); })
-        ]);
-      } finally { clearTimeout(timer); }
-    }
-    if (!active()) return "cancelled";
-    try { await change({type:"none"}); }
-    catch (e) {
-      if (!active()) return "cancelled";
-      log("Android sink reset: silent switch failed: " + String(e));
-      // A timed-out operation could still complete later; do not start playback on it.
-      return isDefault() && !String(e).includes("sink operation timed out") ? "skip" : "failed";
-    }
-    if (!active()) return "cancelled";
-    log("Android sink reset: silent switch completed");
-    try { await change(""); }
-    catch (e) { if (!active()) return "cancelled"; log("Android sink reset: default restore failed: " + String(e)); return "failed"; }
-    if (!active()) return "cancelled";
-    if (!isDefault()) { log("Android sink reset: default output not confirmed"); return "failed"; }
-    log("Android sink reset: default output restored");
-    return "ok";
+  // Media element is played in the actual user tap, before creating/resuming Web Audio.
+  // Wait for playback plus a short settling interval; never treat this as measured latency.
+  async function primeMediaElement(a, active, log, settleMs = 500, timeoutMs = 1500) {
+    let timer;
+    try {
+      const started = a.play();
+      await Promise.race([Promise.resolve(started), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error("media play timed out")), timeoutMs);
+      })]);
+    } catch (e) {
+      if (active()) log("Android media first: play failed: " + String(e));
+      return false;
+    } finally { clearTimeout(timer); }
+    if (!active()) return false;
+    log("Android media first: element play resolved; waiting for output");
+    await new Promise(resolve => setTimeout(resolve, settleMs));
+    if (!active()) return false;
+    const ready = !a.paused && Number.isFinite(a.currentTime) && a.currentTime > 0;
+    log("Android media first: element " + (ready ? "playing" : "not advancing") + ", time " + a.currentTime);
+    return ready;
   }
-
-  function startListening() {
-    if (cal && cal.busy) { calMsg("Cancel calibration first, then start listening.", "warn"); return; }
-    if (freshListen && wap && !openFreshOutput()) return;
+  function disposePrime(q) {
+    try { q.el.pause(); q.el.removeAttribute("src"); q.el.load(); } catch (_) {}
+    try { URL.revokeObjectURL(q.url); } catch (_) {}
+  }
+  function startMediaFirst() {
+    const a = createPlaybackElement();
+    const url = keepaliveWavUrl(parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10));
+    const q = {el:a,url}; primePending = q;
+    a.src = url; a.loop = true;
+    $("go").classList.add("on"); $("go").innerHTML = "Starting<br><small>tap to stop</small>";
+    tlog.event("Android media first: play element in Listen tap before creating context");
+    primeMediaElement(a, () => primePending === q, msg => tlog.event(msg)).then(ready => {
+      if (primePending !== q) return;
+      primePending = null;
+      if (!ready) { disposePrime(q); tlog.event("Android media first: fallback to ordinary startup"); }
+      startListening(ready ? q : false);
+    });
+  }
+  function startListening(primed = null) {
+    if (primePending || on) return;
+    if (cal && cal.busy) { if (primed) disposePrime(primed); calMsg("Cancel calibration first, then start listening.", "warn"); return; }
+    if (mediaFirst && wap && primed === null && freshClose && freshClose.done) {
+      startMediaFirst(); return;
+    }
+    if (freshListen && wap && !openFreshOutput(primed || null)) {
+      if (primed) disposePrime(primed);
+      $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
+      return;
+    }
+    if (primed && (!wap || wap.el !== primed.el)) disposePrime(primed);
     const epoch = ++freshEpoch;
     on = true; lastS = null; renderPlayback(null); startRouteWatch(); startTimingLog(); $("go").classList.add("on"); $("go").innerHTML = "Listening<br><small>tap to stop</small>";
     if (freshListen && wap) try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (_) {}
     // Everything that needs the tap's user activation is started synchronously, first.
     if (wap) {
-      const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
+      const u = wap.unlock(!!primed);   // keep a successfully primed element playing without reloading
       try { const b = actx.createBuffer(1, 1, 22050), n = actx.createBufferSource(); n.buffer = b; n.connect(actx.destination); n.start(); } catch (e) {}
       u.catch(() => {});
       // Do not restore a vehicle timing value from a previous listening session.
@@ -744,34 +764,11 @@
     if (freshListen && wap) {
       const player = wap, context = actx;
       audioSnapshot("Android fresh Listen: after unlock", context, el);
-      const active = () => on && epoch === freshEpoch && wap === player && actx === context;
-      const begin = () => {
-        if (!active()) return;
+      freshTimer = setTimeout(() => {
         freshTimer = null;
-        client.start(); client.kick();
-      };
-      freshTimer = setTimeout(async () => {
-        if (!active()) return;
+        if (!on || epoch !== freshEpoch || wap !== player || actx !== context) return;
         audioSnapshot("Android fresh Listen: after 1 s warm-up", context, el);
-        if (sinkResetDisabled) { tlog.event("Android sink reset: disabled"); begin(); return; }
-        if (!window.isSecureContext) { tlog.event("Android sink reset: secure context required"); begin(); return; }
-        const result = await cycleDefaultSink(context, active, msg => tlog.event(msg));
-        if (!active() || result === "cancelled") return;
-        if (result === "failed") {
-          // Close the possibly late-changing sink; a new Listen creates a normal default context.
-          sinkResetDisabled = true;
-          stopListening();
-          $("playlabel").textContent = "Audio output reset failed. Tap Listen again.";
-          tlog.event("Android sink reset: stopped safely; next Listen uses normal output");
-          return;
-        }
-        if (result !== "ok") { begin(); return; }
-        audioSnapshot("Android sink reset: immediately after default restore", context, el);
-        freshTimer = setTimeout(() => {
-          if (!active()) return;
-          audioSnapshot("Android sink reset: after 1 s settling", context, el);
-          begin();
-        }, 1000);
+        client.start(); client.kick();
       }, 1000);
       keepAwake();
     } else { client.start(); client.kick(); keepAwake(); }
@@ -799,6 +796,11 @@
     } catch (e) { ka = null; }
   }
   function stopListening() {
+    if (primePending) {
+      const q = primePending; primePending = null; disposePrime(q);
+      $("go").classList.remove("on"); $("go").innerHTML = "Tap to<br>listen";
+      tlog.event("Android media first: cancelled before context creation"); return;
+    }
     ++freshEpoch; clearTimeout(freshTimer); freshTimer = null;
     ++restoreAttempt; $("restoreaudio").hidden = true;
     if (cal && cal.busy) cal.abort();
@@ -810,7 +812,7 @@
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
-  $("go").addEventListener("click", () => { on ? stopListening() : startListening(); });
+  $("go").addEventListener("click", () => { (on || primePending) ? stopListening() : startListening(); });
   function bindPlaybackElement(a) {
     for (const ev of ["progress","loadedmetadata","canplay","playing","waiting","seeking","seeked","pause","emptied","timeupdate"]) {
       a.addEventListener(ev, () => { if (a === el && !wap && on) renderPlayback(lastS); });
@@ -1095,7 +1097,7 @@
   }
   $("calredo1").addEventListener("click", (e) => { e.preventDefault(); startCal("mic"); });
   function startCal(mode, fell) {
-    if (restoringAudio) return;
+    if (restoringAudio || primePending) return;
     $("restoreaudio").hidden = true;
     if (cal && cal.busy) { cal.abort(); return; }
     if (vehicleTest) { stopVehicleAudio("calibration requested"); }

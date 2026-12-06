@@ -1,3 +1,7 @@
+## 0.6.47 — experimental Android media-element-first startup
+
+- Remove failed silent/default sink switching from 0.6.46. On Android Chrome interactive keepalive fresh startup, start the replacement HTML audio element in the Listen tap, wait for its play promise and 500 ms of settling, then create/resume Web Audio using that same element and existing keepalive URL without resetting its source. No offset changes. Bounded play timeout (1.5 s) falls back to ordinary startup; Stop cancels pending startup. `?prime=0` is the 0.6.45 fresh-chain control; `?fresh=0` remains the suspend/resume control. No change to Firefox/Apple playback paths. Physical verification pending.
+
 ## 0.6.46 — experimental Android output sink reset
 
 - Android Chrome interactive Web Audio keepalive only: after fresh-context warm-up, try `AudioContext.setSinkId({type:"none"})` then `setSinkId("")` before connecting to the show, then settle one second. Log transitions and latency. Unsupported/denied silent switch with confirmed default output falls through; timeout or failed default restore closes the context and disables the experiment for this tab. Next Listen uses normal output. No microphone/device selection prompt requested. `?sinkreset=0` restores 0.6.45 startup; `?fresh=0` remains the suspend/resume control. No estimator or Apple/Firefox behavior change. Physical verification pending.
