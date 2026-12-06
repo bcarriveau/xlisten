@@ -1,3 +1,7 @@
+## 0.6.53 — One-step calibration research diagnostics
+
+- Log absolute capture-timestamp loop, graph-clock loop, measured microphone track latency stats (where exposed), graph loop minus input stats, and existing baseline for each Web Audio chirp. Diagnostic only: no calibration thresholds, playback engine, baseline requirement or visitor workflow changes.
+
 ## 0.6.52 — Firefox Auto-sync applies reliable measurements immediately
 
 - Android Firefox Web Audio: a matching speaker baseline, two clean AudioWorklet acoustic totals within 15 ms, stable before/during/after output readings and no device events allow Step 2 to apply the measured total automatically, with existing confirm and Undo. No extra Try tap for reliable measurements. Keep explicit trial for uncertain results. No playback or Chrome/Apple calibration changes. Physical verification pending.

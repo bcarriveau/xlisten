@@ -31,3 +31,12 @@ console.log("Android Firefox automatic engine, migration and calibration latency
  assert.equal(pick([mk(281),mk(282)],rt,{processing:true}),null);
  assert(p.includes("R.legacyAutoApplied"));
 }
+
+{
+  const track = stats => ({getAudioTracks:()=>[{stats}]});
+  assert.equal(AutoSync.captureInputStats(null),null);
+  assert.equal(AutoSync.captureInputStats(track({})),null);
+  assert.equal(AutoSync.captureInputStats(track({latency:12,averageLatency:NaN})),null);
+  assert.deepEqual(AutoSync.captureInputStats(track({latency:12.34,averageLatency:15.67,totalFrames:48000})),{latency:12.3,averageLatency:15.7,totalFrames:48000});
+  assert.equal(AutoSync.captureInputStats({getAudioTracks(){throw Error("unsupported");}}),null);
+}

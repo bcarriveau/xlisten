@@ -663,6 +663,19 @@
     // Firefox has no capture timestamps here. A matched phone-speaker baseline and
     // two independently clean graph-clock loops can still establish a reversible total.
     // Keep weaker/uncertain measurements on the existing explicit trial path.
+    // Diagnostic only: measured input latency (milliseconds, not getSettings().latency).
+    // This is not yet validated against the Web Audio recorder's clock or physical output.
+    static captureInputStats(stream) {
+      try {
+        const track = stream && stream.getAudioTracks && stream.getAudioTracks()[0], s = track && track.stats;
+        if (!s || !Number.isFinite(s.latency) || !Number.isFinite(s.averageLatency)) return null;
+        const out = {};
+        for (const k of ["latency","averageLatency","minimumLatency","maximumLatency","totalFrames","deliveredFrames","totalFramesDuration","deliveredFramesDuration"]) {
+          const v = s[k]; if (Number.isFinite(v)) out[k] = Math.round(v * 10) / 10;
+        }
+        return out;
+      } catch (_) { return null; }
+    }
     static legacyVerifiedCandidate(results, rt, mic) {
       if (!rt || !rt.verifiable || rt.changed || rt.trackLost || rt.eventsBefore || rt.eventsDuring || !mic || mic.processing || results.some(r=>r.error)) return null;
       const steady = p => p && p.n >= 5 && Number.isFinite(p.med) && Number.isFinite(p.max-p.min) && p.max-p.min <= 20;
@@ -949,6 +962,17 @@
         const m = XL.locateTrain(a.samples, fs, train, { searchLo: Math.max(0, claimIdx + win.loMs / 1000 * fs), searchHi: claimIdx + win.hiMs / 1000 * fs });
         A.detect = m.ok ? "heard" : (m.ambiguous || m.delayStep ? "heard, rejected" : "not detected");
         A.measure = { delayStep: m.delayStep ? m.delayStepMs : null, alts: m.alts, rivalRatio: m.rivalRatio, nBursts: m.nBursts, trainZ: m.trainZ, spreadMs: m.spreadMs, snrDb: m.snrDb, skewPpm: m.skewPpm, peak: m.peak };
+        // Compare the raw estimators without influencing calibration decisions or playback.
+        // Capture timestamps may contain platform bias. Input stats may not include the
+        // entire graph delivery delay; neither is a proven absolute output measurement.
+        if (!d.simRoom && startedCtx != null) {
+          const stats = AutoSync.captureInputStats(mic.stream);
+          const graph = m.ok ? (a.t0 + m.lagSamples / fs - startedCtx) * 1000 : null;
+          const capture = A.capTs && A.capTs.available ? A.capTs.loopStartMs : null;
+          const fmt = v => Number.isFinite(v) ? v.toFixed(1) : "n/a";
+          const candidate = stats && stats.totalFrames > 0 && stats.averageLatency > 0 && Number.isFinite(graph) ? graph - stats.averageLatency : null;
+          this._log("One-step diagnostics (not applied; " + train.name + "): absolute capture loop " + fmt(capture) + " ms; graph loop " + fmt(graph) + " ms; graph minus capture " + fmt(Number.isFinite(graph) && Number.isFinite(capture) ? graph-capture : null) + " ms; mic track stats " + (stats ? JSON.stringify(stats) : "unavailable") + "; graph minus average input latency " + fmt(candidate) + " ms; existing baseline " + fmt(lat.ms) + " ms (" + lat.source + ")");
+        }
         if (capFlow) {   // 0.6.11: the capture-timestamp loop (scheduled start -> heard, by capture time) is the measurement; the graph-clock detector is the cross-check
           const ct = A.capTs && A.capTs.available ? A.capTs : null;
           A.capFlow = true; A.capLoopMs = ct && ct.loopStartMs != null ? ct.loopStartMs : null; A.capBursts = ct ? ct.nBursts : null; A.capSnrDb = ct ? ct.snrDb : null;
