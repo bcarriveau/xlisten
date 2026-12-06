@@ -16,3 +16,18 @@ const a=new AutoSync({preferReportedLatency:true});a.ctx=c;assert.equal(a._rawOu
 c.outputLatency=undefined;assert(Math.abs(a._rawOutLatencySec())<.02);
 assert(p.includes("preferReportedLatency: isAndroidFirefox"));
 console.log("Android Firefox automatic engine, migration and calibration latency source: PASS");
+
+{
+ const s={med:298,min:298,max:298,n:10}, rt={verifiable:true,before:s,open:s,after:s,eventsBefore:0,eventsDuring:0};
+ const mk=total=>({engine:"webaudio",recKind:"worklet",lInSource:"measured",legacyBaselineOk:true,level:"ok",score:4,gaps:0,measure:{nBursts:8,trainZ:100,spreadMs:1},loopMs:total+34,lInMs:34,latMedMs:298,latMinMs:298,latMaxMs:298});
+ const m={processing:false}, pick=(xs,route=rt,mic=m)=>AutoSync.legacyVerifiedCandidate(xs,route,mic);
+ assert.equal(pick([mk(279),mk(283)]).totalMs,281);
+ assert.equal(pick([mk(281),mk(310)]),null);
+ assert.equal(pick([mk(281)]),null);
+ assert.equal(pick([mk(281),{...mk(282),legacyBaselineOk:false}]),null);
+ assert.equal(pick([mk(281),{...mk(282),gaps:1}]),null);
+ assert.equal(pick([mk(281),mk(282)],{...rt,eventsDuring:1}),null);
+ assert.equal(pick([mk(281),mk(282)],{...rt,after:{...s,med:15}}),null);
+ assert.equal(pick([mk(281),mk(282)],rt,{processing:true}),null);
+ assert(p.includes("R.legacyAutoApplied"));
+}

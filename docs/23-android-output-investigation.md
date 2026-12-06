@@ -82,3 +82,7 @@ Bill reports Firefox rejected a 298 ms residual on the same Bluetooth speaker wh
 ### 0.6.51 physical verification — Android Firefox Bluetooth (2026-12-06)
 
 On Bill's Android 17 / Firefox 159 phone, 0.6.51 selected Web Audio keepalive with playback hint. During calibration and subsequent playback the reported output latency held at 298 ms, base 0 ms, and projected timestamp near 0 ms. Acoustic trial held 281 ms total (17 ms below the automatic estimate); playback log showed 14.87 ms internal p95 and 7.25 ms jitter SD over 14 playing samples, not independent acoustic error. After being asked to refresh and tap Listen without calibration or Bluetooth cycling, Bill reported “Synced”. This supports automatic Bluetooth sync on this tested phone/speaker, not universal device compatibility. Stop/start, other output routes and Android Auto still need separate validation. Preserve the Firefox-specific reported-latency preference; Chrome and Apple paths remain unchanged.
+
+## 0.6.52 — Firefox Step 2 automatic application
+
+User requests the same successful Step 2 flow as Chrome instead of an additional Try tap. Apply verified total directly when two clean legacy acoustic loops minus matched speaker baseline agree within 15 ms and the route is stable; retain manual trial for less certain results, Undo and session-only lifetime. No automatic playback changes. Physical UI verification pending.

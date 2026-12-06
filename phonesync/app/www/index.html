@@ -79,7 +79,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.51</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.52</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -184,11 +184,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.51"></script>
-<script src="webaudio-player.js?v=0.6.51"></script>
-<script src="calibrate.js?v=0.6.51"></script>
-<script src="auto-sync.js?v=0.6.51"></script>
-<script src="timing-log.js?v=0.6.51"></script>
+<script src="sync-engine.js?v=0.6.52"></script>
+<script src="webaudio-player.js?v=0.6.52"></script>
+<script src="calibrate.js?v=0.6.52"></script>
+<script src="auto-sync.js?v=0.6.52"></script>
+<script src="timing-log.js?v=0.6.52"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -299,7 +299,7 @@
   }
   let lastFile = null;
 
-  // 0.6.51: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.52: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -612,7 +612,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.51";
+  const build = "0.6.52";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -882,6 +882,10 @@
     if (R.noAutoApply) { $("calmsg").className = "hint warn"; $("calmsg").textContent = why + "."; return; }
     if (R.needMicCal) { $("calmsg").className = "hint warn"; $("calmsg").textContent = "Heard the beeps " + Math.round(R.rawMs) + " ms late, but I can\u2019t tell how much of that is this phone\u2019s microphone (on Android it can be 100\u2013300 ms). Nothing was changed. Do Step 1 above first (Bluetooth off, measure this phone), or tune by ear with the + and \u2212 buttons."; return; }
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = (R.detection === "not detected" ? "Beeps NOT DETECTED by the microphone (" + why + "). Turn the volume up, hold the phone near the speaker, try somewhere quieter." : R.detection === "heard" ? "Beeps heard, but the MEASUREMENT WAS REJECTED (" + why + ")." : "Couldn\u2019t measure it reliably (" + why + ").") + " Nothing was changed."; return; }
+    if (R.ok && R.legacyAutoApplied && R.applied) {
+      calUndoFn = R.undo; $("calundo").hidden = !R.undo;
+      calMsg("Measured " + R.appliedTotalMs + " ms total delay. Timing adjusted automatically. Check against the lights, then confirm synchronization. Undo restores the previous timing.", "ok"); return;
+    }
     if (R.ok && R.legacyRouteTrial && R.advisory) { calMsg("Measured " + (Number.isFinite(R.legacyTrialTotalMs) ? R.legacyTrialTotalMs + " ms total delay" : sgn(R.suggestedMs) + " ms correction") + " with agreeing readings. Nothing changed. Try the measured timing and confirm by ear.", "warn"); return; }
     if (R.advisory && timingAlreadyClose(R)) { calMsg("Already in sync — no adjustment needed (measured " + sgn(Math.round(R.measuredMs)) + " ms). Check against the lights.", "ok"); $("calact").hidden = false; return; }
     if (R.advisory) {   // 0.6.7: Auto-sync only measures; the timing is never changed by it
@@ -990,11 +994,11 @@
   // claim does. Session only, even after confirmation. Returns an undo function.
   function applyMeasuredTotal(total, meta) {
     const prev = wap.mode === "calibrated" ? { total: wap.verifiedMs, delta: curOff(), id: calRouteId } : { total: null, delta: curOff() }, was = curOff();
-    wap.setVerifiedMs(total, "Auto-sync measured " + Math.round(meta.measuredMs) + " ms, Chrome said " + (meta.preClaimMs == null ? "?" : Math.round(meta.preClaimMs)) + " ms");
+    wap.setVerifiedMs(total, "Auto-sync measured " + Math.round(meta.measuredMs) + " ms, " + (isAndroidFirefox ? "Firefox" : "Chrome") + " said " + (meta.preClaimMs == null ? "?" : Math.round(meta.preClaimMs)) + " ms");
     setOff(0, "Auto-sync: measured total held as the verified total");
     // No persistent vehicle fingerprint: the calibrated total belongs to this session.
     routeNow().then((r) => { curRoute = r; if (wap && wap.mode === "calibrated") calRouteId = r.id; }).catch(() => {});
-    tlog.event("Auto-sync set the verified total to " + total + " ms (measured " + Math.round(meta.measuredMs) + ", Chrome's claim before the mic " + (meta.preClaimMs == null ? "n/a" : Math.round(meta.preClaimMs)) + ", after the mic " + (meta.postClaimMs == null ? "n/a" : Math.round(meta.postClaimMs)) + ", difference " + (meta.diffMs == null ? "n/a" : Math.round(meta.diffMs)) + "); session only; repeat Step 2 after refresh or reconnect");
+    tlog.event("Auto-sync set the verified total to " + total + " ms (measured " + Math.round(meta.measuredMs) + ", " + (isAndroidFirefox ? "Firefox" : "Chrome") + "'s claim before the mic " + (meta.preClaimMs == null ? "n/a" : Math.round(meta.preClaimMs)) + ", after the mic " + (meta.postClaimMs == null ? "n/a" : Math.round(meta.postClaimMs)) + ", difference " + (meta.diffMs == null ? "n/a" : Math.round(meta.diffMs)) + "); session only; repeat Step 2 after refresh or reconnect");
     return () => undoCal(prev, was);
   }
   // ---- 0.6.12: the guided two-step Auto-sync UI.  Each step: instruction, one button, a status line (not done / running / done / problem).
@@ -1024,7 +1028,7 @@
     if (R.error === "cancelled") return stepSt(2, "todo", "Cancelled.");
     const dec = R.capDecision;
     if (timingAlreadyClose(R)) { stepSt(2, "ok", "Already in sync — no adjustment needed. Check against the lights."); step2ConfirmButton(true); return; }
-    if (R.applied && R.ok && !R.error && dec) { stepSt(2, "ok", "Timing adjusted — " + Math.round(R.appliedTotalMs) + " ms. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
+    if (R.applied && R.ok && !R.error && (dec || R.legacyAutoApplied)) { stepSt(2, "ok", "Timing adjusted — " + Math.round(R.appliedTotalMs) + " ms. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
     if (R.confirmed && R.ok && !R.error) { stepSt(2, "ok", "Timing already close. Check against the lights. Repeat Step 2 after refresh or reconnect."); step2ConfirmButton(true); return; }
     if (R.applied && R.ok && !R.error) { stepSt(2, "ok", "Timing adjusted."); step2ConfirmButton(true); return; }
     if (R.ok && R.legacyRouteTrial && R.advisory && Number.isFinite(R.suggestedMs)) {

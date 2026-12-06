@@ -616,7 +616,13 @@
             R.ok = false; R.level = "low"; R.heldMs = R.offsetMs; R.offsetMs = null; R.applied = false; R.reasons.unshift("the player switched sound engine during the test, so the result would be saved for the wrong one");
           } else {
             R.previousOffsetMs = this.d.getOffsetMs();
-            if (R.legacyRouteTrial || (this.d.legacyRouteTrial && this.d.wap && mode === "own" && src === "measured" && !R.noCorrection && Number.isFinite(R.engineClaimMs) && R.engineClaimMs + R.measuredMs >= 0 && R.engineClaimMs + R.measuredMs <= 700)) {
+            const autoTotal = this.d.legacyRouteTrial && this.d.wap && mode === "own" && typeof this.d.applyVerified === "function" ? AutoSync.legacyVerifiedCandidate(results, rt, mic) : null;
+            if (autoTotal) {
+              const u = this.d.applyVerified(autoTotal.totalMs, { measuredMs: autoTotal.totalMs, preClaimMs: rt.before.med, postClaimMs: rt.after.med, diffMs: autoTotal.totalMs - rt.after.med });
+              R.undo = typeof u === "function" ? u : null; R.applied = true; R.advisory = false; R.appliedTotalMs = autoTotal.totalMs; R.legacyAutoApplied = true;
+              R.debug.appliedMs = null; R.debug.appliedTotalMs = autoTotal.totalMs;
+              this._log("Firefox legacy Auto-sync: two clean acoustic totals " + autoTotal.readings.map(x=>x.toFixed(1)).join(" / ") + " ms; APPLIED " + autoTotal.totalMs + " ms as session verified total");
+            } else if (R.legacyRouteTrial || (this.d.legacyRouteTrial && this.d.wap && mode === "own" && src === "measured" && !R.noCorrection && Number.isFinite(R.engineClaimMs) && R.engineClaimMs + R.measuredMs >= 0 && R.engineClaimMs + R.measuredMs <= 700)) {
               R.legacyRouteTrial = true;
               R.advisory = true; R.suggestedMs = R.offsetMs; R.applied = false; R.debug.appliedMs = null; R.debug.advisory = true;
               if (this.d.wap && Number.isFinite(R.engineClaimMs)) R.legacyTrialTotalMs = Math.round(R.engineClaimMs + R.measuredMs);
@@ -653,6 +659,22 @@
     }
     _trace(n) { try { if (this.d.trace) this.d.trace(n); } catch (e) {} }
     _closeMic(mic) { if (mic) mic.closing = true; this._trace("mic-closed"); stopMicStream(mic && mic.stream); }
+
+    // Firefox has no capture timestamps here. A matched phone-speaker baseline and
+    // two independently clean graph-clock loops can still establish a reversible total.
+    // Keep weaker/uncertain measurements on the existing explicit trial path.
+    static legacyVerifiedCandidate(results, rt, mic) {
+      if (!rt || !rt.verifiable || rt.changed || rt.trackLost || rt.eventsBefore || rt.eventsDuring || !mic || mic.processing || results.some(r=>r.error)) return null;
+      const steady = p => p && p.n >= 5 && Number.isFinite(p.med) && Number.isFinite(p.max-p.min) && p.max-p.min <= 20;
+      if (![rt.before,rt.open,rt.after].every(steady) || Math.abs(rt.before.med-rt.after.med)>20 || Math.abs(rt.before.med-rt.open.med)>20) return null;
+      const good = results.filter(r => r.engine === "webaudio" && r.recKind === "worklet" && r.lInSource === "measured" && r.legacyBaselineOk && r.level !== "low" && r.score >= 4 && r.gaps === 0 && r.measure && r.measure.nBursts >= 7 && r.measure.trainZ >= 24 && Number.isFinite(r.measure.spreadMs) && r.measure.spreadMs <= 4 && Number.isFinite(r.loopMs) && Number.isFinite(r.lInMs) && Number.isFinite(r.latMedMs) && Math.abs(r.latMedMs-rt.before.med)<=20 && Number.isFinite(r.latMaxMs-r.latMinMs) && r.latMaxMs-r.latMinMs<=20)
+        .map(r=>r.loopMs-r.lInMs).filter(v=>v>=0 && v<=700);
+      let pair=null;
+      for(let i=0;i<good.length;i++) for(let j=i+1;j<good.length;j++) {
+        const d=Math.abs(good[i]-good[j]); if(!pair || d<pair.d) pair={a:good[i],b:good[j],d};
+      }
+      return pair && pair.d<=15 ? {totalMs:Math.round((pair.a+pair.b)/2),readings:[pair.a,pair.b]} : null;
+    }
 
     // Two readings that agree (within 30 ms) are required.  Take the closest agreeing pair.
     _combine(results, agreeMs) {
@@ -942,6 +964,7 @@
         A.engineClaimMs = A.outLatMs || 0; A.loopMs = raw + A.engineClaimMs;   // loop = scheduled start -> heard by the microphone
         if (capCtx && capCtx.ca.ok && A.capTs) A.capTs.graphMinusCaptureMs = capCtx.gw(a.t0 + m.lagSamples / fs) - capCtx.ca.perf;   // needs the primary detection
         A.btLikely = (A.outLatMs || 0) >= 90 || !!(mic && mic.btOut) || !!(d.simRoom && d.simRoom.btOut);
+        A.legacyBaselineOk = lat.source === "measured" && Number.isFinite(lat.baseClaimMs) && lat.baseClaimMs < 90;
         const dec = XL.decideOwn(Object.assign({ rawMs: raw }, m), micMode ? { lInMs: 0, lInSource: "measured", btLikely: true, minMs: -50, maxMs: 700 }
           : { lInMs: lIn, lInUncMs: lat.uncMs, lInSource: lat.source, btLikely: A.btLikely, claimMs: Math.max(A.outLatMs || 0, A.latMedMs || 0), allowBt: !!(d.simRoom && d.simRoom.allowBt), baselineOk: lat.source === "measured" && lat.baseClaimMs != null && lat.baseClaimMs < 90, legacyRouteTrial: !!d.legacyRouteTrial && A.recKind === "worklet", deadMs: (lat.source === "measured" || lat.source === "sim") ? 15 : 30 });
         if (this._baselineNote && !micMode) dec.reasons.push(this._baselineNote);
