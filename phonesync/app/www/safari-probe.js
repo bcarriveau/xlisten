@@ -5,6 +5,8 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function snapshot(ctx,nav,now){
  const out={atMs:now(),state:ctx.state,contextTime:ctx.currentTime,sampleRate:ctx.sampleRate,baseLatencyMs:Number.isFinite(ctx.baseLatency)?ctx.baseLatency*1000:null,outputLatencyMs:Number.isFinite(ctx.outputLatency)?ctx.outputLatency*1000:null,session:nav.audioSession?{type:nav.audioSession.type,state:nav.audioSession.state}:null};
  try{if(typeof ctx.getOutputTimestamp==="function"){const t=ctx.getOutputTimestamp();out.outputTimestamp={contextTime:t.contextTime,performanceTime:t.performanceTime};}}catch(e){out.timestampError=String(e);}
+ out.outputLatencyValid=Number.isFinite(out.outputLatencyMs)&&out.outputLatencyMs>=0&&out.outputLatencyMs<=2000&&out.contextTime>0;
+ if(out.outputTimestamp&&out.outputTimestamp.performanceTime>0)out.timestampLatencyMs=(out.contextTime-out.outputTimestamp.contextTime)*1000-(out.atMs-out.outputTimestamp.performanceTime);
  return out;
 }
 function timestampSummary(frames,nowOrigin){
@@ -30,6 +32,8 @@ function workerProbe(track){
 async function run(deps,mode,report){
  const {ctx,nav,now,A,X}=deps, result={mode,ua:nav.userAgent,secure:deps.secure,features:{audioSession:!!nav.audioSession,outputLatency:"outputLatency" in ctx,outputTimestamp:typeof ctx.getOutputTimestamp==="function",worklet:!!ctx.audioWorklet,mainProcessor:deps.mainProcessor},phases:[],events:[],graphLoop:null,worker:null,mainCapture:null};
  let stream,rec,cap,source,workerPromise,listener;
+ result.samples=[];result.options=deps.options||{};result.contextCreated=snapshot(ctx,nav,now);
+ const timer=setInterval(()=>{if(result.samples.length<1800)result.samples.push(snapshot(ctx,nav,now));},100);
  const phase=async(label)=>{result.phases.push({label,...snapshot(ctx,nav,now)});report(result,label);};
  const session=type=>{try{if(nav.audioSession)nav.audioSession.type=type;}catch(e){result.events.push({sessionError:String(e)});}};
  const tone=async(label,train)=>{await phase(label);source=ctx.createBufferSource();const b=ctx.createBuffer(1,train.samples.length,ctx.sampleRate);b.copyToChannel(train.samples,0);source.buffer=b;const g=ctx.createGain();g.gain.value=.45;source.connect(g);g.connect(ctx.destination);const start=ctx.currentTime+.15;source.start(start);try{await deps.wait((train.samples.length/ctx.sampleRate+.4)*1000);}finally{try{source.stop();}catch(_){}source.disconnect();g.disconnect();source=null;}return start;};
@@ -37,11 +41,13 @@ async function run(deps,mode,report){
  const check={samples:X.makeChirp(ctx.sampleRate,{f0:400,f1:3000,chirpSec:.5})};
  try{
   listener=()=>result.events.push({devicechange:now()});if(nav.mediaDevices.addEventListener)nav.mediaDevices.addEventListener("devicechange",listener);
-  session("playback");await ctx.resume();await tone("Before microphone: listen for sweep",check);
+  session("playback");await ctx.resume();await tone("Before microphone: listen for sweep",check);await deps.wait(800);await phase("Playback settled");
+  if(mode==="playback-only"){await tone("Playback-only test train",X.makeQuickTrain(ctx.sampleRate));await deps.wait(800);return result;}
   session(mode==="auto-first"?"auto":"play-and-record");
-  const m=await A.getMic({},false);stream=m.stream;
+  if(result.options.micRate){const requested={echoCancellation:false,noiseSuppression:false,autoGainControl:false,sampleRate:Number(result.options.micRate)};result.requestedMic=requested;stream=await nav.mediaDevices.getUserMedia({audio:requested});}else{const m=await A.getMic({},false);stream=m.stream;}
   if(mode==="auto-first")session("play-and-record");
   const track=stream.getAudioTracks()[0];if(!track)throw Error("No microphone track");
+  for(const event of ["mute","unmute","ended"])if(track.addEventListener)track.addEventListener(event,()=>result.events.push({trackEvent:event,atMs:now()}));
   result.granted=track.getSettings();delete result.granted.deviceId;delete result.granted.groupId;
   await deps.wait(500);await phase("Microphone open");
   workerPromise=deps.workerProbe(track);
@@ -51,7 +57,7 @@ async function run(deps,mode,report){
   await deps.wait(1500);
   const recordKind=rec.kind;rec.stop();const assembled=A.assemble(rec);rec=null;
   const reads=train.templates.map(t=>{const hit=X.locateTrain(assembled.samples,assembled.fs,t);return {signal:t.name,detected:!!hit.ok,details:hit};});
-  result.graphLoop={recorderKind:recordKind,graphSampleRate:assembled.fs,recordingStartCtx:assembled.t0,scheduledStartCtx:start,gaps:assembled.gaps,maxGapMs:assembled.maxGapMs,signals:reads.map(x=>({signal:x.signal,detected:x.detected,details:JSON.parse(JSON.stringify(x.details,(k,v)=>ArrayBuffer.isView(v)?undefined:v))})),note:"Graph timestamps are not microphone hardware timestamps; no correction applied."};
+  result.graphLoop={recorderKind:recordKind,graphSampleRate:assembled.fs,recordingStartCtx:assembled.t0,scheduledStartCtx:start,gaps:assembled.gaps,maxGapMs:assembled.maxGapMs,signals:reads.map(x=>({signal:x.signal,detected:x.detected,loopMs:x.detected?(assembled.t0+x.details.lagSamples/assembled.fs-start)*1000:null,details:JSON.parse(JSON.stringify(x.details,(k,v)=>ArrayBuffer.isView(v)?undefined:v))})),note:"Graph timestamps are not microphone hardware timestamps; no correction applied."};
   if(cap&&cap.available){cap.stop();result.mainCapture={...timestampSummary(cap.chunks.map((c,i)=>({ts:c.ts*1000,sr:c.sr,n:c.data.length,arrival:i?0:c.ts+cap.firstLagMs})), "main"),error:cap.err};}else result.mainCapture={unavailable:cap&&cap.why};
   const worker=await workerPromise;result.worker=worker.frames?{...timestampSummary(worker.frames,"worker"),error:worker.error}:worker;
  }catch(e){result.error=String(e);}
@@ -61,10 +67,10 @@ async function run(deps,mode,report){
   if(cap&&cap.stop)cap.stop();
   if(workerPromise)try{await workerPromise;}catch(_){}
   A.stopMicStream(stream);session("playback");
-  try{await deps.wait(800);await tone("Microphone closed: listen for recovery sweep",check);}catch(e){result.recoveryError=String(e);}
+  try{if(mode!=="playback-only"){await deps.wait(800);await tone("Microphone closed: listen for recovery sweep",check);await deps.wait(800);await phase("Recovery settled");}}catch(e){result.recoveryError=String(e);}
   try{await ctx.close();}catch(e){result.closeError=String(e);}
   if(listener&&nav.mediaDevices.removeEventListener)nav.mediaDevices.removeEventListener("devicechange",listener);
-  await phase("Finished — no timing changed");
+  clearInterval(timer);await phase("Finished — no timing changed");
  }
  return result;
 }
