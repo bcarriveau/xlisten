@@ -1,24 +1,18 @@
 # 20. Auto-sync: current behavior and development history
 
-## Current behavior — 0.6.29
+## Current behavior — 0.6.67
 
-The historical sections below document past designs, not current instructions. Use trusted HTTPS; park, disconnect the vehicle/speaker, and measure Step 1 using the phone speaker. Reconnect and listen, then run Step 2. Capture-based total = mean of two independent capture loops − saved speaker loop + speaker claim. Do not add network ping or subtract Chrome's current estimate again.
+Use trusted HTTPS, park safely and connect the desired speaker or car first. On supported Android Chrome, tap Listen and Run Quick Auto-sync. A short interleaved five-sweep/five-coded-noise train (3.89 s) is recorded in a single capture. The complete test takes about 10–15 s and may run before show playback.
 
-When acoustic measurements agree closely but browser claims conflict, a reversible **Try measured timing** option may appear. Requires strong two-signal readings (≤5 ms spread), valid baseline, steady pre/post probes, corroborating post-mic claim, and no detected device changes. Tap within 60 seconds; wait four seconds and confirm only when audio matches the lights. Undo is available. Weak measurements remain rejected. A reported “call mode” latency drop does not establish a physical Bluetooth profile change.
+The estimator aligns capture timestamps to the scheduled audio clock, then compares independently matched bursts. Two strong complete trains must agree within 10 ms; weaker/partial trials use tighter gates. Stable route probes and absence of device-change events are required for automatic idle correction. A near-correct browser estimate can be left unchanged or offered a reversible trial. Absolute capture estimates may include input-clock/acoustic bias: confirm by ear against the lights. Never treat a browser claim or a repeatable capture alone as proof of physical output delay.
 
-Step 1 stays saved; Step 2 is session-only. Refresh, stop/restart or reconnect audio requires Step 2 again. No saved vehicle timing restore. Standard element playback may advise rather than apply. Microphone samples are processed locally; WAV export is optional and user initiated.
+Stop and Listen preserve the Web Audio calibrated value on an unchanged output in the same page. Refresh, detected route change or explicit reset invalidates it. Precision calibration remains available: Step 1 measures the disconnected phone speaker; Step 2 measures the connected output relative to the saved baseline. Microphone processing is local; WAV export is optional.
 
-![Illustrative current trial interface](images/autosync-trial-reference.svg)
+![Quick result illustration](images/quick-result-reference.svg)
 
-### Field evidence — December 5, 2026
+### Field evidence
 
-| Capture loops | Total | Outcome |
-|---|---:|---|
-| 483.5 / 487.4 ms | 486.5 ms | Claim comparison rejected |
-| 479.4 / 480.8 ms | 481.2 ms | Cellular; no automatic application |
-| 484.4 / 479.7 ms | 483.2 ms | Cellular, phone wired to PC; 483 ms trial offered, audible sync confirmed |
-
-Baseline 23.2 ms; speaker claim 24.3 ms. Latest test: no device-change events, 4.6 ms spread. Totals span 5.3 ms, which measures repeatability, not absolute sync error. Wireless Android Auto, iPhone/CarPlay and long-run cellular playback remain unverified. See [release validation](22-release-validation.md).
+December 6, Android Chrome: 0.6.64 sweep 310.0 ms and noise 310.3 ms (5/5 each, 23.9/21.4 dB), browser pre-mic 8.8 ms, automatically applied 310 ms while idle, confirmed by ear after show start. 0.6.66 repeat: 309.0/309.1 ms (22.8/21.7 dB), browser pre-mic 294 ms; trial offered, no adjustment applied. See [Android investigation](23-android-output-investigation.md) and [release validation](22-release-validation.md). Safari/CarPlay and actual restart/handoff testing remain open.
 
 ## Historical design notes (0.6.0 onward)
 

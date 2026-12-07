@@ -19,6 +19,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const page = await ctx.newPage(); await page.goto(`http://127.0.0.1:${PORT}/${q || ""}`); await page.click("#go"); return page;
   };
   const android = await mk(ANDROID), iphone = await mk(IPHONE);
+  await android.locator("#btdialog").screenshot({path:path.join(OUT,"quick-listen.png")});
+  await android.click("#btdismiss");
+  const samsung = await mk(ANDROID+" SamsungBrowser/30.0");
+  await samsung.locator("#chromedialog").screenshot({path:path.join(OUT,"chrome-recommendation.png")});
+  await samsung.close();
+  await android.locator("#calquickbox").screenshot({path:path.join(OUT,"quick-ready.png")});
   await sleep(30000);
   // shoot only when every phone is locked (the sim's tracks are short, so wait out track changes)
   let good = 0;
@@ -39,14 +45,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---- Guided Auto-sync cards -------------------------------------------------------------------------------------------
   const calShot = async (page, name) => { await page.evaluate(() => { document.getElementById("calbeta").open = true; }); await sleep(400); await page.locator("#cal").screenshot({ path: path.join(OUT, name) }); };
   // (a) a first visit: step 1 not done, step 2 locked (the real page, no simulated room)
-  await calShot(android, "autosync-steps-first-visit.png");
+  await android.locator("#calprecision summary").click(); await calShot(android, "autosync-steps-first-visit.png");
   // (b) + (c): the real flow in a simulated room (the page's own Auto-sync code; the room adds 38 ms for the phone speaker, 332 ms for "Bluetooth")
   {
     const ctx = await b.newContext({ userAgent: ANDROID, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ["microphone"] });
     await ctx.addInitScript((r) => { window.__xlSimRoom = r; }, { extraDelayMs: 38, micDelayMs: 0, noise: 0.01, gain: 0.5, capTs: true, routeJumpMs: -280 });
     const page = await ctx.newPage(); await page.goto(`http://127.0.0.1:${PORT}/`); await page.click("#go"); await sleep(7000);
     await page.evaluate(() => { document.getElementById("calbeta").open = true; });
-    await page.click("#calmicbtn"); await page.waitForFunction(() => window.__xlLastCal, null, { timeout: 150000 });
+    await page.evaluate(()=>{document.getElementById("calprecision").open=true;}); await page.click("#calmicbtn"); await page.waitForFunction(() => window.__xlLastCal, null, { timeout: 150000 });
     await page.evaluate(() => { window.__xlLastCal = null; }); await calShot(page, "autosync-step1-done.png");
     await page.evaluate(() => { window.__xlSimRoom.extraDelayMs = 332; const w = window.phonesync.wap; w.preMicClaim = () => ({ ms: 150, n: 60, rangeMs: 6, stable: true, src: "playback" }); w.freshClaim = () => ({ ms: 152, n: 30, rangeMs: 6 }); });
     for (let k = 0; k < 4; k++) {   // the simulated room is noisy now and then (two other phones play beside it): try again, as a visitor would

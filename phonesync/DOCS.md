@@ -159,7 +159,7 @@ repository.
 ## 5. Timing: match your speakers (two settings, set once)
 Plus (+) always means **the phone plays EARLIER**. Use it when the sound is **late** (it comes after the lights, the radio or the speakers).
 Minus (−) means the phone plays later (the sound is early).
-- **Per phone (visitors, by ear):** Start at zero and use +5/+50 when sound is late, −5/−50 when early. Tap **Sounds right, confirm** when correct. Web Audio holds the confirmed total for this session independent of Chrome estimates. Refresh, stop/restart or reconnect? Repeat Step 2. Step 1 stays saved. The standard element player's manual offset has separate behavior. The timing log includes Copy and reset controls; `?lock=1` is an experimental in-session option.
+- **Per phone (visitors, by ear):** Start at zero and use +5/+50 when sound is late, −5/−50 when early. Tap **Sounds right, confirm** when correct. Web Audio holds the confirmed total for this session independent of Chrome estimates. Stop/Listen keeps calibrated timing on the same output; refresh or change output? Run Auto-sync again. Precision Step 1 stays saved. The standard element player's manual offset has separate behavior. The timing log includes Copy and reset controls; `?lock=1` is an experimental in-session option.
 - **Whole show (you, the host): `global_offset_ms`** (add-on option below, also shown on `status.html`). Use it **only** if your FM radio or
   street speakers are not in time with the lights/show. To measure it: put a phone on its **own speaker** at timing 0 right next to the radio.
   If the phone is **ahead** of the radio (the radio sounds later), enter a **negative** number (phones play later); if the phone is **behind**,
@@ -178,12 +178,14 @@ Test signals: the short sweep Auto-sync uses today, a longer low sweep and a cod
 
 ## 7. Measuring a Bluetooth speaker or car (Chrome on Android)
 
-**Auto-sync** is expanded by default under Timing. Use trusted HTTPS and park before calibration.
+**Auto-sync** is expanded by default. Use trusted HTTPS and park before calibration.
 
-1. **Step 1: measure this device.** Disconnect Bluetooth/Android Auto/CarPlay and use the phone speaker. The baseline stays saved for that configuration.
-2. Reconnect the car or speaker, start listening and tap **Step 2: Auto-sync Bluetooth / car**. Two independent signals estimate total output delay. The player may apply the measured total or leave already-close timing unchanged.
-3. If strong acoustic measurements agree but browser readings conflict, tap **Try measured timing — N ms** to explicitly apply a trial. Nothing changes before that tap. Wait through the four-second settling period, then **Sounds right — confirm synchronization** only if the audio matches the lights. Undo restores prior timing. Weak readings or detected route changes still reject.
-4. Keep the page open. Refresh, stop/restart or reconnect audio? Repeat Step 2. Step 1 stays saved; vehicle timing does not restore across refreshes.
+1. Android Chrome: connect the car or Bluetooth speaker, tap **Listen → Run Quick Auto-sync**. Allow microphone access. No phone-speaker baseline is needed; the test can run before show playback.
+2. If a trial is offered, try the measured timing only if the music is not already synchronized. Undo restores the previous timing.
+3. When the show plays, compare audio to the lights, fine-tune with +/- if needed and tap **Sounds right — confirm synchronization**.
+4. Keep the page open. Stop/Listen retains the Web Audio calibrated value on an unchanged output. Refresh, detected audio output changes or explicit timing resets clear it.
+
+Other Android browsers offer Open in Chrome or Continue. Safari/iPhone defaults to the standard player; manual timing remains available. The optional **Precision calibration (two steps)** measures the disconnected phone speaker first (saved per configuration), then the connected output. It remains a fallback; Quick does not require it.
 
 Safari/iPhone uses the standard player by default; it may only advise. Real iPhone and CarPlay verification is pending. See [calibration guide](../docs/20-chirp-calibration.md).
 

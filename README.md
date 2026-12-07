@@ -2,7 +2,7 @@
 
 Show audio on visitors' phones, synchronized with Falcon Player (FPP) 9.5 and newer. Scan a QR code and listen in a browser — no visitor app, account, cloud audio service or subscription. Local Wi-Fi is the default; optional cellular access uses the Home Assistant add-on, a trusted HTTPS certificate and a restricted port forward.
 
-## Current development release — 0.6.67
+## Current release — 0.6.67
 
 FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.67. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
 
@@ -10,8 +10,8 @@ FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.67. **Install the 
 |---|---|
 | FPP relay / HA player | Used on the maintainer's show network; PSYN v2 carries timing, not audio. |
 | HA music import | First full import copied 14 files, including MP3/M4A and names with spaces. Repeat imports and nested/dynamic playlists need further field validation. |
-| Android Chrome | Web Audio default, standard-player fallback; real phone/Bluetooth and wired Android Auto tests. |
-| Auto-sync | Saved phone baseline, session-only car timing, explicit reversible trial if browser readings conflict. |
+| Android Chrome | Recommended Android browser; Web Audio default, baseline-free Quick Auto-sync confirmed on the maintainer’s setup. Other Android browsers offer Open in Chrome. |
+| Auto-sync | Android Chrome Quick Auto-sync (no speaker baseline, ~10–15 seconds); optional two-step precision calibration, reversible trials and manual timing. |
 | Cellular | Playback and audible synchronization confirmed in a wired phone-to-PC test. Wireless Android Auto, CarPlay, long-run drift and WAN security acceptance checks remain open. |
 | iPhone/iPad | Standard player by default; physical iPhone testing pending. Microphone fallback may advise rather than auto-apply. |
 | HTTPS | Trusted DuckDNS certificate used in field testing. Local-only needs no WAN port forward; optional public listener is separate. |
@@ -27,23 +27,28 @@ FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.67. **Install the 
 
 ### Screenshots and interface
 
-These original player/status screenshots are **historical simulated Chromium captures**, not physical Android or iPhone screenshots. The older guided calibration screenshots in `docs/images/` predate the session-only confirmation flow. Current UI reference illustrations below are not screenshots. Regenerate actual browser captures using `demo/readme-shots.js` and `demo/import-shots.js`.
+The following **UI illustrations** reflect the current visitor workflow; they are not device screenshots or acoustic test evidence. Actual historical simulated captures remain in [docs/images](docs/images/README.md). The screenshot generator now includes the Quick-first interface and Android browser recommendation.
 
-| Android-style player (historical) | iPhone user agent (historical) | Timing panel (historical) |
+| Android Chrome — Listen | Quick Auto-sync — result | Other Android browsers |
 |---|---|---|
-| ![Android player](docs/images/player-android-webaudio.png) | ![iPhone user-agent player](docs/images/player-iphone-element.png) | ![Timing panel](docs/images/player-timing-panel.png) |
+| ![Quick Listen dialog](docs/images/quick-listen-reference.svg) | ![Quick result and confirmation](docs/images/quick-result-reference.svg) | ![Open in Chrome dialog](docs/images/chrome-recommendation-reference.svg) |
 
-![Historical simulated status page](docs/images/status-page.png)
-
-| Music import — UI reference | Auto-sync — trial flow reference |
-|---|---|
-| ![Illustrative importer](docs/images/music-import-reference.svg) | ![Illustrative timing trial](docs/images/autosync-trial-reference.svg) |
+![Music importer reference](docs/images/music-import-reference.svg)
 
 ### Real-world results
 
 Earlier Android tests included a JBL speaker (~294 ms) and Android Auto (~223 ms); these values are setup-specific. On December 5, 2026, successive acoustic totals were 486.5, 481.2 and 483.2 ms (5.3 ms span). The latter two tests were reported on cellular in a phone wired to a PC setup. The 0.6.29 trial offered 483 ms and the maintainer confirmed audible synchronization. This is not an instrumented end-to-end error measurement or proof of wireless Android Auto/CarPlay compatibility.
 
-Step 1 stays saved for its audio configuration. Step 2 is **session-only**: repeat after refreshing, stopping/restarting listening or reconnecting audio. A confirmed Web Audio total is held independently of changing browser claims; the standard player's manual offset has separate behavior.
+On December 6, Android Chrome 0.6.64 measured 310.0/310.3 ms with both signals detected (5/5 each) while the browser reported about 9 ms. Quick automatically applied 310 ms before show playback; the maintainer confirmed synchronization by ear when the show began. A 0.6.66 repeat measured 309.0/309.1 ms with a near-correct browser estimate and offered a reversible trial instead. These are repeatable capture estimates, not independently measured absolute acoustic error.
+
+### Visitor setup
+
+1. Park safely, connect the desired car/speaker output and open the trusted HTTPS show link. On Android, use Chrome.
+2. Tap Listen and choose **Run Quick Auto-sync**. Allow microphone access and keep the phone near the speaker for the short test; the show may be idle.
+3. When music plays, check the lights and tap **Sounds right — confirm synchronization**. If a trial is offered, try it only if timing is off; Undo or manual +/- remain available.
+4. Keep the page open. Stop/Listen retains the Web Audio calibrated total on an unchanged output; refresh, detected output changes or explicit resets clear it. Precision calibration remains available when Quick is unsupported or cannot measure reliably.
+
+iPhone/iPad: use Safari and the existing standard player/manual timing; Quick Auto-sync and CarPlay are not physically validated. The actual Open in Chrome handoff and same-page restart behavior still need device testing.
 
 ## How it works
 - An FPP C++ plugin registers as a **MultiSyncPlugin**, the same pattern as fpp-LoRa. It gets every media and sequence
@@ -56,7 +61,7 @@ Step 1 stays saved for its audio configuration. Step 2 is **session-only**: repe
 - Visitors scan a **QR code** (printable sign at `http://<fpp>:8099/qr.html`).
 
 ## Install the Home Assistant app from this repository
-Install the FPP plugin first (instructions below). To test before the merge, add `https://github.com/bcarriveau/xlisten#playlist-import-preview`; the unqualified URL follows the default branch. Stop the other add-on before starting a second copy (ports conflict).
+Install the FPP plugin first (instructions below). The normal repository URL follows master. Stop a development add-on before starting the stable copy (ports conflict); preserve `/media/phonesync`.
 
 1. **Settings → Apps → Install app** (older HA: *Add-ons → Add-on Store*) **→ ⋮ → Repositories**.
 2. Add `https://github.com/bcarriveau/xlisten` and close the dialog; reload the page.
