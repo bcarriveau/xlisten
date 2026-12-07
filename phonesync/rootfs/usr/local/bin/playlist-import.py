@@ -216,6 +216,7 @@ class App:
         self.music = Path(music).resolve()
         self.path = Path(state)
         self.lock = threading.Lock()
+        self.visitor = None
         self.token = secrets.token_urlsafe(32)
         self.state = {"host": "", "playlists": [], "files": {}}
         if self.path.exists():
@@ -293,7 +294,7 @@ def handler(app):
                 self.send_error(403)
                 return False
             return True
-        def page(self, host=None, names=None, error=""):
+        def page(self, host=None, names=None, error="", visitor_code=""):
             with app.lock:
                 host = app.state["host"] if host is None else host
                 selected = list(app.state["playlists"])
@@ -306,7 +307,13 @@ def handler(app):
                 playlist_section = '<p class="hint">No playlists found on this FPP player.</p>'
             else:
                 playlist_section = '<p class="hint">' + ("Saved selection: " + esc(", ".join(selected)) + ". Load playlists to sync again." if selected else "Load playlists above to get started.") + '</p>'
-            body = template.substitute(csrf=form, host=esc(host), error='<p class="error" role="alert">' + esc(error) + '</p>' if error else "", playlist_section=playlist_section, state_text="Working…" if busy else "Ready", message=esc(message), music_dir=esc(app.music))
+            visitor_section = ""
+            if app.visitor is not None:
+                visitor_section = '<section class="card"><h2>Visitor Start Show</h2><p class="hint">' + esc(app.visitor.admin_status()) + '</p>'
+                if visitor_code:
+                    visitor_section += '<p style="font-size:1.6rem;color:#7be39b"><strong>' + esc(visitor_code) + '</strong></p><p class="hint">Valid for eight hours. Copy now; it will not be displayed again.</p>'
+                visitor_section += '<form method="post" action="./">' + form + '<div class="row"><button class="primary" name="action" value="visitor-generate">Generate 8-hour code</button><button name="action" value="visitor-revoke">Revoke code</button></div></form></section>'
+            body = template.substitute(visitor_section=visitor_section, csrf=form, host=esc(host), error='<p class="error" role="alert">' + esc(error) + '</p>' if error else "", playlist_section=playlist_section, state_text="Working…" if busy else "Ready", message=esc(message), music_dir=esc(app.music))
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -338,8 +345,17 @@ def handler(app):
                 if not secrets.compare_digest(data.get("csrf", [""])[0], app.token):
                     self.send_error(403)
                     return
-                host = host_ip(data.get("host", [""])[0])
                 action = data.get("action", [""])[0]
+                if action in ("visitor-generate", "visitor-revoke"):
+                    if app.visitor is None:
+                        raise ValueError("Visitor control is unavailable.")
+                    if action == "visitor-generate":
+                        self.page(visitor_code=app.visitor.generate())
+                    else:
+                        app.visitor.revoke()
+                        self.page()
+                    return
+                host = host_ip(data.get("host", [""])[0])
                 if action == "list":
                     self.page(host, FPP(host).playlists())
                 elif action == "sync":
@@ -364,4 +380,11 @@ def handler(app):
 if __name__ == "__main__":
     options = json.loads(Path("/data/options.json").read_text())
     app = App(options["music_dir"], "/data/playlist-import.json")
+    from visitor_control import VisitorControl, launch
+    try:
+        app.visitor = VisitorControl(options)
+        visitor_server = launch(app.visitor)
+    except OSError:
+        app.visitor = None
+        print("Visitor control unavailable: loopback service could not bind.", flush=True)
     ThreadingHTTPServer(("0.0.0.0", 8098), handler(app)).serve_forever()

@@ -5,7 +5,7 @@ from pathlib import Path
 
 def render(template, public_port, https_port, backend_port, cert, key, music):
     port = int(public_port)
-    if not 1024 <= port <= 65535 or port in (int(https_port), int(backend_port), 8098):
+    if not 1024 <= port <= 65535 or port in (int(https_port), int(backend_port), 8098, 18098):
         raise ValueError("public_https_port must be 1024–65535 and distinct from local HTTPS, HTTP and setup ports")
     def quoted(path):
         path = str(path)

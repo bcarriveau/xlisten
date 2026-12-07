@@ -1,3 +1,8 @@
+## 0.6.70 — protected HA visitor-start preview
+
+- Optional, disabled by default. Owner fixes one FPP playlist (once, no repeat) or command preset in HA options, optionally names one static sequence-only playlist that visitors may replace. Existing authenticated HA ingress page generates a single random six-digit code valid eight hours, or revokes it. Codes survive restarts as salted password hashes and expiry, not plaintext. Generating a new code invalidates the previous one. Visitor starts use a separate loopback service, exact TLS routes, server-side code checks, bounded guessing attempts and a cooldown. No general FPP API proxy. Public listener permits POST only for the protected action (other resources remain read-only).
+- FM and streaming pages show the start form only when current FPP status permits it and a valid code exists. Normal listening is code-free. Fresh FPP status is checked immediately before a serialized request, but external scheduler/other operator commands are not atomically locked by the FPP API; do not enable visitor start until tested, particularly during scheduled transitions. Presets must implement the owner's intended safe show-start action. HA only; standalone FPP visitor control remains pending. No acoustic or timing-controller changes. Physical and full regression tests pending.
+
 ## 0.6.69 — simplified visitor entry and HA live playlist lookahead
 
 - The normal root opens three choices: FM, Car Audio / Bluetooth (including Android Auto and CarPlay), Phone Speaker. Explicit /index.html and root with a query retain the direct player for diagnostics. QR signs use the normal root.
