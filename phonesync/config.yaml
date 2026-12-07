@@ -1,9 +1,8 @@
-name: FPP Phone Sync
+name: FPP Phone Sync - Android Preview
 version: "0.6.67"
 slug: phonesync
 description: >-
-  Local PulseMesh-style phone audio for Falcon Player shows. Serves the show
-  audio and a browser player to visitors' phones; timing comes from FPP.
+  Previous Android development build. Quick Auto-sync and Bluetooth timing testing; use Stable for normal shows.
 url: https://github.com/bcarriveau/xlisten
 arch:
   - aarch64
@@ -18,7 +17,7 @@ host_network: true
 # Admin UI is separate from the public visitor server.
 ingress: true
 ingress_port: 8098
-panel_title: xListen setup
+panel_title: xListen Android Preview
 panel_icon: mdi:playlist-music
 panel_admin: true
 map:
