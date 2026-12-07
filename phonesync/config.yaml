@@ -1,9 +1,8 @@
-name: FPP Phone Sync
+name: FPP Phone Sync - Safari Lab
 version: "0.6.67"
 slug: phonesync
 description: >-
-  Local PulseMesh-style phone audio for Falcon Player shows. Serves the show
-  audio and a browser player to visitors' phones; timing comes from FPP.
+  Experimental iPhone, Safari and CarPlay research build. Not intended for production shows.
 url: https://github.com/bcarriveau/xlisten
 arch:
   - aarch64
@@ -18,7 +17,7 @@ host_network: true
 # Admin UI is separate from the public visitor server.
 ingress: true
 ingress_port: 8098
-panel_title: xListen setup
+panel_title: xListen Safari Lab
 panel_icon: mdi:playlist-music
 panel_admin: true
 map:
