@@ -123,6 +123,10 @@ class VisitorControl:
         cooldown = max(60, min(3600, int(self.options.get("visitor_start_cooldown_seconds", 120))))
         return host, action, target, static, cooldown
 
+    def requires_code(self):
+        # Only an explicit boolean false enables unrestricted guest starts.
+        return self.options.get("visitor_start_require_code", True) is not False
+
     def scope(self, settings):
         return hashlib.sha256(json.dumps(settings[:4], separators=(",", ":")).encode()).hexdigest()
 
@@ -216,6 +220,8 @@ class VisitorControl:
                 settings = self.settings()
                 if not settings:
                     return "Visitor Start is disabled. Enable it in the add-on configuration."
+                if not self.requires_code():
+                    return "Public start enabled: anyone who can reach the HTTPS visitor site may request the configured show without a code. Existing codes remain available if code protection is re-enabled."
                 count = len(self.active_codes(settings))
                 if not count:
                     return "No valid visitor codes. Generate one below."
@@ -236,20 +242,21 @@ class VisitorControl:
                 state = classify(self.fpp(settings[0], "/api/fppd/status"), settings[3])
                 if state == "ready" and time.monotonic() < self.cooldown_until:
                     state = "busy"
-                valid_code = self.live_code(settings)
-                self.cached = {"enabled": True, "state": state, "canStart": state == "ready" and valid_code,
-                               "reason": "no_code" if state == "ready" and not valid_code else state}
+                authorized = not self.requires_code() or self.live_code(settings)
+                self.cached = {"enabled": True, "state": state, "canStart": state == "ready" and authorized,
+                               "reason": "no_code" if state == "ready" and not authorized else state}
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 self.cached = {"enabled": True, "state": "unavailable", "canStart": False}
 
     def status(self):
         with self.lock:
             result = dict(self.cached)
+            result["requireCode"] = self.requires_code()
             try:
                 settings = self.settings()
-                valid_code = bool(settings and self.live_code(settings))
-                result["canStart"] = bool(result["canStart"] and valid_code)
-                if result["state"] == "ready" and not valid_code:
+                authorized = bool(settings and (not self.requires_code() or self.live_code(settings)))
+                result["canStart"] = bool(result["canStart"] and authorized)
+                if result["state"] == "ready" and not authorized:
                     result["reason"] = "no_code"
             except (OSError, ValueError, TypeError, AttributeError):
                 result["canStart"] = False
@@ -259,7 +266,8 @@ class VisitorControl:
         with self.lock:
             try:
                 settings = self.settings()
-                if not settings or not self.live_code(settings):
+                required = self.requires_code()
+                if not settings or (required and not self.live_code(settings)):
                     return 403, "Show start is not available."
                 now = time.monotonic()
                 while self.attempts and now - self.attempts[0] >= 3600:
@@ -267,11 +275,15 @@ class VisitorControl:
                 if len(self.attempts) >= 24 or sum(now - t < 60 for t in self.attempts) >= 6:
                     return 429, "Too many attempts. Try again later."
                 self.attempts.append(now)
-                if not isinstance(code, str) or len(code) != 6 or any(c not in "0123456789" for c in code):
-                    return 403, "Invalid or expired code."
-                matched = self.find_code(settings, code)
-                if matched is None:
-                    return 403, "Invalid or expired code."
+                matched = None
+                if required:
+                    if not isinstance(code, str) or len(code) != 6 or any(c not in "0123456789" for c in code):
+                        return 403, "Invalid or expired code."
+                    matched = self.find_code(settings, code)
+                    if matched is None:
+                        return 403, "Invalid or expired code."
+                elif not isinstance(code, str) or code != "":
+                    return 400, "No code is needed for this show."
                 if now < self.cooldown_until:
                     return 409, "A start was recently requested. Please wait."
                 host, action, target, static, cooldown = settings
@@ -284,7 +296,7 @@ class VisitorControl:
                     return 503, "Show start configuration is unavailable."
                 if classify(self.fpp(host, "/api/fppd/status"), static) != "ready":
                     return 409, "Show is already running or unavailable."
-                if matched not in self.active_codes(settings):
+                if required and matched not in self.active_codes(settings):
                     return 403, "Invalid or expired code."
                 # Reserve cooldown even on a timeout: FPP may have executed the request.
                 self.cooldown_until = time.monotonic() + cooldown

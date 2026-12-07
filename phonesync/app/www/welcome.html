@@ -19,13 +19,15 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
 <a class="choice" href="/index.html?listen=phone"><strong>Phone Speaker</strong><span>Listen directly through your phone.</span></a>
 </section>
 <section class="card" id="fm" hidden><h2>Listen on FM radio</h2><p>Tune your vehicle's radio to</p><p id="station">Checking frequency…</p><p id="fmstatus" role="status" aria-live="polite">Checking show status…</p><p>No music is downloaded to your phone in FM mode.</p><button class="choice" type="button" id="back">Change listening method</button></section>
+<style>#visitorstart:disabled{background:#4b5563!important;color:#d1d5db!important;opacity:.72;cursor:not-allowed}#visitorcode:disabled{opacity:.55;cursor:not-allowed}</style>
 <section id="visitorcontrol" hidden class="card" style="text-align:center">
   <h2 style="font-size:1.15rem;margin:0 0 8px">Start the Show</h2>
   <p id="visitorhint" class="hint">Enter the temporary code from the show owner.</p>
   <form id="visitorform">
-    <input id="visitorcode" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" aria-label="Six-digit access code" placeholder="Access code" style="box-sizing:border-box;width:100%;padding:12px;border:1px solid #33406e;border-radius:10px;background:#0b1020;color:#eef;font:inherit;margin:8px 0">
-    <button id="visitorstart" type="submit" style="width:100%;min-height:50px;background:#087b3d;color:white;border:0;border-radius:12px;font:inherit;font-weight:750">Start the Show</button>
+    <input id="visitorcode" disabled type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" aria-label="Six-digit access code" placeholder="Access code" style="box-sizing:border-box;width:100%;padding:12px;border:1px solid #33406e;border-radius:10px;background:#0b1020;color:#eef;font:inherit;margin:8px 0">
+    <button id="visitorstart" disabled type="submit" style="width:100%;min-height:50px;background:#087b3d;color:white;border:0;border-radius:12px;font:inherit;font-weight:750">Start the Show</button>
   </form>
+  <p id="visitorguidance" hidden class="hint" style="font-size:.9rem;margin:8px 0"></p>
   <p id="visitormessage" role="status" aria-live="polite" style="font-size:.9rem"></p>
 </section>
 </main>
@@ -80,4 +82,4 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
   window.addEventListener("pagehide",stopFM);
   window.addEventListener("pageshow",()=>{if(!$("fm").hidden&&!inFM){inFM=true;connect();}});
   $("browserurl").textContent=location.origin+"/";
-})();</script><script defer src="/visitor-control.js?v=0.6.72"></script></body></html>
+})();</script><script defer src="/visitor-control.js?v=0.6.73"></script></body></html>

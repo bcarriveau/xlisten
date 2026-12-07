@@ -310,6 +310,8 @@ def handler(app):
             visitor_section = ""
             if app.visitor is not None:
                 visitor_section = '<section class="card"><h2>Visitor Start Show</h2><p class="hint">' + esc(app.visitor.admin_status()) + '</p>'
+                if app.visitor.options.get("visitor_start_enabled") is True and not app.visitor.requires_code():
+                    visitor_section += '<p class="hint" style="color:#e8cf6b"><strong>Warning: code protection is OFF.</strong> Anyone reaching the visitor HTTPS site can request a show start when allowed.</p>'
                 codes = app.visitor.admin_codes()
                 for r in codes:
                     display = esc(r["code"]) if r["code"] else "Legacy PIN (not recoverable)"

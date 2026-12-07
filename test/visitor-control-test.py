@@ -60,6 +60,37 @@ class Tests(unittest.TestCase):
             restored.revoke()
             self.assertEqual(restored.start(code)[0],403)
 
+    def test_optional_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"code.json"
+            calls=[]
+            status=state("playing","Static","both","background.mp3")
+            def fake(host, endpoint, payload=None):
+                if endpoint=="/api/playlists":return ["Show"]
+                if endpoint=="/api/fppd/status":return status
+                calls.append(payload)
+                return 200
+            opts={"visitor_start_enabled":True,"fpp_address":"192.168.1.10","visitor_start_target":"Show","visitor_static_playlist":"Static"}
+            c=m.VisitorControl(opts,path,Path(tmp)/"import.json",fake)
+            c.refresh()
+            self.assertTrue(c.status()["requireCode"])
+            self.assertFalse(c.status()["canStart"])
+            self.assertEqual(c.start("")[0],403)
+            opts["visitor_start_require_code"]=False
+            c.refresh()
+            self.assertFalse(c.status()["requireCode"])
+            self.assertTrue(c.status()["canStart"])
+            status=state("playing","Show","both","a.mp3")
+            self.assertEqual(c.start("")[0],409)
+            status=state("playing","Static","command")
+            self.assertEqual(c.start("")[0],200)
+            self.assertEqual(c.start("")[0],409)
+            self.assertEqual(len(calls),1)
+            opts["visitor_start_require_code"]=True
+            c.refresh()
+            self.assertFalse(c.status()["canStart"])
+            self.assertEqual(c.start("")[0],403)
+
     def test_multiple_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"code.json"
