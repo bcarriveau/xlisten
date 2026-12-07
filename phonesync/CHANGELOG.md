@@ -1,3 +1,7 @@
+## 0.6.70 — Experimental iOS estimator comparison (hardware verification pending)
+
+- Add iOS-only opt-in reported output plus base latency estimator, original timestamp comparison, explicit fresh context button, and compact Safari Lab report. Default estimator and Android behavior unchanged. No automatic context replacement or microphone calibration changes.
+
 ## 0.6.69 — Safari Lab expanded diagnostics (hardware verification pending)
 
 - Add playback-only probe, context latency hint and microphone rate options, continuous latency/clock snapshots, microphone track events, graph-loop calculations, JSON export and last-report recovery. Add Copy log to calibration details. Production timing algorithms unchanged.
