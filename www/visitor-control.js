@@ -21,9 +21,9 @@
       if(!s.enabled){hide();visible=false;return;}
       const show=!!s.canStart;
       if(!show){$("visitorcode").value="";$("visitorform").hidden=true;}
-      card.hidden=!show&&!visible;
+      card.hidden=false;
       $("visitorform").hidden=!show;
-      $("visitorhint").textContent=show?"Enter the temporary code from the show owner.":s.state==="running"?"Show running — enjoy the show!":s.state==="busy"?"A show start is pending or playback is busy.":s.state==="unavailable"?"Show status unavailable.":"Waiting for show access.";
+      $("visitorhint").textContent=show?"Enter the temporary code from the show owner.":s.state==="running"?"Show running — enjoy the show!":s.state==="busy"?"A show start is pending or playback is busy.":s.state==="unavailable"?"Show status unavailable.":s.reason==="no_code"?"Show start is not available. Ask the show owner for access.":"Checking show access…";
       if(show)visible=true;
       if(s.state==="running")$("visitormessage").textContent="";
     }catch(e){hide();}finally{clearTimeout(timer);if(pending===c)pending=null;}

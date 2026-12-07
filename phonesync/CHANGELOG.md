@@ -1,3 +1,7 @@
+## 0.6.71 — recognize the owner-designated static playlist by name
+
+- The configured static playlist can contain sequences, background music, media and commands, including lead-in and lead-out. When FPP reports that exact playlist playing, the entry type, current song and global inter-item pause no longer block visitor start. Other playlists, inserted child playlists, paused/stopping/testing states and unknown/remote modes remain protected. Also accept FPP's legacy master mode. When Visitor Start is enabled, display the status even if the PIN form is unavailable; distinguish no valid access code from running/busy/unavailable. Existing code scope and expiry are unchanged (changing the configured target/static name requires regenerating the code). No calibration or synchronization changes. Physical testing pending.
+
 ## 0.6.70 — protected HA visitor-start preview
 
 - Optional, disabled by default. Owner fixes one FPP playlist (once, no repeat) or command preset in HA options, optionally names one static sequence-only playlist that visitors may replace. Existing authenticated HA ingress page generates a single random six-digit code valid eight hours, or revokes it. Codes survive restarts as salted password hashes and expiry, not plaintext. Generating a new code invalidates the previous one. Visitor starts use a separate loopback service, exact TLS routes, server-side code checks, bounded guessing attempts and a cooldown. No general FPP API proxy. Public listener permits POST only for the protected action (other resources remain read-only).

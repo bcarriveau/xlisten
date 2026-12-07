@@ -14,6 +14,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(m.classify(state()),"ready")
         self.assertEqual(m.classify(state("playing","Show","both","a.mp3")),"running")
         self.assertEqual(m.classify(state("playing","Static","sequence"),"Static"),"ready")
+        for kind, song in (("both","background.mp3"),("media","background.mp3"),("command",""),("pause",""),("","")):
+            self.assertEqual(m.classify(state("playing","Static",kind,song),"Static"),"ready")
+        self.assertEqual(m.classify(dict(state("playing","Static","both","background.mp3"), mode_name="master"),"Static"),"ready")
+        self.assertEqual(m.classify(dict(state("playing","Static","sequence"), global_pause={"active":True}),"Static"),"ready")
+        self.assertEqual(m.classify(dict(state("playing","Static","sequence"), breadcrumbs=["Show"]),"Static"),"running")
+        self.assertEqual(m.classify(dict(state("playing","Static","sequence"), mode_name="remote"),"Static"),"unavailable")
+        self.assertEqual(m.classify(state("playing","Static typo","both","a.mp3"),"Static"),"running")
+        self.assertEqual(m.classify(state("playing","Show","command"),"Static"),"running")
         self.assertEqual(m.classify(state("playing","Other","sequence"),"Static"),"running")
         self.assertEqual(m.classify(state("paused","Static","sequence"),"Static"),"busy")
         self.assertEqual(m.classify({}),"unavailable")
@@ -28,7 +36,7 @@ class Tests(unittest.TestCase):
                 if endpoint=="/api/fppd/status":return status
                 calls.append(payload)
                 return 200
-            opts={"visitor_start_enabled":True,"fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+            opts={"visitor_start_enabled":True,"fpp_address":"192.168.1.10","visitor_start_target":"Show","visitor_static_playlist":"Static"}
             c=m.VisitorControl(opts,path,Path(tmp)/"import.json",fake)
             code=c.generate()
             self.assertNotIn('"'+code+'"',path.read_text())
@@ -39,7 +47,9 @@ class Tests(unittest.TestCase):
             status=state("playing","Show","both","a.mp3")
             self.assertEqual(c.start(code)[0],409)
             self.assertEqual(calls,[])
-            status=state()
+            status=state("playing","Static","both","background.mp3")
+            c.refresh()
+            self.assertTrue(c.status()["canStart"])
             self.assertEqual(c.start(code)[0],200)
             self.assertEqual(calls,[{"command":"Start Playlist","args":["Show","false","true"]}])
             self.assertEqual(c.start(code)[0],409)

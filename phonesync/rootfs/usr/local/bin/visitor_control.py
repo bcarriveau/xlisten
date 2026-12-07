@@ -58,12 +58,12 @@ def atomic_json(path, data):
             tmp.unlink(missing_ok=True)
 
 def classify(status, static_name=""):
-    """The only allowed pre-start states are idle or an explicitly named sequence-only static playlist."""
+    """The only allowed pre-start states are idle or an explicitly named static playlist, regardless of entry type."""
     if not isinstance(status, dict):
         return "unavailable"
     state = str(status.get("status_name", "")).lower()
     mode = str(status.get("mode_name", "")).lower()
-    if mode != "player":
+    if mode not in ("player", "master"):
         return "unavailable"
     playlist = status.get("current_playlist", {})
     if not isinstance(playlist, dict):
@@ -71,7 +71,10 @@ def classify(status, static_name=""):
     if state == "idle" and str(status.get("status")) == "0" and playlist.get("playlist") == "" and status.get("current_song") == "":
         return "ready"
     if state == "playing":
-        if static_name and playlist.get("playlist") == static_name and playlist.get("type") == "sequence" and status.get("current_song") == "" and not status.get("breadcrumbs") and not status.get("global_pause", {}).get("active"):
+        # The owner explicitly authorizes replacement of this playlist.
+        # Audio, lead-in/out commands and playlist pauses between entries
+        # do not change its identity. An inserted child playlist stays protected.
+        if static_name and playlist.get("playlist") == static_name and not status.get("breadcrumbs"):
             return "ready"
         return "running"
     if state in ("paused", "stopping gracefully", "stopping gracefully after loop", "stopping now", "testing"):
@@ -170,7 +173,9 @@ class VisitorControl:
                 state = classify(self.fpp(settings[0], "/api/fppd/status"), settings[3])
                 if state == "ready" and time.monotonic() < self.cooldown_until:
                     state = "busy"
-                self.cached = {"enabled": True, "state": state, "canStart": state == "ready" and self.live_code(settings)}
+                valid_code = self.live_code(settings)
+                self.cached = {"enabled": True, "state": state, "canStart": state == "ready" and valid_code,
+                               "reason": "no_code" if state == "ready" and not valid_code else state}
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 self.cached = {"enabled": True, "state": "unavailable", "canStart": False}
 
@@ -179,7 +184,10 @@ class VisitorControl:
             result = dict(self.cached)
             try:
                 settings = self.settings()
-                result["canStart"] = bool(result["canStart"] and settings and self.live_code(settings))
+                valid_code = bool(settings and self.live_code(settings))
+                result["canStart"] = bool(result["canStart"] and valid_code)
+                if result["state"] == "ready" and not valid_code:
+                    result["reason"] = "no_code"
             except (OSError, ValueError, TypeError, AttributeError):
                 result["canStart"] = False
             return result
