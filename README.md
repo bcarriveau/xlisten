@@ -2,9 +2,9 @@
 
 Show audio on visitors' phones, synchronized with Falcon Player (FPP) 9.5 and newer. Scan a QR code and listen in a browser — no visitor app, account, cloud audio service or subscription. Local Wi-Fi is the default; optional cellular access uses the Home Assistant add-on, a trusted HTTPS certificate and a restricted port forward.
 
-## Current release — 0.6.67
+## Safari Lab research build — 0.6.68
 
-FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.67. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
+FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.68. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
 
 | Feature | Status |
 |---|---|
@@ -40,6 +40,8 @@ The following **UI illustrations** reflect the current visitor workflow; they ar
 Earlier Android tests included a JBL speaker (~294 ms) and Android Auto (~223 ms); these values are setup-specific. On December 5, 2026, successive acoustic totals were 486.5, 481.2 and 483.2 ms (5.3 ms span). The latter two tests were reported on cellular in a phone wired to a PC setup. The 0.6.29 trial offered 483 ms and the maintainer confirmed audible synchronization. This is not an instrumented end-to-end error measurement or proof of wireless Android Auto/CarPlay compatibility.
 
 On December 6, Android Chrome 0.6.64 measured 310.0/310.3 ms with both signals detected (5/5 each) while the browser reported about 9 ms. Quick automatically applied 310 ms before show playback; the maintainer confirmed synchronization by ear when the show began. A 0.6.66 repeat measured 309.0/309.1 ms with a near-correct browser estimate and offered a reversible trial instead. These are repeatable capture estimates, not independently measured absolute acoustic error.
+
+Safari Lab: local HTTPS `/safari-probe.html` tests the microphone routing and clocks without applying any timing.
 
 ### Visitor setup
 

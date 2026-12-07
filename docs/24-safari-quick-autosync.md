@@ -35,3 +35,9 @@ The first four cases are observationally identical in this model. Excellent two-
 5. Use Dot only for a specific batched task that needs a checkout-capable browser computer (e.g. current screenshots or WebKit bench), not a continuous search or repeated retries. No Dot task started.
 
 Acceptance: one clear Quick UI, no speaker baseline if reliable timing evidence permits it, preserve manual/precision fallback, no automatic output correction from unknown input bias, no regression of Android, no master merge before evidence supports it.
+
+## 0.6.68 diagnostic and first hardware observations
+
+The Mini 4/iPadOS 15.8.8 played the show through W-KING D320 on Web Audio with manually adjusted timing; standard playback drifted by ear. Calibration sounded distorted from the iPad speaker even though Control Center showed Bluetooth selected. Refresh restored the Bluetooth path. These are observations on legacy hardware, not current iPhone results.
+
+Modern target: Safari 26+ exposes AudioData but the standardized worker processor is video-oriented ([Mozilla explanation](https://blog.mozilla.org/webrtc/unbundling-mediastreamtrackprocessor-and-videotrackgenerator/)); Safari 26 offers default speaker exposure ([WebKit release notes](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)). [Bug 282939](https://bugs.webkit.org/show_bug.cgi?id=282939) reports auto before getUserMedia then play-and-record as a possible route workaround; not guaranteed. The new local `/safari-probe.html` compares this against the existing play-and-record-first approach. Report actual audible route before/during/after, session, graph clock, granted settings and worker/main processor behavior. No hardware clock trust inferred. Mock tests covered denial, cleanup and timestamp rejection; actual Safari execution pending.

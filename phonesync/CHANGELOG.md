@@ -1,3 +1,7 @@
+## 0.6.68 — Safari Lab diagnostic only
+
+- Add local Safari route/clock probe with two audio-session strategies, before/during/after audible checks, worker and main-thread capture capability, actual granted microphone settings, and graph-clock diagnostics. Never applies timing. No production playback changes; physical modern iPhone verification pending.
+
 ## 0.6.67 — recommend Chrome on other Android browsers
 
 - Before starting audio, recognized non-Chrome Android browsers and Android WebViews offer Open in Chrome or Continue in this browser. Use a user-initiated Android intent targeting Chrome with the current show URL, including scheme and port. Manual copy/paste and Play Store instructions remain available if the browser blocks the handoff or Chrome is missing. No automatic redirect, no double playback. Offer once per page; iOS, desktop and tested Android Chrome behavior unchanged. UA-spoofing browsers may be indistinguishable from Chrome.
