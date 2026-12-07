@@ -1,3 +1,8 @@
+## 0.6.74 — quiet Android Auto trial and Copy report
+
+- Offer a reversible trial only for two exceptionally coherent complete five-burst low-SNR trains (2 ms pair agreement, 8 ms burst range, matched Z >=30 and every burst >=25, timestamp jump <=10 ms, no rival/step). Require stable pre/open/post and longer late probes, matching active playback claim if applicable, unchanged route, zero offset and automatic unlocked mode. Never auto-apply a dual-weak result. Existing strong and one-strong paths preserved. Based on 599.0/599.6 ms physical Android Auto report; actual trial pending.
+- Add Copy Auto-sync report at the top of Details, with clipboard fallback. No waveform or normal controller changes.
+
 ## 0.6.73 — guided visitor start and optional code protection
 
 - Streaming visitors must tap Listen before the Start Show form becomes enabled. While Auto-sync is measuring, the form stays disabled. FM visitors do not need to start streaming or calibrate. New HA option visitor_start_require_code defaults to true; explicitly false allows public HTTPS visitors to request the configured show with no PIN. Existing server-side FPP status guard, fixed target, rate limiting and cooldown remain enforced in either mode. Admin warns when PIN protection is off; existing codes remain valid until expiry/revocation. Listen-first is a browser UX requirement, not a server authentication mechanism.

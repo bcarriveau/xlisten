@@ -107,7 +107,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.73</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.74</div>
   <a href="/" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
   <script>
@@ -230,6 +230,7 @@
       </details>
       <details id="caldetails"><summary>Details (numbers, method, recording)</summary>
         <p class="hint" style="margin:8px 0;font-size:.8rem">Quick Auto-sync uses one short recording and two test signals; precision calibration also measures a phone-speaker baseline. Timing is held on this page until a refresh, detected audio output change or timing reset. Microphone recordings stay on this device unless you choose to share them.</p>
+        <div class="row" style="margin-top:8px"><button type="button" id="calcopy" disabled>Copy Auto-sync report</button></div><p id="calcopymsg" class="hint" role="status" style="margin:4px 0"></p>
         <pre id="caldbg" class="hint" style="white-space:pre-wrap;font-size:.75rem;margin:8px 0 0">No measurement yet.</pre><div class="row" style="margin-top:8px"><button type="button" id="calwav" disabled>Save last mic recording (WAV)</button> <a href="mic-test.html" id="miclink" style="margin-left:10px;font-size:.85rem">Open the microphone test page</a></div><p class="hint" id="calwavmsg" style="margin:4px 0 0;font-size:.75rem">Saves the raw microphone recording of the last Auto-sync run to this phone&rsquo;s Downloads so it can be analyzed. Nothing is uploaded.</p>
         <details id="calmore" hidden><summary>Host/debug: choose the method yourself</summary>
           <p class="hint" id="latencydiag">AudioContext hint: <span id="latencyactive">not started</span>. Diagnostic links: <a id="hintinteractive" href="?latency=interactive&amp;debug=1">interactive</a> · <a id="hintbalanced" href="?latency=balanced&amp;debug=1">balanced</a> · <a id="hintplayback" href="?latency=playback&amp;debug=1">playback</a>. Changing modes reloads the page; each mode needs its own Step 1.</p>
@@ -274,13 +275,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.73"></script>
-<script src="webaudio-player.js?v=0.6.73"></script>
-<script src="calibrate.js?v=0.6.73"></script>
-<script src="auto-sync.js?v=0.6.73"></script>
-<script src="timing-log.js?v=0.6.73"></script>
-<script defer src="visitor-next.js?v=0.6.73"></script>
-<script defer src="visitor-control.js?v=0.6.73"></script>
+<script src="sync-engine.js?v=0.6.74"></script>
+<script src="webaudio-player.js?v=0.6.74"></script>
+<script src="calibrate.js?v=0.6.74"></script>
+<script src="auto-sync.js?v=0.6.74"></script>
+<script src="timing-log.js?v=0.6.74"></script>
+<script defer src="visitor-next.js?v=0.6.74"></script>
+<script defer src="visitor-control.js?v=0.6.74"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -391,7 +392,7 @@
   }
   let lastFile = null;
 
-  // 0.6.73: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.74: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -770,7 +771,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.73";
+  const build = "0.6.74";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -1043,7 +1044,7 @@
     if (R.error === "insecure") { $("calact").hidden = true; return showInsecure(); }
     if (R.quickNoAdjustment) { $("calact").hidden=true; calUndoFn=null; calMsg("Quick Auto-sync measured "+Math.round(R.capDecision.totalMs)+" ms; browser "+(R.idleVerifiedClose?"idle output probe":"playback estimate")+" "+Math.round(R.capDecision.compareClaimMs)+" ms. Already close — no adjustment needed. "+(R.idleVerifiedClose?"Check against the lights when the show starts.":"Check against the lights."), "ok"); return; }
     if (R.quick && R.applied) { calUndoFn=R.undo; $("calundo").hidden=!R.undo; if (R.quickIdleAppliedEstimate) calQuietUntil=0; calMsg("Quick Auto-sync applied an estimated "+R.appliedTotalMs+" ms without Step 1. "+(R.quickClaimCollapsed?"Chrome’s output estimate changed, but both complete test signals agreed. ":R.quickJitterAccepted?"Chrome’s short output readings were noisy, but the longer probe and acoustic signals agreed. ":"")+(R.quickIdleAppliedEstimate?"Ready for the show to start. Check against the lights once audio plays, then confirm. ":"Check against the lights, fine-tune if needed, then confirm. ")+"Undo restores the previous timing.", "ok"); return; }
-    if (R.quickWeakTrial && Number.isFinite(R.trialTotalMs)) { calMsg("Quick Auto-sync measured "+R.trialTotalMs+" ms. One signal was weak but independently corroborated. Nothing applied yet. Try the measured timing and confirm by ear, or Undo.", "warn"); return; }
+    if (R.quickWeakTrial && Number.isFinite(R.trialTotalMs)) { calMsg("Quick Auto-sync measured "+R.trialTotalMs+" ms. The signals matched despite low signal strength. Nothing applied yet. Try the measured timing and confirm by ear, or Undo.", "warn"); return; }
     if (R.quickNearTrial && Number.isFinite(R.trialTotalMs)) { calMsg("Browser timing is stable and the acoustic estimate is "+R.trialTotalMs+" ms. If the music already matches the lights, leave it alone. Otherwise try the measured timing.", "warn"); return; }
     if (R.quick && R.routeUncertain && Number.isFinite(R.trialTotalMs)) { calMsg("Quick Auto-sync measured "+R.trialTotalMs+" ms, but browser output readings changed. Nothing applied. Try the measured timing only if you are still connected to the same speaker.", "warn"); return; }
     if (R.routeUncertain && Number.isFinite(R.trialTotalMs)) { calMsg("Measured " + R.trialTotalMs + " ms consistently, but Chrome reports conflicting output latency. Nothing has been changed. Try the measured timing, then check against the lights.", "warn"); return; }
@@ -1129,14 +1130,22 @@
       "graph-clock loops " + C.graphLoops.map(fmt).join(" / ") + "   (cross-check only)",
       "claim before mic " + (C.preClaim ? fmt(C.preClaim.ms) + "   (" + C.preClaim.src + ", " + C.preClaim.n + " reads, range " + fmt(C.preClaim.rangeMs) + (C.preClaim.stable ? "" : ", NOT steady") + ")" : "n/a"),
       "historical playback claim " + (C.preClaim && C.preClaim.historicalMs != null ? fmt(C.preClaim.historicalMs) + " (not used for route comparison)" : "n/a") + "; fresh post-mic claim " + fmt(C.postClaimMs),
-      ...(R.quick ? ["Quick clock "+JSON.stringify(C.quickClock||{}), "Quick per-burst capture "+JSON.stringify(C.quickCapture||[]), "Quick idle checks (0.6.73) "+JSON.stringify(C.idleCheck||{})] : []),
+      ...(R.quick ? ["Quick clock "+JSON.stringify(C.quickClock||{}), "Quick per-burst capture "+JSON.stringify(C.quickCapture||[]), "Quick idle checks (0.6.74) "+JSON.stringify(C.idleCheck||{})] : []),
       "speaker baseline " + (C.base ? "loop " + fmt(C.base.loopMs) + ", its own claim " + fmt(C.base.claimMs) : R.quick ? "not used" : "none saved"),
       "differential     " + fmt(C.differentialMs) + "   (loop - speaker baseline loop)",
       "measured total   " + fmt(C.totalMs) + (R.quick ? "   (absolute capture estimate, no baseline)   vs Chrome before the mic: " : "   (differential + the speaker's own claim)   vs Chrome before the mic: ") + fmt(C.claimDiffMs),
-      "decision         " + (!R.ok ? (R.routeUncertain ? "TRIAL AVAILABLE: " + R.trialTotalMs + " ms, nothing applied" : "REJECTED: nothing applied") : R.quickWeakTrial ? "TRIAL AVAILABLE: " + R.trialTotalMs + " ms, nothing applied (weaker signal)" : C.action === "confirmed" ? "CONFIRMED: Chrome's estimate is already right, nothing changed" : C.action === "apply" ? (C.applied != null ? "APPLIED as the verified total " + C.applied + " ms (calibrated mode, this session)" : "apply (advisory: nothing applied)") : "none") + (C.callMode ? "   [call mode: the claim fell " + fmt(C.callShiftMs) + " while the mic was open]" : "") + (C.cross ? "   graph cross-check " + (C.cross.consistent == null ? "n/a" : C.cross.consistent ? "consistent" : "NOT consistent") : "")];
-    $("caldbg").textContent = capLines.concat(lines).join("\n"); try { $("calwav").disabled = !XLAutoSync.AutoSync.lastRecording; } catch (e) {}
+      "decision         " + (!R.ok ? (R.routeUncertain ? "TRIAL AVAILABLE: " + R.trialTotalMs + " ms, nothing applied" : "REJECTED: nothing applied") : R.quickWeakTrial ? "TRIAL AVAILABLE: " + R.trialTotalMs + " ms, nothing applied (low signal strength)" : C.action === "confirmed" ? "CONFIRMED: Chrome's estimate is already right, nothing changed" : C.action === "apply" ? (C.applied != null ? "APPLIED as the verified total " + C.applied + " ms (calibrated mode, this session)" : "apply (advisory: nothing applied)") : "none") + (C.callMode ? "   [call mode: the claim fell " + fmt(C.callShiftMs) + " while the mic was open]" : "") + (C.cross ? "   graph cross-check " + (C.cross.consistent == null ? "n/a" : C.cross.consistent ? "consistent" : "NOT consistent") : "")];
+    $("caldbg").textContent = capLines.concat(lines).join("\n"); $("calcopy").disabled=false; $("calcopymsg").textContent=""; try { $("calwav").disabled = !XLAutoSync.AutoSync.lastRecording; } catch (e) {}
     try { client.extraDiag = { calMode: D.mode, calEngine: D.engine || "", calSrc: D.inSource || "", calLevel: R.ok ? R.level : "none", calRawMs: D.rawLoopMs, calClaimMs: D.engineClaimMs, calResidualMs: D.residualMs, calInMs: D.inMs, calAppliedMs: D.appliedMs == null ? 0 : D.appliedMs, calRoute: D.route ? D.route.state : "", calRouteDeltaMs: D.route ? D.route.deltaMs : null, calRecorder: D.recorder || "", calConf: D.confidence ? D.confidence.signal + "/" + D.confidence.route + "/" + D.confidence.mic : "", calSettings: (D.micSettings || "") + (D.micProcessing ? " PROCESSING" : ""), calSpreadMs: D.spreadMs == null ? null : D.spreadMs, calGaps: D.gaps, calOverlaps: D.overlaps, calHeld: D.held || "" }; client._maybeTel && client._maybeTel(); } catch (e) {}
   }
+  function copyCalReport() {
+    const txt=$("caldbg").textContent;
+    if(!txt||$("calcopy").disabled)return;
+    const done=ok=>{$("calcopymsg").textContent=ok?"Copied. Paste into the chat.":"Could not copy automatically. Select and copy the report below.";};
+    const fallback=()=>{try{const r=document.createRange();r.selectNodeContents($("caldbg"));const sel=getSelection();sel.removeAllRanges();sel.addRange(r);done(document.execCommand("copy"));}catch(e){done(false);}};
+    try{if(navigator.clipboard&&navigator.clipboard.writeText&&window.isSecureContext){navigator.clipboard.writeText(txt).then(()=>done(true),fallback);}else fallback();}catch(e){fallback();}
+  }
+  $("calcopy").addEventListener("click",copyCalReport);
   $("calwav").addEventListener("click", () => {
     const r = XLAutoSync.AutoSync.lastRecording; if (!r) return;
     const url = XLAutoSync.wavUrl(r.samples, r.fs), a = document.createElement("a");
@@ -1226,7 +1235,7 @@
       $("calgo").textContent = "Try measured timing — " + trialLabel; syncCalActionPlacement(); return;
     }
     if ((R.routeUncertain || R.quickWeakTrial) && Number.isFinite(R.trialTotalMs)) {
-      stepSt(2, "todo", "Measured " + R.trialTotalMs + " ms — " + (R.quickWeakTrial ? "one signal was weak" : "output uncertain") + ". Try it and check against the lights.");
+      stepSt(2, "todo", "Measured " + R.trialTotalMs + " ms — " + (R.quickWeakTrial ? "low signal strength, good match" : "output uncertain") + ". Try it and check against the lights.");
       $("calgo")._trialPending = { total: R.trialTotalMs, at: Date.now(), pre: dec.preClaimMs, post: dec.postClaimMs };
       $("calgo").textContent = "Try measured timing — " + R.trialTotalMs + " ms"; syncCalActionPlacement(); return;
     }

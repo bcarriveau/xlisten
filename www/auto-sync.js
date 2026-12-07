@@ -849,7 +849,7 @@
       if (!mic || mic.processing || results.some(r=>r.error)) return fail("Microphone processing or a recording error prevents reliable Quick Auto-sync.");
       // The capture detector has already rejected ambiguous trains and delay
       // steps. Automatic application still requires two strong signals.
-      // A weaker signal qualifies only for a trial, with 8/8 bursts and a strong corroborator.
+      // Weaker signals qualify only for a reversible trial, with corroboration.
       const expected=r=>r.capExpected===5?5:8, complete=r=>r.capBursts===expected(r);
       // A low energy SNR can coexist with a strong matched-filter peak.
       // Permit a fully corroborated short train as a reversible trial only;
@@ -860,7 +860,13 @@
         Number.isFinite(r.burstSpreadMs)&&r.burstSpreadMs<=5&&
         !r.measure.ambiguous&&!r.measure.delayStep&&
         (!Number.isFinite(r.measure.rivalRatio)||r.measure.rivalRatio<0.4);
-      const eligible = r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= expected(r)-1 && Number.isFinite(r.capSnrDb) && (r.capSnrDb >= 10 || (r.capSnrDb >= 6 && complete(r)) || matchedWeak(r)) && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500");
+      // Both quiet short trains may corroborate each other for a trial only.
+      const dualWeakMatch=r=>r.capExpected===5&&complete(r)&&r.capSnrDb>=0&&r.capSnrDb<10&&r.measure?.ok===true&&
+        Number.isFinite(r.measure.trainZ)&&r.measure.trainZ>=30&&Array.isArray(r.measure.bursts)&&r.measure.bursts.length===5&&
+        r.measure.bursts.every(b=>Number.isFinite(b.z)&&b.z>=25)&&Number.isFinite(r.burstSpreadMs)&&r.burstSpreadMs<=8&&
+        !r.measure.ambiguous&&!r.measure.delayStep&&(!Number.isFinite(r.measure.rivalRatio)||r.measure.rivalRatio<0.4)&&
+        Number.isFinite(r.capTs?.maxJumpMs)&&r.capTs.maxJumpMs<=10;
+      const eligible = r => r.capTs && r.capTs.available && Number.isFinite(r.capTs.maxJumpMs) && r.capTs.maxJumpMs <= 20 && r.capBursts >= expected(r)-1 && Number.isFinite(r.capSnrDb) && (r.capSnrDb >= 10 || (r.capSnrDb >= 6 && complete(r)) || matchedWeak(r) || dualWeakMatch(r)) && Number.isFinite(r.capLoopMs) && r.capLoopMs > 0 && r.capLoopMs <= XL.CAP_LIMITS.maxTotalMs && (r.signal === "sweep400" || r.signal === "noise500");
       const good=results.filter(eligible);
       const describe=()=>results.map(r=>(r.signal||"?")+": "+(Number.isFinite(r.capLoopMs)?r.capLoopMs.toFixed(1)+" ms, "+r.capBursts+"/"+expected(r)+", SNR "+(Number.isFinite(r.capSnrDb)?r.capSnrDb.toFixed(1):"?")+" dB, timestamp jump "+(r.capTs&&Number.isFinite(r.capTs.maxJumpMs)?r.capTs.maxJumpMs.toFixed(1):"?")+" ms, matched Z "+(Number.isFinite(r.measure?.trainZ)?r.measure.trainZ.toFixed(1):"?"):(r.capTs&&r.capTs.why)||"not detected")).join("; ");
       if (good.length>=2 && Math.max(...good.map(r=>r.capLoopMs))-Math.min(...good.map(r=>r.capLoopMs))>XL.CAP_LIMITS.agreeMs) return fail("Quick Auto-sync detected inconsistent delays across attempts: "+describe());
@@ -870,12 +876,15 @@
         const fullStrong=!weak && complete(x) && complete(y);
         // Match the proven two-step tolerance for two complete, strong trains.
         // Partial or weaker trains still need the tighter agreement.
-        if (x.signal===y.signal || d>(fullStrong ? XL.CAP_LIMITS.agreeMs : XL.CAP_LIMITS.closeMs) || (x.capSnrDb<10 && y.capSnrDb<10)) continue;
-        if (!pair || (pair.weak&&!weak) || (pair.weak===weak&&d<pair.d)) pair={x,y,d,weak};
+        const dualWeak=x.capSnrDb<10&&y.capSnrDb<10;
+        if (x.signal===y.signal || d>(fullStrong ? XL.CAP_LIMITS.agreeMs : XL.CAP_LIMITS.closeMs) || (dualWeak && !(dualWeakMatch(x)&&dualWeakMatch(y)&&d<=2))) continue;
+        if(!dualWeak&&[x,y].some(r=>r.capSnrDb<6&&!matchedWeak(r)))continue;
+        const rank=dualWeak?2:weak?1:0;
+        if (!pair || rank<pair.rank || (rank===pair.rank&&d<pair.d)) pair={x,y,d,weak,dualWeak,rank};
       }
       if (!pair) return fail("Quick Auto-sync could not find a qualified two-signal pair (10 ms for two strong complete trains; otherwise 5 ms, signal quality and timestamp continuity): "+describe());
       const loop=(pair.x.capLoopMs+pair.y.capLoopMs)/2;
-      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,reasons:pair.weak?["One signal had low energy SNR but all its bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && complete(pair.x) && complete(pair.y),fullPair:complete(pair.x)&&complete(pair.y),shortPair:pair.x.capExpected===5&&pair.y.capExpected===5,probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
+      return {ok:true,level:"ok",action:pair.weak?"trial":"apply",weak:pair.weak,dualWeak:pair.dualWeak,reasons:pair.dualWeak?["Both signals were quiet but all ten bursts matched closely; reversible trial only, confirm by ear."]:pair.weak?["One signal had low energy SNR but all its bursts matched and the other signal corroborated it; confirm by ear."]:[],loopMs:loop,totalMs:loop,applyTotalMs:Math.round(loop),spreadMs:pair.d,signals:[pair.x.signal,pair.y.signal],fullStrong:!pair.weak && complete(pair.x) && complete(pair.y),fullPair:complete(pair.x)&&complete(pair.y),shortPair:pair.x.capExpected===5&&pair.y.capExpected===5,probeMedians:[pair.x.latMedMs,pair.y.latMedMs]};
     }
     _finishQuick(R, results, mic) {
       const dec=AutoSync.quickCaptureDecision(results,R.route,mic);
@@ -917,6 +926,15 @@
         steady(rt.after) && Math.abs(idle.med-rt.after.med)<=20;
       const compare=pc && Number.isFinite(pc.ms) ? pc.ms : idleClose ? idle.med : null;
       const w=this.d.wap;
+      if(dec.dualWeak){
+        const late=idle, idleShow=!!(this.d.isShowPlaying&&!this.d.isShowPlaying());
+        const vals=[rt.before?.med,rt.open?.med,rt.after?.med,late?.med].concat(dec.probeMedians||[],idleShow?[]:[pc?.ms]);
+        const lateOk=late&&late.n>=15&&Number.isFinite(late.max-late.min)&&late.max-late.min<=80&&Number.isFinite(late.centralRange)&&late.centralRange<=30&&Number.isFinite(late.halfDelta)&&late.halfDelta<=10;
+        const gates={pair:!!(dec.weak&&!dec.fullStrong&&dec.shortPair&&dec.fullPair&&dec.spreadMs<=2),route:!!rt.verifiable,automatic:!!(w&&w.mode==="automatic"&&!w._lock),zeroOffset:typeof this.d.getOffsetMs==="function"&&this.d.getOffsetMs()===0,steady:!!(steady(rt.before)&&steady(rt.open)&&steady(rt.after)),late:!!lateOk,agreement:vals.length===(idleShow?6:7)&&vals.every(v=>Number.isFinite(v)&&v>=-20&&v<=1500)&&Math.max(...vals)-Math.min(...vals)<=20};
+        R.dualWeakGates=gates;
+        if(!Object.values(gates).every(Boolean))return fail("Quiet matched signals: route checks failed: "+Object.keys(gates).filter(k=>!gates[k]).join(", ")+".");
+        R.quickWeakTrial=true;R.trialTotalMs=dec.applyTotalMs;R.advisory=true;return;
+      }
       // Steady high claims also have timestamp jitter. A strong shared
       // acoustic measurement plus consistent probe medians can confirm
       // close timing, or offer an explicit trial, without assuming a route.
@@ -1057,7 +1075,7 @@
     _commitQuick(R) {
       const dec=R.capDecision;
       if (R.quickNoAdjustment) { R.confirmed=true; R.noChange=true; R.applied=false; return; }
-      if (dec.weak) { R.quickWeakTrial=true; R.trialTotalMs=dec.applyTotalMs; R.advisory=true; this._log("Quick Auto-sync: weaker but corroborated capture; offer reversible trial "+R.trialTotalMs+" ms (nothing applied)"); return; }
+      if (dec.weak || dec.dualWeak) { R.quickWeakTrial=true; R.trialTotalMs=dec.applyTotalMs; R.advisory=true; this._log("Quick Auto-sync: weaker but corroborated capture; offer reversible trial "+R.trialTotalMs+" ms (nothing applied)"); return; }
       if (typeof this.d.applyVerified !== "function") { R.advisory=true; return; }
       const u=this.d.applyVerified(dec.applyTotalMs,{measuredMs:dec.totalMs,preClaimMs:dec.preClaimMs,postClaimMs:dec.postClaimMs,diffMs:dec.claimDiffMs});
       R.undo=typeof u==="function"?u:null; R.applied=true; R.appliedTotalMs=dec.applyTotalMs;

@@ -72,7 +72,7 @@ const fieldD2=AutoSync.quickCaptureDecision(measured,rt,mic);
 assert(fieldD2.ok&&fieldD2.weak&&fieldD2.fullPair&&fieldD2.applyTotalMs===311,"field-shaped 311.3/310.3 ms and 13.4/3.9 dB with strong matched evidence");
 const missing=measured.map((r,i)=>i?{...r,measure:null}:r);
 assert(!AutoSync.quickCaptureDecision(missing,rt,mic).ok,"do not accept field-shaped low SNR without matched evidence");
-assert(!AutoSync.quickCaptureDecision(measured.map(r=>({...r,capSnrDb:3.9})),rt,mic).ok,"two weak trains do not qualify");
+assert(!AutoSync.quickCaptureDecision(measured.map(r=>({...r,capSnrDb:3.9,measure:{...r.measure,trainZ:24}})),rt,mic).ok,"two weak trains without exceptional matched scores do not qualify");
 assert(!AutoSync.quickCaptureDecision(measured.map((r,i)=>i?{...r,capLoopMs:326}:r),rt,mic).ok,"coherent but inconsistent delays do not qualify");
 assert(!AutoSync.quickCaptureDecision(measured.map((r,i)=>i?{...r,measure:{...r.measure,rivalRatio:.5}}:r),rt,mic).ok,"strong alternative peak rejects low-energy train");
 let applied=0;
@@ -106,4 +106,34 @@ assert(weakRoute.trialTotalMs===311&&applied===0,"idle Bluetooth field-shaped ca
  const old=reads.map(r=>({...r,capExpected:8,capBursts:8}));old[1].capSnrDb=7;
  R=result();R.capDecision=AutoSync.quickCaptureDecision(old,route,mic);x._checkQuickPost(R,null);
  assert(!R.ok&&!R.quickWeakTrial&&!R.quickIdleAppliedEstimate,"legacy weak eight-burst pair cannot enter short-train idle trial");
+}
+
+// 0.6.73 Android Auto field evidence; actual late probe was not collected.
+{
+ const reads=[
+  {signal:"sweep400",capExpected:5,capBursts:5,capLoopMs:599.0,capSnrDb:4.4,burstSpreadMs:2.3147,latMedMs:142.3,capTs:{available:true,maxJumpMs:5},measure:{ok:true,trainZ:88.7438,bursts:[94.25,88.74,89.22,87.44,84.78].map(z=>({z}))}},
+  {signal:"noise500",capExpected:5,capBursts:5,capLoopMs:599.6,capSnrDb:1,burstSpreadMs:5.2101,latMedMs:142.3,capTs:{available:true,maxJumpMs:5},measure:{ok:true,trainZ:37.5537,bursts:[40.12,37.09,39.83,37.55,37.28].map(z=>({z}))}}
+ ];
+ const route={verifiable:true,before:probe(141.829,135.924,155.699),open:probe(138.619,136.169,144.436,9),after:probe(145.663,136.831,148.876,9)};
+ const dec=AutoSync.quickCaptureDecision(reads,route,mic);
+ assert(dec.ok&&dec.dualWeak&&dec.weak&&!dec.fullStrong&&dec.action==="trial"&&dec.applyTotalMs===599,"Android Auto field pair qualifies only for trial");
+ for(const change of [
+  r=>({...r,capLoopMs:603}),r=>({...r,capBursts:4}),r=>({...r,capSnrDb:-1}),r=>({...r,burstSpreadMs:9}),
+  r=>({...r,capTs:{available:true,maxJumpMs:11}}),r=>({...r,measure:{...r.measure,trainZ:29}}),
+  r=>({...r,measure:{...r.measure,bursts:[40,40,40,40,24].map(z=>({z}))}}),
+  r=>({...r,measure:{...r.measure,rivalRatio:.5}}),r=>({...r,measure:{...r.measure,ambiguous:true}}),
+  r=>({...r,measure:{...r.measure,delayStep:true}})
+ ])assert(!AutoSync.quickCaptureDecision([reads[0],change(reads[1])],route,mic).ok,"reject deficient dual-weak pair");
+ let calls=0;
+ const x=new AutoSync({wap:{mode:"automatic"},getOffsetMs:()=>0,isListening:()=>true,isShowPlaying:()=>false,applyVerified:()=>calls++});
+ const late={...probe(143,129,158,24),centralRange:18,halfDelta:3};
+ const make=()=>({ok:true,reasons:[],route:{...route},idlePostProbe:{...late},capDecision:{...dec}});
+ let R=make();x._checkQuickPost(R,null);if(R.ok)x._commitQuick(R);
+ assert(R.ok&&R.quickWeakTrial&&R.trialTotalMs===599&&!R.applied&&calls===0,"quiet field pair + synthetic stable late probe: offer trial, never apply");
+ for(const change of [r=>{r.idlePostProbe=null;},r=>{r.idlePostProbe.med=200;},r=>{r.idlePostProbe.halfDelta=20;},r=>{r.route.eventsDuring=1;},r=>{r.route.verifiable=false;},r=>{r.route.open=probe(200,190,210);}]){
+  R=make();change(R);x._checkQuickPost(R,null);assert(!R.ok&&!R.quickWeakTrial&&calls===0,"quiet pair rejects missing/changed/unstable route");
+ }
+ R=make();x.d.isShowPlaying=()=>true;R.postClaim={ms:144};x._checkQuickPost(R,null);if(R.ok)x._commitQuick(R);
+ assert(R.ok&&R.quickWeakTrial&&calls===0,"active playback corroborates quiet trial");
+ R=make();R.postClaim={ms:200};x._checkQuickPost(R,null);assert(!R.ok&&!R.quickWeakTrial,"active conflicting claim rejects quiet trial");
 }
