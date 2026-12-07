@@ -1,3 +1,7 @@
+## 0.6.72 — Independent acoustic reference lab (hardware verification pending)
+
+- Add second-device acoustic recorder with reference-only and Bluetooth-only windows, local song correlation, repeatability and gap checks, and copyable report. No timing changes are applied. Production calibration unchanged.
+
 ## 0.6.71 — iOS fast manual timing experiment (hardware verification pending)
 
 - Add iOS-only optional immediate resync on manual offset changes and live effective compensation display. Original gradual correction remains available by unchecking Fast manual timing. No calibration or Android algorithm changes.
