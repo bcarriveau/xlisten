@@ -578,6 +578,12 @@
       const p = this._prefetchProgress;
       return p && p.url !== this._src ? p : null;
     }
+    cancelPrefetch(url) {
+      if (!url || url === this._src || this._ahead !== url) return;
+      this._ahead = null; this._prefetchProgress = null;
+      if (this._next && this._next.url === url) this._next = null;
+      this._discardBytes(url);
+    }
     prefetch(url) {
       if (!url || url === this._src) return;
       const prior = this._prefetchProgress;
@@ -740,7 +746,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.6.68";
+  WebAudioPlayer.build = "0.6.69";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

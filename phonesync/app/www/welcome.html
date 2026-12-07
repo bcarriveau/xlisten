@@ -15,9 +15,7 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
 <main>
 <section id="choices"><h2>How will you be listening?</h2>
 <button type="button" class="choice" id="fmchoice"><strong>FM Radio</strong><span>Use your vehicle's regular FM radio. No streaming needed.</span></button>
-<a class="choice" id="androidauto" href="/index.html?listen=androidauto"><strong>Android Auto</strong><span>Listen through your vehicle's Android Auto audio.</span></a>
-<a class="choice" id="carplay" href="/index.html?listen=carplay"><strong>Apple CarPlay</strong><span>Listen through your vehicle's CarPlay audio.</span></a>
-<a class="choice" href="/index.html?listen=bluetooth"><strong>Bluetooth Audio</strong><span>Use a Bluetooth car stereo or external speaker.</span></a>
+<a class="choice" href="/index.html?listen=car"><strong>Car Audio / Bluetooth</strong><span>Android Auto, Apple CarPlay, Bluetooth car stereo or external speaker.</span></a>
 <a class="choice" href="/index.html?listen=phone"><strong>Phone Speaker</strong><span>Listen directly through your phone.</span></a>
 </section>
 <section class="card" id="fm" hidden><h2>Listen on FM radio</h2><p>Tune your vehicle's radio to</p><p id="station">Checking frequency…</p><p id="fmstatus" role="status" aria-live="polite">Checking show status…</p><p>No music is downloaded to your phone in FM mode.</p><button class="choice" type="button" id="back">Change listening method</button></section>
@@ -72,8 +70,5 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
   $("back").addEventListener("click",()=>{stopFM();$("fm").hidden=true;$("choices").hidden=false;});
   window.addEventListener("pagehide",stopFM);
   window.addEventListener("pageshow",()=>{if(!$("fm").hidden&&!inFM){inFM=true;connect();}});
-  const ua=navigator.userAgent;
-  if(/Android/i.test(ua)) $("carplay").hidden=true;
-  else if(/iPhone|iPad|iPod/i.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1)) $("androidauto").hidden=true;
-  $("browserurl").textContent=location.origin+"/welcome.html";
+  $("browserurl").textContent=location.origin+"/";
 })();</script></body></html>

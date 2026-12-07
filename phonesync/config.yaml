@@ -1,5 +1,5 @@
 name: FPP Phone Sync - Android Preview
-version: "0.6.68"
+version: "0.6.69"
 slug: phonesync
 description: >-
   Previous Android development build. Quick Auto-sync and Bluetooth timing testing; use Stable for normal shows.
@@ -27,6 +27,9 @@ map:
 options:
   music_dir: /media/phonesync
   fm_frequency: ""
+  fpp_address: ""
+  next_song_preload: true
+  preload_lead_seconds: 30
   http_enabled: true
   http_port: 8099
   ssl: true
@@ -44,6 +47,9 @@ options:
 schema:
   music_dir: str
   fm_frequency: str?
+  fpp_address: str?
+  next_song_preload: bool
+  preload_lead_seconds: int(5,120)
   http_enabled: bool
   http_port: port
   ssl: bool

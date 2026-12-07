@@ -24,7 +24,7 @@
 <script>
 function qr(el, text) { const q = qrcode(0, "M"); q.addData(text); q.make(); el.innerHTML = q.createSvgTag({ scalable: true, margin: 2 }); }
 function esc(s) { return s.replace(/([\\;,:"])/g, "\\$1"); }
-document.getElementById("url").value = location.origin + "/welcome.html";
+document.getElementById("url").value = location.origin + "/";
 function render() {
   const ssid = document.getElementById("ssid").value.trim(), pw = document.getElementById("pw").value;
   const url = document.getElementById("url").value.trim();

@@ -541,6 +541,15 @@
       const n = this._nextFetch; this._nextFetch = null;
       if (n) { clearTimeout(n.timer); if (n.controller) try { n.controller.abort(); } catch (_) {} }
     }
+    // Playlist lookahead is advisory. Only the matching speculative download may be canceled.
+    prefetchLookahead(file) { if (this.running) this._prefetch(file); }
+    cancelLookahead(file) {
+      if (!file || file === this.loadedFile || (this.state && file === this.state.file)) return;
+      const url = this.audioBase + encodePath(file);
+      if (this.audio && typeof this.audio.cancelPrefetch === "function") this.audio.cancelPrefetch(url);
+      if (this._nextFetch && this._nextFetch.file === file) this._cancelNextFetch();
+      this.prefetched.delete(file);
+    }
     _prefetch(file) {
       // An open for the current song isn't background loading.
       if (file === this.loadedFile || (this.state && this.state.playing && file === this.state.file)) return;
@@ -909,7 +918,7 @@
     },
   };
 
-  const api = { build: "0.6.68", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
+  const api = { build: "0.6.69", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PhoneSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

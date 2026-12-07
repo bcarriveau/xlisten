@@ -1,3 +1,9 @@
+## 0.6.69 — simplified visitor entry and HA live playlist lookahead
+
+- The normal root opens three choices: FM, Car Audio / Bluetooth (including Android Auto and CarPlay), Phone Speaker. Explicit /index.html and root with a query retain the direct player for diagnostics. QR signs use the normal root.
+- HA only: optional read-only FPP live playlist polling, using the configured fpp_address or last saved playlist-import host. Download one confirmed upcoming fixed media entry inside the configured lead window (default 30 s). Ambiguous transitions, wrap boundaries, unsupported entry types and unavailable local files fall back to existing MultiSync media-open behavior. Only active streaming clients request lookahead; superseded speculative prefetches are canceled. No change to actual playback authority or calibration math.
+- Preview: FPP standalone early lookahead and visitor Start Show / temporary code management remain pending. Full regression and hardware verification pending.
+
 ## 0.6.68 — visitor listening-method preview
 
 - Add a lightweight welcome page with FM, Android Auto, CarPlay, Bluetooth speaker/car and phone-speaker choices. Hide incompatible vehicle options when the OS is recognizable. FM uses status-only WebSocket messages and never loads the streaming audio engine, song files or microphone. Configure FM frequency in HA or FPP plugin settings; no assumed station. Existing player and calibration remain unchanged, with a link to switch methods. QR signs now point to the welcome page. Public HTTPS permits the new static page only; no control endpoint is exposed.

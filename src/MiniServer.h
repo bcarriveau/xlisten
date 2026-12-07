@@ -10,7 +10,7 @@
  * Serves:
  *   GET /ws              WebSocket upgrade (sync channel)
  *   GET /audio/<path>    files from musicDir, with Range/206 (Safari needs it)
- *   GET /<path>          static files from wwwDir ("/" -> index.html)
+ *   GET /<path>          static files from wwwDir ("/" -> welcome.html; query -> legacy player)
  *   anything the dynamic handler claims (e.g. /status.json)
  *
  * Thread-safety: sendWs()/broadcastWs()/clientCount() may be called from any
