@@ -103,6 +103,8 @@ public:
         m_core(steadyMs) {
         auto s = readPluginSettings(FPP_DIR_CONFIG("/plugin." PHONESYNC_PLUGIN_NAME));
         m_port = toInt(s, "Port", 8099);
+        auto fm = s.find("FmFrequency");
+        if (fm != s.end()) m_fmFrequency = fm->second;
         m_globalOffsetMs = toInt(s, "GlobalOffsetMs", 0);
         m_enabled = toInt(s, "Enabled", 1) != 0;
         m_serveLocally = toInt(s, "ServeLocally", 1) != 0;
@@ -198,6 +200,12 @@ private:
                 rep.body = m_core.recentCallbacksJson(n);
                 return true;
             }
+            if (r.path == "/config.json") {
+                rep.contentType = "application/json";
+                rep.extraHeaders.push_back({ "Cache-Control", "no-store" });
+                rep.body = "{\"fmFrequency\":\"" + phonesync::jsonEscape(m_fmFrequency) + "\"}";
+                return true;
+            }
             if (r.path != "/status.json") return false;
             rep.contentType = "application/json";
             rep.extraHeaders.push_back({ "Cache-Control", "no-store" });
@@ -273,7 +281,7 @@ private:
     bool m_forwardV1 = false;
     double m_lastFwd = 0;
     std::unique_ptr<phonesync::MiniServer> m_server;
-    std::string m_musicDir, m_wwwDir;
+    std::string m_musicDir, m_wwwDir, m_fmFrequency;
     int m_port = 8099;
     int m_globalOffsetMs = 0;
     bool m_enabled = true;

@@ -19,12 +19,12 @@
   <div id="wifiBox"><p class="big">1. Join Wi-Fi <b id="ssidLabel"></b></p><div class="qr" id="qrWifi"></div></div>
   <div><p class="big"><span id="step2">2.</span> Open the player</p><div class="qr" id="qrUrl"></div><p id="urlLabel"></p></div>
 </div>
-<p class="big">Tap “Tap to listen”. Turn your volume up. Please keep your headlights off 🙂</p>
+<p class="big">Choose how you will listen. Turn your volume up. Please keep your headlights off 🙂</p>
 <script src="qrcode.js"></script>
 <script>
 function qr(el, text) { const q = qrcode(0, "M"); q.addData(text); q.make(); el.innerHTML = q.createSvgTag({ scalable: true, margin: 2 }); }
 function esc(s) { return s.replace(/([\\;,:"])/g, "\\$1"); }
-document.getElementById("url").value = location.origin + "/";
+document.getElementById("url").value = location.origin + "/welcome.html";
 function render() {
   const ssid = document.getElementById("ssid").value.trim(), pw = document.getElementById("pw").value;
   const url = document.getElementById("url").value.trim();

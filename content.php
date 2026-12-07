@@ -10,6 +10,8 @@ $pluginName = "xlisten";
 <table class="table">
 <tr><td>Enabled</td><td><?php PrintSettingCheckbox("Enabled", "Enabled", 2, 0, "1", "0", $pluginName, "", 1); ?></td></tr>
 <tr><td>Web port for visitors</td><td><?php PrintSettingTextSaved("Port", 2, 0, 5, 6, $pluginName, "8099"); ?></td></tr>
+<tr><td>FM radio frequency (MHz)</td><td><?php PrintSettingTextSaved("FmFrequency", 2, 0, 5, 6, $pluginName, ""); ?>
+  <br><small>Example: 92.7. Leave empty if visitors should ask the show owner for the frequency.</small></td></tr>
 <tr><td>Show-wide audio offset (ms)</td><td><?php PrintSettingTextSaved("GlobalOffsetMs", 2, 0, 6, 6, $pluginName, "0"); ?>
   <br><small>Positive = phones play earlier. Use it if every phone is late/early compared to your speakers or FM.</small></td></tr>
 <tr><td>Forward timing to (Home Assistant add-on)</td><td><?php PrintSettingTextSaved("ForwardTo", 2, 0, 40, 30, $pluginName, ""); ?>

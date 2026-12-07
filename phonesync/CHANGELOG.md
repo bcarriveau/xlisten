@@ -1,3 +1,8 @@
+## 0.6.68 — visitor listening-method preview
+
+- Add a lightweight welcome page with FM, Android Auto, CarPlay, Bluetooth speaker/car and phone-speaker choices. Hide incompatible vehicle options when the OS is recognizable. FM uses status-only WebSocket messages and never loads the streaming audio engine, song files or microphone. Configure FM frequency in HA or FPP plugin settings; no assumed station. Existing player and calibration remain unchanged, with a link to switch methods. QR signs now point to the welcome page. Public HTTPS permits the new static page only; no control endpoint is exposed.
+- Preview scope: the existing root remains the direct player; FPP-aware next-song announcements, show-start permissions and temporary access codes are not implemented in this build. Physical and full regression tests pending.
+
 ## 0.6.67 — recommend Chrome on other Android browsers
 
 - Before starting audio, recognized non-Chrome Android browsers and Android WebViews offer Open in Chrome or Continue in this browser. Use a user-initiated Android intent targeting Chrome with the current show URL, including scheme and port. Manual copy/paste and Play Store instructions remain available if the browser blocks the handoff or Chrome is missing. No automatic redirect, no double playback. Offer once per page; iOS, desktop and tested Android Chrome behavior unchanged. UA-spoofing browsers may be indistinguishable from Chrome.
