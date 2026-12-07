@@ -212,6 +212,7 @@
       </details>
     </div>
     </details>
+    <div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone latency experiment</b><p class="hint">Compare browser timestamp (original) with reported output + base latency. Start with manual offset zero. These are estimates, not acoustic verification.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><p id="ioslatmsg" class="hint" role="status"></p></div>
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
     <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The browser estimates output delay, even for the phone speaker. Some audio outputs need manual fine-tuning. When it sounds right, confirm the timing for this listening session. Refresh or change your audio output? Run Auto-sync again.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
@@ -373,6 +374,7 @@
     return defaultHint;
   }
   const latencyHint = requestedLatencyHint();
+  let iosReported = isIOS && qs.get("ioslat")==="reported";
   XLAutoSync.AutoSync.storageMode = "";
   function makeWap() {
       let actual = latencyHint;
@@ -380,7 +382,7 @@
       actx._xlLatencyHint = actual;
       XLAutoSync.AutoSync.storageMode = actual;
       wap = new WebAudioPlayer({
-        ctx: actx, el, route, preferReportedLatency: isAndroidFirefox, lockClaim: qs.get("lock") === "1" || qs.get("latlock") === "1",   // 0.6.8: in-session lock is an option (?lock=1); nothing unverified is stored
+        ctx: actx, el, route, preferReportedLatency: isAndroidFirefox || iosReported, lockClaim: qs.get("lock") === "1" || qs.get("latlock") === "1",   // 0.6.8: in-session lock is an option (?lock=1); nothing unverified is stored
         keepaliveLevel: parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10),
         streamExtraMs: parseInt(localStorage.getItem("phonesync.streamMs") || "40", 10),
         onFatal: (why) => fallbackToElement(why),            // decode / out-of-memory
@@ -774,6 +776,9 @@
   }
   $("tlogresetclock").addEventListener("click", () => resetAudioClock());
   window.__xlResetClock = resetAudioClock;
+  $("iosestimator").hidden=!isIOS; $("ioslatselect").value=iosReported?"reported":"timestamp";
+  $("ioslatselect").addEventListener("change",()=>{const sel=$("ioslatselect"),msg=$("ioslatmsg");if(!wap||(cal&&cal.busy)||wap.mode==="calibrated"||wap._micHold){sel.value=iosReported?"reported":"timestamp";msg.textContent="Stop calibration or reset Bluetooth compensation before comparing estimators.";return;}iosReported=sel.value==="reported";wap.setExperimentalLatencySource(iosReported);tlog.event("iOS estimator selected: "+sel.value+"; manual offset unchanged");client.resync();msg.textContent="Estimator changed. Allow timing to settle; compare sound and copy timing log.";});
+  $("iosfresh").addEventListener("click",()=>{resetAudioClock();$("ioslatmsg").textContent="Requested fresh context; check timing log. Clock reset clears session calibration.";});
   $("tlogclear").addEventListener("click", () => { tlog.rows.length = 0; tlog.events.length = 0; $("tlogtxt").textContent = tlog.text(tlogHeader()); $("tlogmsg").textContent = "Cleared."; });
   $("calcopy").addEventListener("click",()=>{const node=$("caldbg"),msg=$("calcopymsg");const done=ok=>{msg.textContent=ok?"Calibration log copied.":"Select and copy the details above.";};const fallback=()=>{try{const r=document.createRange();r.selectNodeContents(node);const s=getSelection();s.removeAllRanges();s.addRange(r);done(document.execCommand("copy"));}catch(e){done(false);}};try{if(navigator.clipboard&&navigator.clipboard.writeText&&window.isSecureContext)navigator.clipboard.writeText(node.textContent).then(()=>done(true),fallback);else fallback();}catch(e){fallback();}});
   $("tlogcopy").addEventListener("click", () => {

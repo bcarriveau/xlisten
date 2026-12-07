@@ -413,6 +413,10 @@
       return ct - this.audibleLatency;
     }
 
+    setExperimentalLatencySource(reported) {
+      this.preferReportedLatency=!!reported; this.releaseLock(null); this._rc=null; this._ring.length=0; this._lastTs=null; this._srcActive=null; this._switchSince=0; this._storedTried=true;
+      this._latEvent("experimental Safari estimator: "+(reported?"outputLatency + baseLatency":"outputTimestamp (original)"));
+    }
     _followCtxTime(sample = this._clockSample()) {
       const ct = sample.ct, nowP = sample.at; this.claimAt = nowP; this._latSample = sample;
       let lat = null, src = "ts";
