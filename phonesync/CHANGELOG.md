@@ -1,3 +1,8 @@
+## 0.6.67 — recommend Chrome on other Android browsers
+
+- Before starting audio, recognized non-Chrome Android browsers and Android WebViews offer Open in Chrome or Continue in this browser. Use a user-initiated Android intent targeting Chrome with the current show URL, including scheme and port. Manual copy/paste and Play Store instructions remain available if the browser blocks the handoff or Chrome is missing. No automatic redirect, no double playback. Offer once per page; iOS, desktop and tested Android Chrome behavior unchanged. UA-spoofing browsers may be indistinguishable from Chrome.
+- No changes to calibration or audio controller. Intent launch itself requires device verification.
+
 ## 0.6.66 — Quick-first visitor UI and same-page timing retention
 
 - Supported Android Chrome: Listen offers Quick Auto-sync directly or Skip. Keep the older reconnect guidance for unsupported browsers. Precision calibration stays available in a collapsed section. Quick progress, trial, confirmation and Undo stay next to Quick Auto-sync. Wrap long diagnostics to prevent mobile viewport overflow.

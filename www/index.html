@@ -59,6 +59,14 @@
   #syncdialog { width:min(360px,calc(100% - 48px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:2px solid #47e07a; border-radius:20px; background:#151c33; color:#fff; padding:22px; text-align:center; }
   #syncdialog::backdrop { background:rgba(0,0,0,.78); }
   #btdialog { width:min(360px,calc(100% - 32px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:1px solid #8ab4ff; border-radius:20px; background:#151c33; color:#fff; padding:20px; text-align:center; }
+  #chromedialog { width:min(360px,calc(100% - 32px)); max-height:85vh; overflow:auto; box-sizing:border-box; border:1px solid #8ab4ff; border-radius:20px; background:#151c33; color:#fff; padding:20px; text-align:center; }
+  #chromedialog::backdrop { background:rgba(0,0,0,.78); }
+  #chromedialog h2 { color:#8ab4ff; font-size:1.35rem; margin:8px 0 12px; }
+  #chromedialog p { line-height:1.4; overflow-wrap:anywhere; }
+  #chromeopen, #chromecontinue { display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:100%; min-height:52px; margin:10px 0; padding:12px; border:0; border-radius:12px; background:#087b3d; color:#fff; font:inherit; font-weight:750; text-decoration:none; }
+  #chromecontinue { background:#26305a; }
+  #chromecopy { background:#26305a; color:#eef; border:0; border-radius:8px; padding:10px; font:inherit; }
+  #chromeurl { box-sizing:border-box; width:100%; margin:8px 0; padding:8px; font:inherit; background:#0b1020; color:#eef; border:1px solid #33406e; border-radius:8px; }
   #btdialog::backdrop { background:rgba(0,0,0,.78); }
   #btdialog h2 { color:#8ab4ff; font-size:1.35rem; margin:8px 0 12px; }
   #btdialog .btsteps { display:grid; gap:14px; text-align:left; margin:18px 0; }
@@ -99,7 +107,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.66</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.67</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -114,6 +122,19 @@
     <div id="nextlabel" hidden role="status" aria-live="polite"></div>
   </div>
   <button type="button" id="restoreaudio" hidden>Restore audio</button>
+  <dialog id="chromedialog" aria-labelledby="chrometitle" aria-describedby="chromeintro">
+    <h2 id="chrometitle">Open in Google Chrome</h2>
+    <p id="chromeintro">For the best audio synchronization on Android, use Google Chrome. Quick Auto-sync is currently tested on Chrome; other browsers may need manual timing adjustments.</p>
+    <a id="chromeopen" href="#" hidden>Open in Chrome</a>
+    <button id="chromecontinue" type="button">Continue in this browser</button>
+    <details><summary>Chrome didn't open?</summary>
+      <p>Copy this show link and paste it into the Chrome address bar. If Chrome is not installed or is disabled, install or enable it first.</p>
+      <input id="chromeurl" type="text" readonly aria-label="Show link">
+      <button id="chromecopy" type="button">Copy show link</button>
+      <p id="chromecopystatus" role="status"></p>
+      <p><a style="color:#8ab4ff" href="https://play.google.com/store/apps/details?id=com.android.chrome" target="_blank" rel="noopener noreferrer">Google Chrome in the Play Store</a></p>
+    </details>
+  </dialog>
   <dialog id="btdialog" aria-labelledby="bttitle" aria-describedby="btinstructions">
     <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#8ab4ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
     <h2 id="bttitle">Listening through Bluetooth?</h2>
@@ -223,11 +244,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.66"></script>
-<script src="webaudio-player.js?v=0.6.66"></script>
-<script src="calibrate.js?v=0.6.66"></script>
-<script src="auto-sync.js?v=0.6.66"></script>
-<script src="timing-log.js?v=0.6.66"></script>
+<script src="sync-engine.js?v=0.6.67"></script>
+<script src="webaudio-player.js?v=0.6.67"></script>
+<script src="calibrate.js?v=0.6.67"></script>
+<script src="auto-sync.js?v=0.6.67"></script>
+<script src="timing-log.js?v=0.6.67"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -338,7 +359,7 @@
   }
   let lastFile = null;
 
-  // 0.6.66: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.67: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -471,6 +492,36 @@
   }
   // Chrome cannot reliably identify the physical audio route. This is a conditional
   // visitor instruction, not Bluetooth detection, calibration or an audio reset.
+  // Only offer the handoff on a user's Listen tap. Do not start audio
+  // in this browser until they choose Continue, and never auto-redirect.
+  let chromeRecommendationSeen = false;
+  function chromeIntentUrl(loc) {
+    if (!loc || !/^(https?:)$/.test(loc.protocol)) return "";
+    const scheme=loc.protocol.slice(0,-1);
+    const target=loc.href.slice(loc.protocol.length+2);
+    // Browser fallback returns to this show, not to an external site.
+    return "intent://"+target+"#Intent;scheme="+scheme+";package=com.android.chrome;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url="+encodeURIComponent(loc.href)+";end";
+  }
+  function maybeRecommendChrome() {
+    if (chromeRecommendationSeen || platform!=="android" || window.__xlSimRoom ||
+        (isAndroidChrome && !/;\s*wv\b/.test(ua))) return false;
+    const d=$("chromedialog"), link=$("chromeopen"), intent=chromeIntentUrl(location);
+    $("chromeurl").value=location.href; $("chromecopystatus").textContent="";
+    link.hidden=!intent; if(intent)link.href=intent;
+    try { if(typeof d.showModal==="function")d.showModal(); else d.setAttribute("open",""); }
+    catch(e){d.setAttribute("open","");}
+    chromeRecommendationSeen=true;
+    return true;
+  }
+  function closeChromeRecommendation() {
+    const d=$("chromedialog"); if(d.open&&typeof d.close==="function")d.close();else d.removeAttribute("open");
+  }
+  $("chromecontinue").addEventListener("click",()=>{closeChromeRecommendation();if(!on)startListening();});
+  $("chromecopy").addEventListener("click",()=>{
+    const field=$("chromeurl"), status=$("chromecopystatus");
+    const fallback=()=>{field.focus();field.select();try{if(document.execCommand("copy")){status.textContent="Copied.";return;}}catch(e){}status.textContent="Select and copy the show link above.";};
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(field.value).then(()=>{status.textContent="Copied.";},fallback);}else fallback();
+  });
   let btNoticeShown = false;
   function maybeShowBluetoothNotice() {
     if (!on || btNoticeShown || !isAndroidChrome || window.__xlSimRoom || (wap && wap.mode === "calibrated")) return;
@@ -677,7 +728,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.66";
+  const build = "0.6.67";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -835,7 +886,7 @@
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
-  $("go").addEventListener("click", () => { on ? stopListening() : startListening(); });
+  $("go").addEventListener("click", () => { if(on)stopListening();else if(!maybeRecommendChrome())startListening(); });
   for (const ev of ["progress","loadedmetadata","canplay","playing","waiting","seeking","seeked","pause","emptied","timeupdate"]) {
     el.addEventListener(ev, () => { if (!wap && on) renderPlayback(lastS); });
   }
@@ -1036,7 +1087,7 @@
       "graph-clock loops " + C.graphLoops.map(fmt).join(" / ") + "   (cross-check only)",
       "claim before mic " + (C.preClaim ? fmt(C.preClaim.ms) + "   (" + C.preClaim.src + ", " + C.preClaim.n + " reads, range " + fmt(C.preClaim.rangeMs) + (C.preClaim.stable ? "" : ", NOT steady") + ")" : "n/a"),
       "historical playback claim " + (C.preClaim && C.preClaim.historicalMs != null ? fmt(C.preClaim.historicalMs) + " (not used for route comparison)" : "n/a") + "; fresh post-mic claim " + fmt(C.postClaimMs),
-      ...(R.quick ? ["Quick clock "+JSON.stringify(C.quickClock||{}), "Quick per-burst capture "+JSON.stringify(C.quickCapture||[]), "Quick idle checks (0.6.66) "+JSON.stringify(C.idleCheck||{})] : []),
+      ...(R.quick ? ["Quick clock "+JSON.stringify(C.quickClock||{}), "Quick per-burst capture "+JSON.stringify(C.quickCapture||[]), "Quick idle checks (0.6.67) "+JSON.stringify(C.idleCheck||{})] : []),
       "speaker baseline " + (C.base ? "loop " + fmt(C.base.loopMs) + ", its own claim " + fmt(C.base.claimMs) : R.quick ? "not used" : "none saved"),
       "differential     " + fmt(C.differentialMs) + "   (loop - speaker baseline loop)",
       "measured total   " + fmt(C.totalMs) + (R.quick ? "   (absolute capture estimate, no baseline)   vs Chrome before the mic: " : "   (differential + the speaker's own claim)   vs Chrome before the mic: ") + fmt(C.claimDiffMs),
