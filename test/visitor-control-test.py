@@ -39,7 +39,9 @@ class Tests(unittest.TestCase):
             opts={"visitor_start_enabled":True,"fpp_address":"192.168.1.10","visitor_start_target":"Show","visitor_static_playlist":"Static"}
             c=m.VisitorControl(opts,path,Path(tmp)/"import.json",fake)
             code=c.generate()
-            self.assertNotIn('"'+code+'"',path.read_text())
+            self.assertEqual(c.admin_codes()[0]["code"],code)
+            self.assertEqual(path.stat().st_mode & 0o777,0o600)
+            self.assertNotIn(code,str(c.status()))
             c.refresh()
             self.assertTrue(c.status()["canStart"])
             wrong="000000" if code!="000000" else "111111"
@@ -57,6 +59,44 @@ class Tests(unittest.TestCase):
             self.assertTrue(restored.live_code(restored.settings()))
             restored.revoke()
             self.assertEqual(restored.start(code)[0],403)
+
+    def test_multiple_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"code.json"
+            opts={"visitor_start_enabled":True,"fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+            c=m.VisitorControl(opts,path,Path(tmp)/"import.json")
+            a=c.generate("Alice")
+            b=c.generate("Bob")
+            self.assertNotEqual(a,b)
+            self.assertEqual([r["label"] for r in c.admin_codes()],["Alice","Bob"])
+            restored=m.VisitorControl(opts,path,Path(tmp)/"import.json")
+            self.assertEqual([r["code"] for r in restored.admin_codes()],[a,b])
+            settings=restored.settings()
+            self.assertTrue(restored.find_code(settings,a))
+            self.assertTrue(restored.find_code(settings,b))
+            restored.revoke(restored.admin_codes()[0]["id"])
+            self.assertIsNone(restored.find_code(settings,a))
+            self.assertTrue(restored.find_code(settings,b))
+            restored.records[0]["expires"]=0
+            self.assertFalse(restored.live_code(settings))
+            self.assertEqual(restored.admin_codes(),[])
+            restored.revoke()
+            self.assertEqual(restored.records,[])
+
+    def test_legacy_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"code.json"
+            opts={"visitor_start_enabled":True,"fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+            c=m.VisitorControl(opts,path,Path(tmp)/"import.json")
+            salt=m.secrets.token_hex(24)
+            m.atomic_json(path,{"scope":c.scope(c.settings()),"expires":int(m.time.time())+600,"salt":salt,"digest":c.digest("012345",salt)})
+            restored=m.VisitorControl(opts,path,Path(tmp)/"import.json")
+            self.assertTrue(restored.find_code(restored.settings(),"012345"))
+            self.assertEqual(restored.admin_codes()[0]["code"],"")
+            new=restored.generate("New")
+            self.assertTrue(restored.find_code(restored.settings(),"012345"))
+            self.assertTrue(restored.find_code(restored.settings(),new))
+            self.assertEqual(len(restored.admin_codes()),2)
 
 if __name__=="__main__":
     unittest.main()

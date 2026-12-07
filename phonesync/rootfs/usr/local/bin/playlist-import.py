@@ -294,7 +294,7 @@ def handler(app):
                 self.send_error(403)
                 return False
             return True
-        def page(self, host=None, names=None, error="", visitor_code=""):
+        def page(self, host=None, names=None, error=""):
             with app.lock:
                 host = app.state["host"] if host is None else host
                 selected = list(app.state["playlists"])
@@ -310,9 +310,14 @@ def handler(app):
             visitor_section = ""
             if app.visitor is not None:
                 visitor_section = '<section class="card"><h2>Visitor Start Show</h2><p class="hint">' + esc(app.visitor.admin_status()) + '</p>'
-                if visitor_code:
-                    visitor_section += '<p style="font-size:1.6rem;color:#7be39b"><strong>' + esc(visitor_code) + '</strong></p><p class="hint">Valid for eight hours. Copy now; it will not be displayed again.</p>'
-                visitor_section += '<form method="post" action="./">' + form + '<div class="row"><button class="primary" name="action" value="visitor-generate">Generate 8-hour code</button><button name="action" value="visitor-revoke">Revoke code</button></div></form></section>'
+                codes = app.visitor.admin_codes()
+                for r in codes:
+                    display = esc(r["code"]) if r["code"] else "Legacy PIN (not recoverable)"
+                    visitor_section += '<div class="code-row"><div><strong>' + esc(r["label"]) + '</strong><div class="visitor-pin">' + display + '</div><small>Expires ' + esc(r["expires"]) + '</small></div><form method="post" action="./">' + form + '<input type="hidden" name="code_id" value="' + esc(r["id"]) + '"><button name="action" value="visitor-revoke">Revoke</button></form></div>'
+                visitor_section += '<form method="post" action="./">' + form + '<label class="field" for="visitor-label">Name / label (optional)</label><div class="row"><input id="visitor-label" name="visitor_label" type="text" maxlength="80" placeholder="e.g. Family or neighbor" autocomplete="off"><button class="primary" name="action" value="visitor-generate">Generate 8-hour code</button></div></form>'
+                if codes:
+                    visitor_section += '<form method="post" action="./">' + form + '<button class="wide" name="action" value="visitor-revoke-all">Revoke all codes</button></form>'
+                visitor_section += '<p class="hint">Codes remain visible here until expiry or revocation. Share only with people you authorize to start the show. Reload this page to update the expiry list.</p></section>'
             body = template.substitute(visitor_section=visitor_section, csrf=form, host=esc(host), error='<p class="error" role="alert">' + esc(error) + '</p>' if error else "", playlist_section=playlist_section, state_text="Working…" if busy else "Ready", message=esc(message), music_dir=esc(app.music))
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -346,14 +351,24 @@ def handler(app):
                     self.send_error(403)
                     return
                 action = data.get("action", [""])[0]
-                if action in ("visitor-generate", "visitor-revoke"):
+                if action in ("visitor-generate", "visitor-revoke", "visitor-revoke-all"):
                     if app.visitor is None:
                         raise ValueError("Visitor control is unavailable.")
                     if action == "visitor-generate":
-                        self.page(visitor_code=app.visitor.generate())
+                        app.visitor.generate(data.get("visitor_label", [""])[0])
+                    elif action == "visitor-revoke":
+                        code_id = data.get("code_id", [""])[0]
+                        if not code_id:
+                            raise ValueError("Select a code to revoke.")
+                        app.visitor.revoke(code_id)
                     else:
                         app.visitor.revoke()
-                        self.page()
+                    # POST/redirect/GET: refreshing the admin page must not create another code.
+                    self.send_response(303)
+                    self.send_header("Location", "./")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
                     return
                 host = host_ip(data.get("host", [""])[0])
                 if action == "list":

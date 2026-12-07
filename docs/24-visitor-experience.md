@@ -16,3 +16,6 @@ Enable visitor_start_enabled only after testing. Set fpp_address or use the save
 
 ## 0.6.71 static playlist authorization
 The static playlist is explicitly authorized by its exact FPP name, not by whether the current entry has audio. Sequences, media, commands and inter-item pauses are allowed while that playlist is reported playing; other playlists and inserted children, paused/stopping/testing states and unknown/remote mode stay protected. Existing access codes are scoped to the exact configured names, so regenerate a code after correcting a name. The visitor section explains why start is unavailable when enabled.
+
+## 0.6.72 multi-visitor codes
+Up to ten concurrent codes, each expires eight hours after generation, optionally labeled. The authenticated HA admin can see the six-digit PIN again after reload or restart, and revoke individually or all. To make this possible the new PINs are recoverable in a private 0600 add-on data file (treat HA backups as sensitive); legacy hash-only PINs cannot be recovered but remain valid until expiration/revocation. The public API receives only the submitted code and never returns the list. The aggregate guessing limit and show-start cooldown remain shared across all codes.

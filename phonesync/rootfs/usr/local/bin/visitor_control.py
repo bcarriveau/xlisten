@@ -16,6 +16,7 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 
 PORT = 18098
 CODE_TTL = 8 * 3600
+MAX_ACTIVE_CODES = 10
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -91,14 +92,19 @@ class VisitorControl:
         self.attempts = deque()
         self.cooldown_until = 0
         self.cached = {"enabled": False, "state": "disabled", "canStart": False}
-        self.record = {}
+        self.records = []
         if self.path.exists():
             try:
-                self.record = json.loads(self.path.read_text())
-                if not isinstance(self.record, dict):
-                    self.record = {}
+                os.chmod(self.path, 0o600)
+                stored = json.loads(self.path.read_text())
+                if isinstance(stored, dict) and isinstance(stored.get("codes"), list):
+                    self.records = [r for r in stored["codes"] if isinstance(r, dict)]
+                elif isinstance(stored, dict) and stored.get("digest") and stored.get("salt"):
+                    # 0.6.70/71 stored only a hash. Preserve its permission until
+                    # expiry or revocation, but its original PIN cannot be recovered.
+                    self.records = [dict(stored, id=secrets.token_hex(12), label="Legacy code")]
             except (OSError, ValueError):
-                self.record = {}
+                self.records = []
 
     def settings(self):
         if self.options.get("visitor_start_enabled") is not True:
@@ -120,35 +126,89 @@ class VisitorControl:
     def scope(self, settings):
         return hashlib.sha256(json.dumps(settings[:4], separators=(",", ":")).encode()).hexdigest()
 
+    def active_codes(self, settings):
+        scope = self.scope(settings)
+        now = time.time()
+        valid = []
+        for r in self.records:
+            try:
+                pin = r.get("code")
+                recoverable = isinstance(pin, str) and len(pin) == 6 and all(c in "0123456789" for c in pin)
+                legacy = isinstance(r.get("digest"), str) and isinstance(r.get("salt"), str)
+                if r.get("scope") == scope and float(r.get("expires", 0)) > now and (recoverable or legacy) and isinstance(r.get("id"), str):
+                    valid.append(r)
+            except (ValueError, TypeError, OverflowError):
+                continue
+        return valid
+
     def live_code(self, settings):
-        try:
-            return self.record.get("scope") == self.scope(settings) and float(self.record.get("expires", 0)) > time.time() and isinstance(self.record.get("digest"), str) and isinstance(self.record.get("salt"), str)
-        except (ValueError, TypeError):
-            return False
+        return bool(self.active_codes(settings))
+
+    def save_codes(self, records):
+        # Recoverable PINs are deliberately stored in a private 0600 add-on
+        # data file. Only the authenticated HA ingress admin UI displays them.
+        atomic_json(self.path, {"version": 2, "codes": records})
+        self.records = records
 
     @staticmethod
     def digest(code, salt):
         return hashlib.pbkdf2_hmac("sha256", code.encode("ascii"), bytes.fromhex(salt), 240000).hex()
 
-    def generate(self):
+    def matches(self, record, code):
+        if isinstance(record.get("code"), str):
+            return hmac.compare_digest(code, record["code"])
+        try:
+            return hmac.compare_digest(self.digest(code, record["salt"]), record["digest"])
+        except (ValueError, TypeError, KeyError):
+            return False
+
+    def find_code(self, settings, code):
+        match = None
+        # No early exit: do not reveal a code's position in the list.
+        for r in self.active_codes(settings):
+            if self.matches(r, code):
+                match = r
+        return match
+
+    def generate(self, label=""):
         with self.lock:
             settings = self.settings()
             if not settings:
                 raise ValueError("Enable Visitor Start in the add-on configuration first.")
-            code = f"{secrets.randbelow(1000000):06d}"
-            salt = secrets.token_hex(24)
-            record = {"scope": self.scope(settings), "salt": salt, "digest": self.digest(code, salt), "expires": int(time.time()) + CODE_TTL}
-            atomic_json(self.path, record)
-            self.record = record
+            if not isinstance(label, str) or len(label) > 80 or any(ord(c) < 32 for c in label):
+                raise ValueError("Use a label of up to 80 characters.")
+            records = self.active_codes(settings)
+            if len(records) >= MAX_ACTIVE_CODES:
+                raise ValueError("Maximum 10 active codes. Revoke one or wait for expiry.")
+            while True:
+                code = f"{secrets.randbelow(1000000):06d}"
+                if not any(self.matches(r, code) for r in records):
+                    break
+            record = {"id": secrets.token_hex(12), "scope": self.scope(settings), "label": label.strip(), "code": code, "expires": int(time.time()) + CODE_TTL}
+            self.save_codes(records + [record])
             self.cached = {"enabled": True, "state": "checking", "canStart": False}
             # Do not reset the guessing budget or the start cooldown.
             return code
 
-    def revoke(self):
+    def revoke(self, code_id=None):
         with self.lock:
-            atomic_json(self.path, {})
-            self.record = {}
+            if code_id is None:
+                self.save_codes([])
+            else:
+                self.save_codes([r for r in self.records if r.get("id") != code_id])
             self.cached["canStart"] = False
+
+    def admin_codes(self):
+        with self.lock:
+            try:
+                settings = self.settings()
+                if not settings:
+                    return []
+                return [{"id": r["id"], "label": r.get("label") or "Visitor", "code": r.get("code", ""),
+                         "expires": datetime.fromtimestamp(r["expires"]).astimezone().strftime("%Y-%m-%d %H:%M %Z")}
+                        for r in self.active_codes(settings)]
+            except (OSError, ValueError, TypeError, AttributeError, OverflowError):
+                return []
 
     def admin_status(self):
         with self.lock:
@@ -156,10 +216,10 @@ class VisitorControl:
                 settings = self.settings()
                 if not settings:
                     return "Visitor Start is disabled. Enable it in the add-on configuration."
-                if not self.live_code(settings):
-                    return "No valid visitor code. Generate one below."
-                expires = datetime.fromtimestamp(self.record["expires"]).astimezone().strftime("%Y-%m-%d %H:%M %Z")
-                return "One active code, expires " + expires + ". Generating a new code revokes the old one."
+                count = len(self.active_codes(settings))
+                if not count:
+                    return "No valid visitor codes. Generate one below."
+                return f"{count} of {MAX_ACTIVE_CODES} active codes. Each expires eight hours after generation."
             except (OSError, ValueError, TypeError, AttributeError):
                 return "Visitor Start configuration is incomplete. Check FPP address and fixed action target."
 
@@ -170,6 +230,9 @@ class VisitorControl:
                 if not settings:
                     self.cached = {"enabled": False, "state": "disabled", "canStart": False}
                     return
+                active = self.active_codes(settings)
+                if active != self.records:
+                    self.save_codes(active)
                 state = classify(self.fpp(settings[0], "/api/fppd/status"), settings[3])
                 if state == "ready" and time.monotonic() < self.cooldown_until:
                     state = "busy"
@@ -206,7 +269,8 @@ class VisitorControl:
                 self.attempts.append(now)
                 if not isinstance(code, str) or len(code) != 6 or any(c not in "0123456789" for c in code):
                     return 403, "Invalid or expired code."
-                if not hmac.compare_digest(self.digest(code, self.record["salt"]), self.record["digest"]):
+                matched = self.find_code(settings, code)
+                if matched is None:
                     return 403, "Invalid or expired code."
                 if now < self.cooldown_until:
                     return 409, "A start was recently requested. Please wait."
@@ -220,7 +284,7 @@ class VisitorControl:
                     return 503, "Show start configuration is unavailable."
                 if classify(self.fpp(host, "/api/fppd/status"), static) != "ready":
                     return 409, "Show is already running or unavailable."
-                if not self.live_code(settings):
+                if matched not in self.active_codes(settings):
                     return 403, "Invalid or expired code."
                 # Reserve cooldown even on a timeout: FPP may have executed the request.
                 self.cooldown_until = time.monotonic() + cooldown
