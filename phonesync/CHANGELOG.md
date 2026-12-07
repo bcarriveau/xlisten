@@ -1,3 +1,7 @@
+## 0.6.69 — Safari Lab expanded diagnostics (hardware verification pending)
+
+- Add playback-only probe, context latency hint and microphone rate options, continuous latency/clock snapshots, microphone track events, graph-loop calculations, JSON export and last-report recovery. Add Copy log to calibration details. Production timing algorithms unchanged.
+
 ## 0.6.68 — Safari Lab diagnostic only
 
 - Add local Safari route/clock probe with two audio-session strategies, before/during/after audible checks, worker and main-thread capture capability, actual granted microphone settings, and graph-clock diagnostics. Never applies timing. No production playback changes; physical modern iPhone verification pending.
