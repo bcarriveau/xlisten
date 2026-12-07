@@ -107,7 +107,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.70</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.6.71</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -212,7 +212,7 @@
       </details>
     </div>
     </details>
-    <div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone latency experiment</b><p class="hint">Compare browser timestamp (original) with reported output + base latency. Start with manual offset zero. These are estimates, not acoustic verification.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><p id="ioslatmsg" class="hint" role="status"></p></div>
+    <div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone latency experiment</b><p class="hint">Compare browser timestamp (original) with reported output + base latency. Start with manual offset zero. These are estimates, not acoustic verification.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><label><input type="checkbox" id="iosfast" checked> Fast manual timing (one corrective seek)</label><p class="hint" id="iostotal">Effective compensation: not measured yet.</p><p id="ioslatmsg" class="hint" role="status"></p></div>
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
     <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The browser estimates output delay, even for the phone speaker. Some audio outputs need manual fine-tuning. When it sounds right, confirm the timing for this listening session. Refresh or change your audio output? Run Auto-sync again.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
@@ -245,11 +245,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.6.70"></script>
-<script src="webaudio-player.js?v=0.6.70"></script>
-<script src="calibrate.js?v=0.6.70"></script>
-<script src="auto-sync.js?v=0.6.70"></script>
-<script src="timing-log.js?v=0.6.70"></script>
+<script src="sync-engine.js?v=0.6.71"></script>
+<script src="webaudio-player.js?v=0.6.71"></script>
+<script src="calibrate.js?v=0.6.71"></script>
+<script src="auto-sync.js?v=0.6.71"></script>
+<script src="timing-log.js?v=0.6.71"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -333,6 +333,7 @@
     const cal = !!(wap && wap.mode === "calibrated"), sv = shownResidual(v);
     $("offv").textContent = (sv > 0 ? "+" : sv < 0 ? "\u2212" : "") + Math.abs(sv) + " ms";
     $("offdef").textContent = cal ? " \u00B7 verified total " + Math.round(wap.verifiedMs + v) + " ms held (browser says " + (wap.claimLatency == null ? "?" : Math.round(wap.claimLatency * 1000)) + " ms)" : (v === 0 ? " \u00B7 default" : "");
+    const totalNode=$("iostotal");if(totalNode){const applied=wap&&wap.audibleLatency!=null?wap.audibleLatency*1000:null;totalNode.textContent=applied===null?"Effective compensation: not measured yet.":"Effective compensation: "+(applied+v).toFixed(1)+" ms = "+applied.toFixed(1)+" ms applied + "+v+" ms manual (excludes show-wide offset).";}
     $("offreset").textContent = cal ? "Back to verified" : "Reset to 0";
     $("offreset").disabled = v === 0;
     $("offresethelp").textContent = cal ? (v === 0 ? "Verified timing is active. No manual adjustment to undo." : "Undo manual adjustments; keep the measured timing.") : (v === 0 ? "No manual timing adjustment to undo." : "Clear manual timing adjustments.");
@@ -360,7 +361,7 @@
   }
   let lastFile = null;
 
-  // 0.6.70: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
+  // 0.6.71: interactive by default on Android Chrome, after physical speaker and Bluetooth tests.
   // Explicit overrides remain persistent; default clears the override. Calibration stays namespaced by actual hint.
   function requestedLatencyHint() {
     const q = qs.get("latency");
@@ -730,7 +731,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.6.70";
+  const build = "0.6.71";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -1093,7 +1094,7 @@
       "graph-clock loops " + C.graphLoops.map(fmt).join(" / ") + "   (cross-check only)",
       "claim before mic " + (C.preClaim ? fmt(C.preClaim.ms) + "   (" + C.preClaim.src + ", " + C.preClaim.n + " reads, range " + fmt(C.preClaim.rangeMs) + (C.preClaim.stable ? "" : ", NOT steady") + ")" : "n/a"),
       "historical playback claim " + (C.preClaim && C.preClaim.historicalMs != null ? fmt(C.preClaim.historicalMs) + " (not used for route comparison)" : "n/a") + "; fresh post-mic claim " + fmt(C.postClaimMs),
-      ...(R.quick ? ["Quick clock "+JSON.stringify(C.quickClock||{}), "Quick per-burst capture "+JSON.stringify(C.quickCapture||[]), "Quick idle checks (0.6.70) "+JSON.stringify(C.idleCheck||{})] : []),
+      ...(R.quick ? ["Quick clock "+JSON.stringify(C.quickClock||{}), "Quick per-burst capture "+JSON.stringify(C.quickCapture||[]), "Quick idle checks (0.6.71) "+JSON.stringify(C.idleCheck||{})] : []),
       "speaker baseline " + (C.base ? "loop " + fmt(C.base.loopMs) + ", its own claim " + fmt(C.base.claimMs) : R.quick ? "not used" : "none saved"),
       "differential     " + fmt(C.differentialMs) + "   (loop - speaker baseline loop)",
       "measured total   " + fmt(C.totalMs) + (R.quick ? "   (absolute capture estimate, no baseline)   vs Chrome before the mic: " : "   (differential + the speaker's own claim)   vs Chrome before the mic: ") + fmt(C.claimDiffMs),
@@ -1320,6 +1321,7 @@
     if (v !== was && typeof tlog !== "undefined") tlog.event("timing " + (wap && wap.mode === "calibrated" ? "change on top of the verified total " : "offset ") + was + " -> " + v + " ms (" + (why || "manual") + ")");
     if (!wap && legacyTrialPrevious === null) { try { localStorage.setItem(OFF_KEY + "." + offEngine(), v); } catch (e) {} }   // 0.6.9: Web Audio offsets are session-only (see loadOff)
     client.setUserOffsetMs(v);
+    if(isIOS&&wap&&on&&v!==was&&$("iosfast").checked&&(!why||why==="manual"||why==="reset")&&!(cal&&cal.busy)){client.resync();tlog.event("iOS fast manual timing: corrective seek requested at "+v+" ms");}
   }
   // No free-drag control: changes are deliberate taps inside a panel that is closed by default.
   const curOff = () => parseInt($("offv").dataset.ms || "0", 10) || 0;

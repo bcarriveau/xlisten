@@ -1,3 +1,7 @@
+## 0.6.71 — iOS fast manual timing experiment (hardware verification pending)
+
+- Add iOS-only optional immediate resync on manual offset changes and live effective compensation display. Original gradual correction remains available by unchecking Fast manual timing. No calibration or Android algorithm changes.
+
 ## 0.6.70 — Experimental iOS estimator comparison (hardware verification pending)
 
 - Add iOS-only opt-in reported output plus base latency estimator, original timestamp comparison, explicit fresh context button, and compact Safari Lab report. Default estimator and Android behavior unchanged. No automatic context replacement or microphone calibration changes.
