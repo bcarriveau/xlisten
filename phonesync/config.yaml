@@ -1,9 +1,8 @@
-name: FPP Phone Sync
+name: FPP Phone Sync - Stable
 version: "0.6.67"
 slug: phonesync
 description: >-
-  Local PulseMesh-style phone audio for Falcon Player shows. Serves the show
-  audio and a browser player to visitors' phones; timing comes from FPP.
+  Stable release. Local phone audio synchronized with Falcon Player shows.
 url: https://github.com/bcarriveau/xlisten
 arch:
   - aarch64
