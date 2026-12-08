@@ -1,3 +1,7 @@
+## 0.6.95 — Short motion diagnostics (experimental)
+
+- Add quick eight-band frequency discovery and independent four-stage motion timing validation, early rejection, and a brief gross-motion check. Keep original long CarPlay and A/B/A modes; no microphone, production calibration, Android behavior, or applied offsets. Targets ~19 and ~27 seconds excluding setup; hardware validation pending.
+
 ## 0.6.94 — Motion route comparison
 
 - Add selectable iPhone speaker → CarPlay → iPhone speaker comparison, reusing the unchanged five-stage automatic motion detector for each route. Confirm the output after each user-controlled handoff; fresh audio context per group, no routing changes during measurement. Record per-route controls, corrected candidate medians, spread and repeatability; report relative route difference only when all groups pass and phone baseline repeats. Retain original CarPlay-only mode, no microphone or absolute latency inference, no production calibration changes. Synthetic comparison checks passed; physical baseline pending.
