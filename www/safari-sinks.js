@@ -5,8 +5,10 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const median=a=>{const s=a.slice().sort((x,y)=>x-y);return s.length%2?s[s.length>>1]:(s[s.length/2-1]+s[s.length/2])/2;};
 function chooseSinks(devices){
  const seen=new Set(),outs=devices.filter(d=>d.kind==="audiooutput"&&d.deviceId&&d.deviceId!=="default"&&d.deviceId!=="communications"&&!seen.has(d.deviceId)&&seen.add(d.deviceId));
- const local=outs.filter(d=>/iphone|ipad|built[ -]?in|internal|handset/i.test(d.label||""));
- const other=outs.filter(d=>!local.includes(d));
+ // iOS exposes the loudspeaker as "Speaker" and the earpiece as "Receiver".
+ const receiver=d=>/^(receiver|earpiece)$/i.test((d.label||"").trim())||/\b(receiver|earpiece)\b/i.test(d.label||"");
+ const local=outs.filter(d=>!receiver(d)&&(/^(speaker|loudspeaker)$/i.test((d.label||"").trim())||/iphone|ipad|built[ -]?in|internal|handset/i.test(d.label||"")));
+ const other=outs.filter(d=>!receiver(d)&&!local.includes(d));
  return {outs,handset:local.length===1?local[0]:null,bluetooth:local.length===1&&other.length===1?other[0]:null};
 }
 function summarize(stages){
