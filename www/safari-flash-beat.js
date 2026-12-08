@@ -2,43 +2,53 @@
 function flashBeatCore(){
   const initial=()=>({lo:-200,hi:1400,round:0});
   function pair(s,flip=false){
-    const q=(s.hi-s.lo)/4;
-    const a=s.lo+q,b=s.hi-q;
+    const q=(s.hi-s.lo)/4,a=s.lo+q,b=s.hi-q;
     return flip?{A:b,B:a}:{A:a,B:b};
   }
   function vote(s,p,choice){
-    if(!["A","B"].includes(choice))return null;
     const mid=(p.A+p.B)/2;
+    if(choice==="same")return {lo:Math.min(p.A,p.B),hi:Math.max(p.A,p.B),round:s.round+1};
+    if(!["A","B"].includes(choice))return null;
     return {lo:p[choice]<mid?s.lo:mid,hi:p[choice]<mid?mid:s.hi,round:s.round+1};
   }
-  function result(s){
-    if(s.round!==6||s.lo===-200||s.hi===1400)return null;
-    return Math.round((s.lo+s.hi)/2);
-  }
   function schedule(now,advanceMs){
-    // Positive advance = audio graph beat EARLIER than the visual reference.
-    const advance=advanceMs/1000, flash=now+.35+Math.max(0,advance);
+    const advance=advanceMs/1000,flash=now+.35+Math.max(0,advance);
     const flashes=[flash,flash+.65],beats=flashes.map(t=>t-advance);
     return {flashes,beats,end:Math.max(flashes[1]+.12,beats[1]+1.5)+.12};
   }
-  return {initial,pair,vote,result,schedule};
+  const period=1.8,step=10;
+  const fineReady=(s,choice)=>choice==="same"||s.round>=2;
+  const clamp=(s,ms)=>Math.max(s.lo,Math.min(s.hi,Math.round(ms/step)*step));
+  function finePulse(beat,advanceMs){
+    // Fixed audio cadence; shift visual reference by the equivalent phase.
+    const flash=beat+advanceMs/1000;
+    return {beat,flash,done:Math.max(beat+1.5,flash+.12)};
+  }
+  function fineResult(s,ms,settled){
+    if(settled<2||!Number.isFinite(ms)||ms<=s.lo||ms>=s.hi)return null;
+    return ms;
+  }
+  return {initial,pair,vote,schedule,period,step,fineReady,clamp,finePulse,fineResult};
 }
 if(typeof module!=="undefined"&&module.exports)module.exports=flashBeatCore();
 else (function flashBeatPage(core){
   "use strict";
   const $=id=>document.getElementById(id);
-  const build="0.6.99";
+  const build="0.7.00";
   let ctx=null,player=null,el=null,priorSession=null,sources=[],buffer=null;
-  let state=core.initial(),current=null,log=null,busy=false,session=0,active=false;
+  let state=core.initial(),current=null,log=null,busy=false,session=0,active=false,fine=null,raf=0;
   const get=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};
   const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
   const requestedShowEngine=()=>get("phonesync.engine")==="webaudio"?"webaudio":"element (default or saved)";
   const status=s=>{$("status").textContent=s;};
   function render(){
-    $("round").textContent=active?"Round "+Math.min(state.round+1,6)+" of 6":"";
+    $("round").textContent=active?(fine?"Fine tuning":"Quick comparison "+Math.min(state.round+1,2)+" of 2"):"";
+    $("coarse").hidden=!!fine;
+    $("fine").hidden=!fine;
     $("start").disabled=active||!$("car").checked;
     $("car").disabled=active;
-    for(const id of ["a","b","replay","neither"])$(id).disabled=!active||busy||!current||!current.played;
+    for(const id of ["a","b","same","replay","neither"])$(id).disabled=!active||!!fine||busy||!current||!current.played;
+    if(fine)renderFine();
     $("stop").disabled=!active;
     $("copy").disabled=!log;
     $("report").value=log?JSON.stringify(log,null,2):"";
@@ -48,7 +58,7 @@ else (function flashBeatPage(core){
     sources=[];
   }
   function close(){
-    clearSources();$("marker").classList.remove("lit");$("option").textContent="—";
+    cancelAnimationFrame(raf);raf=0;clearSources();$("marker").classList.remove("lit");$("option").textContent="—";
     if(player)try{player.release();}catch(_){}
     else if(ctx)try{ctx.close().catch(()=>{});}catch(_){}
     if(navigator.audioSession&&priorSession!=null)try{navigator.audioSession.type=priorSession;}catch(_){}
@@ -58,7 +68,8 @@ else (function flashBeatPage(core){
     session++;active=false;busy=false;
     if(log){
       log.status=reason;log.bracketMs=[state.lo,state.hi];
-      log.suggestedAdvanceMs=completed?core.result(state):null;
+      log.suggestedAdvanceMs=completed&&fine?core.fineResult(state,fine.ms,fine.settled):null;
+      if(fine)log.fine={startMs:fine.startMs,selectedMs:fine.ms,stepMs:core.step,periodMs:core.period*1000,settledPulses:fine.settled,adjustments:fine.adjustments,pulseCount:fine.count,maxFlashFrameLateMs:fine.maxLate,maxGraphWallDeviationMs:fine.maxClock};
       if(current&&!current.voted)log.unfinishedRound={A:current.A,B:current.B,plays:current.plays};
       const n=log.suggestedAdvanceMs;
       if(n!==null){
@@ -69,7 +80,7 @@ else (function flashBeatPage(core){
         status(reason+" — Nothing was applied. Copy the log or restart.");
       }
     }
-    close();render();
+    close();fine=null;render();
   }
   function beatBuffer(c){
     const b=c.createBuffer(1,Math.ceil(c.sampleRate*.085),c.sampleRate),d=b.getChannelData(0);
@@ -130,7 +141,7 @@ else (function flashBeatPage(core){
       attempt.push(await playOption("B",p.B,id));
       check(id);p.plays.push(attempt);p.played=true;busy=false;
       $("option").textContent="A or B?";
-      status("Which beat sounded closer to the flash? Your tap is just a vote.");
+      status("Which sounded closer? If A and B seem the same, choose Both close to start fine tuning.");
       render();
     }catch(e){if(id===session){p.plays.push(attempt);finish(String(e.message||e));}}
   }
@@ -138,13 +149,73 @@ else (function flashBeatPage(core){
     current={...core.pair(state,Math.random()<.5),played:false,voted:false,plays:[]};
     render();playPair();
   }
+
+  function renderFine(){
+    $("adjust").min=state.lo;$("adjust").max=state.hi;$("adjust").step=core.step;
+    $("adjust").value=fine.ms;
+    $("fineValue").textContent=(fine.ms>=0?"+":"")+fine.ms+" ms";
+    $("minus").disabled=fine.ms<=state.lo;$("plus").disabled=fine.ms>=state.hi;
+    $("done").disabled=fine.settled<2;
+  }
+  function adjust(ms){
+    if(!active||!fine||!Number.isFinite(ms))return;
+    const v=core.clamp(state,ms);
+    if(v===fine.ms)return;
+    fine.ms=v;fine.revision++;fine.settled=0;fine.adjustments++;
+    status("Listen to the next beats after adjusting. Positive moves audio earlier relative to the flash.");
+    renderFine();
+  }
+  function startFine(){
+    const id=session,c=ctx,ms=core.clamp(state,(state.lo+state.hi)/2);
+    const f=fine={ms,startMs:ms,revision:0,settled:0,adjustments:0,count:0,maxLate:0,maxClock:0};
+    busy=false;clearSources();$("option").textContent="Fine tune";render();
+    status("Keep watching and listening. Tap − or + (10 ms), or move the slider. Confirm when the beat and flash match.");
+    // Latch each adjustment before scheduling its cycle; never skip or restart audio.
+    const look=.25+Math.max(0,-state.lo/1000);
+    let nextBeat=c.currentTime+look+.12,queue=[],litUntil=-1;
+    let clockCtx=c.currentTime,clockWall=performance.now();
+    function frame(){
+      try{
+        check(id);const now=c.currentTime,wall=performance.now();
+        const err=Math.abs((now-clockCtx)*1000-(wall-clockWall));
+        f.maxClock=Math.max(f.maxClock,Math.round(err));
+        if(err>100)throw Error("Audio clock interrupted; restart");
+        if(wall-clockWall>=1000){clockCtx=now;clockWall=wall;}
+        if(nextBeat-now<=look){
+          const pulse=core.finePulse(nextBeat,f.ms);
+          if(nextBeat-now<.06||pulse.flash-now<.06)throw Error("Beat scheduling interrupted; restart");
+          pulse.revision=f.revision;pulse.flashed=false;
+          const n=c.createBufferSource();n.buffer=buffer;n.connect(player.outputNode());sources.push(n);
+          n.onended=()=>{sources=sources.filter(x=>x!==n);try{n.disconnect();}catch(_){}};
+          n.start(pulse.beat);queue.push(pulse);nextBeat+=core.period;
+        }
+        for(const p of queue){
+          if(!p.flashed&&now>=p.flash){
+            const late=(now-p.flash)*1000;
+            if(late>55)throw Error("Screen frame was late; restart");
+            f.maxLate=Math.max(f.maxLate,Math.round(late));
+            p.flashed=true;litUntil=now+.10;
+          }
+        }
+        $("marker").classList.toggle("lit",now<litUntil);
+        while(queue.length&&now>=queue[0].done){
+          const p=queue.shift();
+          if(!p.flashed)throw Error("Missing visual marker");
+          f.count++;
+          if(p.revision===f.revision){f.settled++;if(f.settled===2){renderFine();status("If the beat and flash match, tap Matches. Otherwise keep adjusting.");}}
+        }
+        raf=requestAnimationFrame(frame);
+      }catch(e){if(id===session)finish(String(e.message||e));}
+    }
+    raf=requestAnimationFrame(frame);
+  }
   function choose(choice){
-    if(!active||busy||!current||!current.played)return;
+    if(!active||fine||busy||!current||!current.played)return;
     const p=current;p.voted=true;
     log.votes.push({round:state.round+1,A:p.A,B:p.B,choice,plays:p.plays});
     if(choice==="neither"){finish("Neither / can’t tell");return;}
     state=core.vote(state,p,choice);
-    if(state.round===6){finish(core.result(state)===null?"Search reached range edge":"Subjective estimate",true);return;}
+    if(core.fineReady(state,choice)){startFine();return;}
     nextPair();
   }
   $("start").onclick=async()=>{
@@ -157,7 +228,7 @@ else (function flashBeatPage(core){
     const hint=/^(interactive|balanced|playback)$/.test(storedHint||"")?storedHint:"playback";
     const level=parseInt(get("phonesync.kaLevel")||"12",10);
     const streamMs=parseInt(get("phonesync.streamMs")||"40",10);
-    state=core.initial();current=null;active=true;busy=true;const id=++session;
+    state=core.initial();current=null;fine=null;active=true;busy=true;const id=++session;
     log={build,mode:"flash-beat-ab",applied:false,absoluteLatencyMs:null,suggestedAdvanceMs:null,
       sign:"positive = graph beat earlier than flash; not a verified total or a residual offset",
       routeConfirmation:"CarPlay selected by user; actual physical output not independently verified",
@@ -193,7 +264,12 @@ else (function flashBeatPage(core){
     }catch(e){if(id===session)finish(String(e.message||e));}
   };
   $("a").onclick=()=>choose("A");$("b").onclick=()=>choose("B");
-  $("neither").onclick=()=>choose("neither");$("replay").onclick=()=>playPair();
+  $("same").onclick=()=>choose("same");$("neither").onclick=()=>choose("neither");$("replay").onclick=()=>playPair();
+  $("adjust").oninput=()=>adjust(Number($("adjust").value));
+  $("minus").onclick=()=>{if(fine)adjust(fine.ms-core.step);};
+  $("plus").onclick=()=>{if(fine)adjust(fine.ms+core.step);};
+  $("done").onclick=()=>{if(active&&fine&&fine.settled>=2)finish(core.fineResult(state,fine.ms,fine.settled)===null?"Fine adjustment reached range edge":"Subjective fine-tuned estimate",true);};
+  $("fineNeither").onclick=()=>{if(active&&fine)finish("Can’t tell in fine tuning");};
   $("stop").onclick=()=>{if(active)finish("Stopped by user");};
   $("car").onchange=render;
   $("copy").onclick=async()=>{

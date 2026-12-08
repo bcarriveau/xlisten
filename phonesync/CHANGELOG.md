@@ -1,3 +1,7 @@
+## 0.7.00 — Flash + Beat live fine tuning (Safari Lab only)
+
+- Two coarse blind A/B choices, or Both close, open a continuous fixed-cadence beat and live phase slider with ±10 ms buttons. Keep audio scheduling on the existing WebAudioPlayer output, shift the visual reference equivalently, and latch changes per beat. Confirm only after two unchanged pulses; reject edge and inconclusive results. Report only; no show calibration, sensor capture or Android playback changes. Synthetic core checks passed; physical CarPlay verification pending.
+
 ## 0.6.99 — Flash + Beat startup repair
 
 - Remove the saved-engine and user-agent startup gates for the explicit Safari Lab Web Audio test; log whether the normal player's saved engine matches, without writing any settings. Show script-load errors, bound audio startup to five seconds and retain failure details for copying. Existing show playback and motion experiments are unchanged. Mocked startup checks; real CarPlay not verified.
