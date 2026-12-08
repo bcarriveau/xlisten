@@ -1,3 +1,7 @@
+## 0.6.76 — Safari system-selected input and route validation
+
+- Restore unforced system microphone selection to avoid the confirmed handset reroute. Flag Safari physical routes as unverified, reject device-change events and graph-rate changes, and prevent automatic application of own-chirp estimates with unknown capture/profile latency. Add isolated auto-session strategy to Safari Lab. Hardware and regression verification pending.
+
 ## 0.6.75 — Safari microphone selection and cancellation hardware test
 
 - Protect microphone selection from Media Session pause/stop events while retaining explicit in-page cancellation; record cancellation source and early failure details. Avoid redundant audio-session transition before the Safari-specific microphone request.
