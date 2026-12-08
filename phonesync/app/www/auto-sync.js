@@ -296,6 +296,8 @@
       let stream = null, direct = false, strictInfo = null;
       const strict = !!this.d.micStrict;
       try {
+      // Match the successful Safari Lab plain microphone request, without reopening a selected input.
+      if(this.d.platform==="ios" && this.d.wap && !strict){const g=await getMic({},false);stream=g.stream;const tr=stream.getAudioTracks()[0];if(!tr)throw Error("No microphone track");const settings=tr.getSettings();return {stream,settings,label:tr.label||"",note:"Safari Lab plain microphone request (no device reselection)",outLabels:[],requested:base,processing:settings.echoCancellation===true||settings.noiseSuppression===true||settings.autoGainControl===true,report:micReport(g.info,settings)};}
       try {
         const d0 = await navigator.mediaDevices.enumerateDevices();
         const p0 = d0.some((x) => x.kind === "audioinput" && x.label) ? XL.pickMic(d0) : null;
@@ -514,11 +516,12 @@
     }
     _routeVerifiable() { const c = this.ctx; return !!c && (typeof c.getOutputTimestamp === "function" || c.outputLatency != null); }
     async _sampleRoute(ms) {
-      const xs = [], t0 = perfNow();
-      do { xs.push(this._probeMs()); await sleep(60); } while (perfNow() - t0 < ms);
+      const xs = [], reported=[], t0 = perfNow();
+      do { xs.push(this._probeMs()); if(this.d.platform==="ios"&&!this.d.simRoom&&Number.isFinite(this.ctx.outputLatency)&&this.ctx.outputLatency>=0&&this.ctx.outputLatency<1.5)reported.push(this.ctx.outputLatency*1000); await sleep(60); } while (perfNow() - t0 < ms);
       const ordered=xs.slice(), median=v=>{const s=v.slice().sort((a,b)=>a-b);return s[s.length>>1];};
       xs.sort((a, b) => a - b);
       const out={ med: xs[xs.length >> 1], min: xs[0], max: xs[xs.length - 1], n: xs.length };
+      if(reported.length)out.reportedOutputMs=median(reported);
       // Quick-only corroboration: keep the full range, but record the central
       // range and time-ordered half medians for a longer independent probe.
       if (this.d.quick && xs.length>=15) {
@@ -561,6 +564,7 @@
       if (capFlow) { const dur = results.map((r) => r.latMedMs).filter((x) => x != null && isFinite(x)).sort((x, y) => x - y); rt.callShiftMs = dur.length ? base - dur[dur.length >> 1] : null; }   // 0.6.11: informational: Chrome's claim moves when the mic opens, and nothing here uses it
       if (!capFlow && rt.verifiable && delta > AutoSync.ROUTE_STEP_MS) why.push("the phone's output delay changed by " + Math.round(delta) + " ms while the microphone was on (Bluetooth can switch to call mode when the mic opens, which is not how the music will play)");
       if (!capFlow && rt.verifiable && step > 2 * AutoSync.ROUTE_STEP_MS) why.push("the output delay jumped by " + Math.round(step) + " ms during the beeps");
+      if(this.d.platform==="ios"&&!this.d.simRoom){const values=[rt.before?.reportedOutputMs,rt.open?.reportedOutputMs,rt.after?.reportedOutputMs];this._log("Safari raw outputLatency before/open/after: "+values.map(v=>Number.isFinite(v)?v.toFixed(1):"?").join(" / ")+" ms; mic "+AutoSync.settingsLine(mic&&mic.settings));if(values.every(Number.isFinite)&&Math.max(...values)-Math.min(...values)>40)why.push("Safari reported a different output delay while recording; playback route not verified");}
       if (rt.eventsDuring > 0) why.push("the phone reported an audio device change during the beeps");
       if (rt.trackLost) why.push("the microphone stopped or switched");
       rt.changed = why.length > 0; rt.why = why;

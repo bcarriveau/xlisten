@@ -5,7 +5,7 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function snapshot(ctx,nav,now){
  const out={atMs:now(),state:ctx.state,contextTime:ctx.currentTime,sampleRate:ctx.sampleRate,baseLatencyMs:Number.isFinite(ctx.baseLatency)?ctx.baseLatency*1000:null,outputLatencyMs:Number.isFinite(ctx.outputLatency)?ctx.outputLatency*1000:null,session:nav.audioSession?{type:nav.audioSession.type,state:nav.audioSession.state}:null};
  try{if(typeof ctx.getOutputTimestamp==="function"){const t=ctx.getOutputTimestamp();out.outputTimestamp={contextTime:t.contextTime,performanceTime:t.performanceTime};}}catch(e){out.timestampError=String(e);}
- out.outputLatencyValid=Number.isFinite(out.outputLatencyMs)&&out.outputLatencyMs>=0&&out.outputLatencyMs<=2000&&out.contextTime>0;
+ out.outputLatencyValid=Number.isFinite(out.outputLatencyMs)&&out.outputLatencyMs>=0&&out.outputLatencyMs<=2000&&out.contextTime>0&&out.state==="running";
  if(out.outputTimestamp&&out.outputTimestamp.performanceTime>0)out.timestampLatencyMs=(out.contextTime-out.outputTimestamp.contextTime)*1000-(out.atMs-out.outputTimestamp.performanceTime);
  return out;
 }
