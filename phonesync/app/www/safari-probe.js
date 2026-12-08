@@ -48,6 +48,7 @@ function residualRead(a,s,X){
 }
 async function run(deps,mode,report){
  if(mode==="carplay-music")return runMusic(deps,report);
+ if(mode==="carplay-sweep-auto"||mode==="carplay-sweep-iphone")return runSweepMusic(deps,mode,report);
  const {ctx,nav,now,A,X}=deps, result={mode,ua:nav.userAgent,secure:deps.secure,features:{audioSession:!!nav.audioSession,outputLatency:"outputLatency" in ctx,outputTimestamp:typeof ctx.getOutputTimestamp==="function",worklet:!!ctx.audioWorklet,mainProcessor:deps.mainProcessor},phases:[],events:[],graphLoop:null,worker:null,mainCapture:null};
  let stream,rec,cap,source,workerPromise,listener,element,elementUrl,carrier,carrierGain;
  const residual=mode==="carplay-residual",continuous=mode==="builtin-continuous";
@@ -183,5 +184,97 @@ async function runMusic(deps,report){
  finally{if(rec)try{rec.stop();}catch(_){}A.stopMicStream(stream);session("playback");if(player)try{player.release();}catch(_){}if(delay)try{delay.disconnect();}catch(_){}if(url)URL.revokeObjectURL(url);if(listener)nav.mediaDevices.removeEventListener("devicechange",listener);clearInterval(timer);try{if(ctx.state!=="closed")await ctx.close();}catch(_){}phase("Finished — no timing changed");}
  return result;
 }
-const api={snapshot,timestampSummary,workerProbe,run,runMusic,musicMatch,musicWav};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.XLSafariProbe=api;
+function sweepMusicWav(X,fs,minSeconds=180){
+ const train=X.makeSignal("sweep400",fs),markerOffset=1,period=Math.ceil(markerOffset+train.durationSec+3.5),n=period*fs,cycles=Math.ceil(minSeconds/period);
+ const base=musicWav(period,fs),v=new DataView(base),section=new Int16Array(n);
+ for(let i=0;i<n;i++){const fade=Math.min(1,i/(fs*.02),(n-1-i)/(fs*.02)),music=v.getInt16(44+i*2,true)/32768*.5*fade,k=i-markerOffset*fs;
+ const marker=k>=0&&k<train.samples.length?train.samples[k]*.35:0;section[i]=Math.round((music+marker)*32767);}
+ const ab=new ArrayBuffer(44+n*cycles*2),out=new DataView(ab);
+ new Uint8Array(ab,0,44).set(new Uint8Array(base,0,44));out.setUint32(4,ab.byteLength-8,true);out.setUint32(40,ab.byteLength-44,true);
+ for(let c=0;c<cycles;c++)for(let i=0;i<n;i++)out.setInt16(44+2*(c*n+i),section[i],true);
+ return {bytes:ab,train,period,markerOffset,cycles};
+}
+function sweepEnergy(a,lo,hi){
+ const first=Math.max(0,Math.ceil((lo-a.t0)*a.fs)),last=Math.min(a.samples.length,Math.floor((hi-a.t0)*a.fs)),n=last-first;
+ if(n<=0)return null;
+ // Approximate broad frequency bands from cascaded one-pole differences.
+ const cuts=[320,650,1200,2200,3600],coeff=cuts.map(f=>1-Math.exp(-2*Math.PI*f/a.fs)),lp=cuts.map(()=>0),sum=Array(cuts.length+1).fill(0);let raw=0,peak=0;
+ for(let i=first;i<last;i++){const x=a.samples[i];raw+=x*x;peak=Math.max(peak,Math.abs(x));for(let k=0;k<lp.length;k++)lp[k]+=coeff[k]*(x-lp[k]);let prev=0;for(let k=0;k<lp.length;k++){const y=lp[k]-prev;sum[k]+=y*y;prev=lp[k];}sum[lp.length]+=(x-prev)*(x-prev);}
+ return {fromCtx:a.t0+first/a.fs,toCtx:a.t0+last/a.fs,rms:Math.sqrt(raw/n),peak,bandsRms:sum.map(v=>Math.sqrt(v/n))};
+}
+function sweepStage(a,t,train,X){
+ const end=t+train.durationSec+2.5,from=Math.round((t-.25-a.t0)*a.fs),to=Math.ceil((end-a.t0)*a.fs),coverage=from>=0&&to<=a.samples.length&&a.gaps===0&&a.overlaps===0;
+ const energy=sweepEnergy(a,t-.15,end);
+ if(!coverage)return {coverage,energy,detected:false,lagMs:null};
+ const origin=a.t0+from/a.fs,hit=X.locateTrain(a.samples.subarray(from,to),a.fs,train,{searchLo:Math.max(0,Math.round((t-origin)*a.fs)),searchHi:Math.round((t+2.5-origin)*a.fs)});
+ const lag=hit.ok?(origin+hit.lagSamples/a.fs-t)*1000:null;
+ // Unmodified strict detector, additionally require >=7/8, low skew, unambiguous positive lag and strong SNR.
+ const detected=hit.ok&&hit.nBursts>=7&&hit.snrDb>=6&&Number.isFinite(hit.skewPpm)&&Math.abs(hit.skewPpm)<=400&&lag>0&&lag<2500&&!hit.ambiguous&&!hit.delayStep;
+ return {coverage,energy,detected,lagMs:detected?lag:null,candidateLagMs:lag,detector:JSON.parse(JSON.stringify(hit,(k,v)=>ArrayBuffer.isView(v)?undefined:v))};
+}
+function sweepControls(stages,events,route,mic,period){
+ if(stages.length!==5)return {passed:false,reason:"Incomplete stages"};
+ const [a,m,b,c,d]=stages,stable=[a,b,c,d].every(s=>s.detected),db=(x,y)=>20*Math.log10(Math.max(1e-12,x)/Math.max(1e-12,y));
+ const drop=s=>s.energy&&m.energy?db(s.energy.rms,m.energy.rms):null;
+ const drops=[a,b,c,d].map(drop),bandDrops=[a,b,c,d].map(s=>s.energy&&m.energy?s.energy.bandsRms.map((v,i)=>db(v,m.energy.bandsRms[i])):null);
+ const restoreDeltaMs=stable?b.lagMs-a.lagMs:null,addedDeltaMs=stable?c.lagMs-b.lagMs:null,returnDeltaMs=stable?d.lagMs-b.lagMs:null;
+ const uninterrupted=!events.some(e=>Number.isFinite(e.ctx)&&e.ctx>=a.referenceCtx-.25&&e.ctx<=d.captureEndCtx);
+ const passed=stable&&m.coverage&&!m.detected&&drops.every(v=>v!==null&&v>=12)&&Math.abs(restoreDeltaMs)<=20&&Math.abs(addedDeltaMs-100)<=20&&Math.abs(returnDeltaMs)<=20&&uninterrupted&&route.beforeCapture===true&&route.afterRestore===true&&route.afterCapture===true&&route.afterMicClose===true&&mic===true;
+ return {passed,allUnmutedDetected:stable,mutedDetected:m.detected,muteDropDbByStage:drops,bandDropDbByStage:bandDrops,restoreDeltaMs,addedDeltaMs,returnDeltaMs,uninterrupted,period,reason:passed?"Relative controls passed; unknown mic latency remains":"Inconclusive: failed detection, mute/recovery, delay controls, microphone, or route confirmation"};
+}
+async function runSweepMusic(deps,mode,report){
+ const {ctx,nav,now,A,X}=deps,explicit=mode==="carplay-sweep-iphone",result={mode,build:"0.6.87",applied:false,absoluteLatencyMs:null,options:deps.options,phases:[],events:[],stages:[],samples:[],monitor:[],route:{},relativeControlPassed:false,notes:"0.6.86 startup with repeated music and embedded sweep400, identical sections, original strict detector. Local graph capture lag includes unknown input latency. No offset applied.",energyBandsHz:["<320","320–650","650–1200","1200–2200","2200–3600",">3600"]};
+ let player,stream,rec,delay,url,timer,monitorTimer,listener,track;
+ const phase=label=>{result.phases.push({label,...snapshot(ctx,nav,now)});report(result,label);};
+ const session=type=>{try{if(nav.audioSession)nav.audioSession.type=type;}catch(e){result.events.push({sessionError:String(e),ctx:ctx.currentTime});}};
+ const waitGraph=async target=>{const deadline=now()+Math.max(10000,(target-ctx.currentTime)*1000+7000);while(ctx.currentTime<target){if(now()>deadline||ctx.state==="closed")throw Error("Audio graph did not advance");await deps.wait(50);}};
+ const confirm=async(key,label)=>{phase(label);const yes=await deps.gesture(()=>true,label,true);result.route[key]=yes===true;if(!yes)throw Error("Vehicle playback not confirmed at "+key);};
+ const verify=label=>/iphone|ipad|ipod|built[ -]?in|internal microphone/i.test(label||"")&&!/carplay/i.test(label||"");
+ try{
+ listener=()=>result.events.push({devicechange:now(),ctx:ctx.currentTime});nav.mediaDevices.addEventListener("devicechange",listener);
+ session("playback");player=new root.WebAudioPlayer({ctx,el:new Audio(),route:"keepalive",keepaliveLevel:12});
+ await player.unlock();await ctx.resume();delay=ctx.createDelay(.5);delay.delayTime.value=0;delay.connect(ctx.destination);player._out=delay;
+ const asset=sweepMusicWav(X,ctx.sampleRate);url=URL.createObjectURL(new Blob([asset.bytes],{type:"audio/wav"}));phase("Decoding calibration music");player.src=url;
+ const deadline=now()+15000;while(player.readyState<4){if(now()>deadline||player.error)throw Error(player.error||"Music decode timeout");await deps.wait(50);}
+ await player.play();const seg=player._segs[0];if(!seg||seg.rate!==1)throw Error("Missing player schedule");
+ result.schedule={contextStart:seg.t,sourceOffset:seg.pos,rate:seg.rate,duration:player.duration,format:"generated WAV",keepalive:true,periodSec:asset.period,markerOffsetSec:asset.markerOffset,trainDurationSec:asset.train.durationSec,signal:"sweep400",bursts:asset.train.starts.length};
+ timer=setInterval(()=>{if(result.samples.length<2400)result.samples.push(snapshot(ctx,nav,now));},100);
+ await waitGraph(seg.t+1.5);phase("Music playing before microphone");
+ session("auto");
+ let extra={};if(explicit){const devices=(await nav.mediaDevices.enumerateDevices()).filter(d=>d.kind==="audioinput");result.availableInputs=devices.map(d=>d.label||"unnamed");const target=devices.find(d=>d.deviceId&&verify(d.label));if(!target)throw Error("Built-in microphone not exposed. Run automatic mode to grant permission first.");extra={deviceId:{exact:target.deviceId}};result.requestedMicLabel=target.label;}
+ const mic=await A.getMic(extra,false);stream=mic.stream;track=stream.getAudioTracks()[0];if(!track)throw Error("No microphone");
+ result.microphoneLabel=track.label||"";result.granted=track.getSettings();delete result.granted.deviceId;delete result.granted.groupId;
+ result.iphoneMicVerified=verify(result.microphoneLabel);
+ if(explicit&&!result.iphoneMicVerified){const devices=await nav.mediaDevices.enumerateDevices();const settings=track.getSettings();result.iphoneMicVerified=devices.some(d=>d.kind==="audioinput"&&d.deviceId&&d.deviceId===settings.deviceId&&verify(d.label));}
+ for(const event of ["mute","unmute","ended"])track.addEventListener(event,()=>result.events.push({trackEvent:event,atMs:now(),ctx:ctx.currentTime}));
+ if(!result.iphoneMicVerified)throw Error("Selected microphone is not verified built-in iPhone; CarPlay mic run set aside.");
+ rec=await A.startRecorder(ctx,stream);result.recorder=rec.kind;
+ let monitorAt=null;
+ monitorTimer=setInterval(()=>{if(!rec||!rec.chunks.length||result.monitor.length>=240)return;const last=rec.chunks[rec.chunks.length-1],end=last.t+last.d.length/rec.fs;if(monitorAt===null)monitorAt=rec.chunks[0].t;if(end-monitorAt<.8)return;const lo=Math.max(monitorAt,end-1.1),chunks=rec.chunks.filter(q=>q.t+q.d.length/rec.fs>lo&&q.t<end);if(chunks.length){const a=A.assemble({chunks,fs:rec.fs});result.monitor.push({atMs:now(),gaps:a.gaps,overlaps:a.overlaps,...sweepEnergy(a,lo,end)});}monitorAt=end;},1000);
+ await waitGraph(ctx.currentTime+.6);
+ await confirm("beforeCapture","Confirm music is coming from VEHICLE speakers");
+ const steps=[["normal",0,"Car stereo at comfortable volume — tap when ready"],["muted",0,"Turn CAR stereo to silence — tap when ready"],["restored",0,"Restore original car volume — tap when ready"],["plus100",100,"Keep volume unchanged — tap for +100 ms"],["return",0,"Keep volume unchanged — tap to remove +100 ms"]];
+ const fs=ctx.sampleRate;
+ for(const [name,ms,label] of steps){
+ if(name==="restored"){await confirm("afterRestore","Restore original volume; confirm music is audible from VEHICLE speakers");}
+ else {phase(label);await deps.gesture(()=>true,label);}
+ if(ctx.state!=="running"||track.readyState!=="live"||track.muted||player._segs[0]!==seg||player.paused||player._rate!==1)throw Error("Audio or microphone schedule interrupted");
+ delay.delayTime.setValueAtTime(ms/1000,ctx.currentTime);
+ const first=seg.t+asset.markerOffset-seg.pos,cycle=Math.max(0,Math.ceil((ctx.currentTime+.85-first)/asset.period)),t=first+cycle*asset.period,from=t-.25,to=t+asset.train.durationSec+2.5;
+ if(to-seg.t+seg.pos>player.duration-1)throw Error("Calibration track ran out; rerun and tap prompts promptly");
+ phase("Recording "+name+" — keep stereo setting unchanged");await waitGraph(to+.45);await deps.wait(250);
+ const chunks=rec.chunks.filter(q=>q.t+q.d.length/fs>=from-.15&&q.t<=to+.15),cap=A.assemble({chunks,fs});
+ const stage={name,insertedDelayMs:ms,referenceCtx:t,cycle,captureStartCtx:cap.t0,captureEndCtx:to,gaps:cap.gaps,maxGapMs:cap.maxGapMs,overlaps:cap.overlaps,...sweepStage(cap,t,asset.train,X),output:snapshot(ctx,nav,now)};
+ result.stages.push(stage);rec.chunks=rec.chunks.filter(q=>q.t>=to);phase(name+" captured");
+ }
+ await confirm("afterCapture","Confirm music stayed on VEHICLE speakers throughout recording");
+ clearInterval(monitorTimer);rec.stop();rec=null;A.stopMicStream(stream);stream=null;session("playback");
+ await waitGraph(ctx.currentTime+2);await confirm("afterMicClose","Microphone closed — confirm music is still on VEHICLE speakers");
+ result.controls=sweepControls(result.stages,result.events,result.route,result.iphoneMicVerified,asset.period);result.relativeControlPassed=result.controls.passed;
+ result.status=result.relativeControlPassed?"Relative delay controls passed; no absolute latency or offset":"Inconclusive; no timing changed";
+ }catch(e){result.error=String(e);result.status="Inconclusive; no timing changed";}
+ finally{clearInterval(monitorTimer);if(rec)try{rec.stop();}catch(_){}A.stopMicStream(stream);session("playback");if(player)try{player.release();}catch(_){}if(delay)try{delay.disconnect();}catch(_){}if(url)URL.revokeObjectURL(url);if(listener)nav.mediaDevices.removeEventListener("devicechange",listener);clearInterval(timer);try{if(ctx.state!=="closed")await ctx.close();}catch(_){}phase("Finished — no timing changed");}
+ return result;
+}
+const api={snapshot,timestampSummary,workerProbe,run,runMusic,musicMatch,musicWav,sweepMusicWav,sweepEnergy,sweepStage,sweepControls};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.XLSafariProbe=api;
 })(typeof self!=="undefined"?self:this);

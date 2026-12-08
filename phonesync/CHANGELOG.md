@@ -1,3 +1,7 @@
+## 0.6.87 — Safari Lab embedded sweep controls
+
+- Preserve 0.6.86 music mode; add automatic and exact built-in iPhone input modes with the same playback initialization, repeated music and embedded unmodified sweep400 train. Confirm car output, record per-stage and continuous frequency-band energy, require mute/recovery and 0/+100/0 delay controls, and keep playing after mic closure for route confirmation. CarPlay mic runs are reported as inconclusive. No applied timing, production algorithm, Android, FPP or FM changes. Hardware validation pending.
+
 ## 0.6.86 — Safari Lab continuous music correlation
 
 - Add an isolated CarPlay music experiment using the existing WebAudioPlayer keepalive route and original generated music WAV through its normal decode path. Test normal/muted/restored car stereo volume and a real +100 ms DelayNode control, then remove the delay. Report graph capture candidates only; no saved offset, FM/FPP changes, live markers or production calibration changes. Physical validation pending.
