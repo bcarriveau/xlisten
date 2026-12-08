@@ -1,3 +1,7 @@
+## 0.6.82 — Shorter Safari tap control experiment
+
+- Interleave three quiet tap groups with normal, +100 ms and repeated normal sweep trains. Remove deliberate main-thread load and the unreliable noise train from this diagnostic. Report raw underlying delay and tap drift; reject unstable controls or sweep skew. No automatic correction or production timing changes. Hardware validation pending.
+
 ## 0.6.81 — Safari tap timing diagnostics
 
 - Separate sweep and noise trains, use an explicit scheduled +100 ms control, compare local clock fits with bracket and event-handler mappings, and report per-burst diagnostics. Still report-only; unknown touch bias and playback-route equivalence remain unresolved. Hardware validation pending.
