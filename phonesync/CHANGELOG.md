@@ -1,3 +1,7 @@
+## 0.6.78 — Recognize iOS output labels
+
+- Safari Lab now recognizes the plain Speaker label and excludes Receiver when identifying the handset and external output. The 0.6.77 hardware report exposed three distinct output IDs after microphone permission; physical routing remains unverified. No production timing changes.
+
 ## 0.6.77 — Safari differential output routing lab
 
 - Add a diagnostic-only dual-output experiment with continuous microphone recording, fail-fast output enumeration, reversed element assignments, same-sink and +100 ms controls, and a direct Web Audio comparison. Reject interrupted capture or failed controls; never apply timing or infer absolute latency. Hardware validation pending. Production calibration behavior unchanged.
