@@ -1,3 +1,8 @@
+## 0.6.83 — Safari Lab spoken TAP experiment
+
+- Optional simultaneous spoken TAP and screen touch, five attempts per phase, with acoustic peak diagnostics. Diagnostic only; no automatic adjustment. Existing sweep and Android behavior unchanged.
+- Physical iPhone validation pending.
+
 ## 0.6.82 — Shorter Safari tap control experiment
 
 - Interleave three quiet tap groups with normal, +100 ms and repeated normal sweep trains. Remove deliberate main-thread load and the unreliable noise train from this diagnostic. Report raw underlying delay and tap drift; reject unstable controls or sweep skew. No automatic correction or production timing changes. Hardware validation pending.
