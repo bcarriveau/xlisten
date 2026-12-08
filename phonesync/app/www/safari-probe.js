@@ -44,11 +44,11 @@ async function run(deps,mode,report){
   session("playback");await ctx.resume();await tone("Before microphone: listen for sweep",check);await deps.wait(800);await phase("Playback settled");
   if(mode==="playback-only"){await tone("Playback-only test train",X.makeQuickTrain(ctx.sampleRate));await deps.wait(800);return result;}
   session(mode==="auto-first"?"auto":"play-and-record");
-  if(result.options.micRate){const requested={echoCancellation:false,noiseSuppression:false,autoGainControl:false,sampleRate:Number(result.options.micRate)};result.requestedMic=requested;stream=await nav.mediaDevices.getUserMedia({audio:requested});}else{const m=await A.getMic({},false);stream=m.stream;}
+  if(mode==="builtin-first"){const m=await A.openSafariBuiltInMic(nav,result.options.micRate?{sampleRate:Number(result.options.micRate)}:{});stream=m.stream;result.micSelection={history:m.history,inputs:m.inputs,verified:m.verified};}else if(result.options.micRate){const requested={echoCancellation:false,noiseSuppression:false,autoGainControl:false,sampleRate:Number(result.options.micRate)};result.requestedMic=requested;stream=await nav.mediaDevices.getUserMedia({audio:requested});}else{const m=await A.getMic({},false);stream=m.stream;}
   if(mode==="auto-first")session("play-and-record");
   const track=stream.getAudioTracks()[0];if(!track)throw Error("No microphone track");
   for(const event of ["mute","unmute","ended"])if(track.addEventListener)track.addEventListener(event,()=>result.events.push({trackEvent:event,atMs:now()}));
-  result.granted=track.getSettings();delete result.granted.deviceId;delete result.granted.groupId;
+  result.microphoneLabel=track.label||"";result.granted=track.getSettings();delete result.granted.deviceId;delete result.granted.groupId;
   await deps.wait(500);await phase("Microphone open");
   workerPromise=deps.workerProbe(track);
   cap=A.startCaptureTap(stream);rec=await A.startRecorder(ctx,stream);

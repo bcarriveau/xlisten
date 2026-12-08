@@ -75,6 +75,22 @@
     const stream = await gum(Object.assign({}, MIC_BASE, extra || {}));
     return { stream, info };
   }
+  // Safari: exact built-in input when exposed; auto-first permission probe otherwise.
+  function isAppleBuiltInMic(label) { return /iphone|ipad|ipod|built[ -]?in|internal microphone/i.test(label||""); }
+  async function openSafariBuiltInMic(nav, extra) {
+    const md=nav.mediaDevices, history=[]; let stream=null;
+    const enumerate=async()=>{try{return (await md.enumerateDevices()).filter(d=>d.kind==="audioinput");}catch(_){return [];}};
+    const describe=t=>{const s=t.getSettings();return {label:t.label||"",sampleRate:s.sampleRate,echoCancellation:s.echoCancellation};};
+    const open=async id=>{setAudioSession("auto",nav);const audio=Object.assign({},MIC_BASE,extra||{},id?{deviceId:{exact:id}}:{});stream=await md.getUserMedia({audio});setAudioSession("play-and-record",nav);const t=stream.getAudioTracks()[0];if(!t)throw Error("No microphone track");history.push({request:id?"exact built-in":"default under auto",...describe(t)});return t;};
+    try {
+      let devices=await enumerate(), target=devices.find(d=>d.deviceId&&isAppleBuiltInMic(d.label));
+      let track=await open(target&&target.deviceId);devices=await enumerate();
+      const verified=()=>{const s=track.getSettings();return isAppleBuiltInMic(track.label)||devices.some(d=>d.deviceId&&d.deviceId===s.deviceId&&isAppleBuiltInMic(d.label));};
+      if(!verified()){target=devices.find(d=>d.deviceId&&isAppleBuiltInMic(d.label));if(target){stopMicStream(stream);stream=null;track=await open(target.deviceId);devices=await enumerate();}}
+      if(!verified())throw Error("Safari did not grant the built-in microphone ("+(track.label||"unnamed input")+"). No calibration applied.");
+      return {stream,track,history,inputs:devices.map(d=>d.label||"unnamed"),verified:true};
+    }catch(e){stopMicStream(stream);setAudioSession("playback",nav);throw e;}
+  }
   // One line for the logs: what was asked, what the browser refused, what it granted.
   function micReport(info, settings) {
     const g = settings || {}, set = (k) => (g[k] === undefined ? "?" : String(g[k]));
@@ -296,8 +312,7 @@
       let stream = null, direct = false, strictInfo = null;
       const strict = !!this.d.micStrict;
       try {
-      // Match the successful Safari Lab plain microphone request, without reopening a selected input.
-      if(this.d.platform==="ios" && this.d.wap && !strict){const g=await getMic({},false);stream=g.stream;const tr=stream.getAudioTracks()[0];if(!tr)throw Error("No microphone track");const settings=tr.getSettings();return {stream,settings,label:tr.label||"",note:"Safari Lab plain microphone request (no device reselection)",outLabels:[],requested:base,processing:settings.echoCancellation===true||settings.noiseSuppression===true||settings.autoGainControl===true,report:micReport(g.info,settings)};}
+      if(this.d.platform==="ios" && this.d.wap && !strict){const g=await openSafariBuiltInMic(navigator);stream=g.stream;const tr=g.track,settings=tr.getSettings();this._log("Safari microphone selection: "+JSON.stringify(g.history)+"; inputs "+g.inputs.join(", "));return {stream,settings,label:tr.label||"",note:"Verified built-in microphone by Safari device metadata; physical output not guaranteed",outLabels:[],requested:base,processing:settings.echoCancellation===true||settings.noiseSuppression===true||settings.autoGainControl===true,report:micReport(null,settings)};}
       try {
         const d0 = await navigator.mediaDevices.enumerateDevices();
         const p0 = d0.some((x) => x.kind === "audioinput" && x.label) ? XL.pickMic(d0) : null;
@@ -1434,6 +1449,6 @@
     }
   }
 
-  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, quickCaptureReadings, quickClockMap, getMic, micReport, workletReady, MIC_BASE, setAudioSession, prepareCaptureSession, stopMicStream, get workletLoads() { return workletLoads; } };
+  const api = { AutoSync, wavUrl, assemble, startRecorder, fitLine, fitRobust, startCaptureTap, captureArrival, quickCaptureReadings, quickClockMap, getMic, openSafariBuiltInMic, isAppleBuiltInMic, micReport, workletReady, MIC_BASE, setAudioSession, prepareCaptureSession, stopMicStream, get workletLoads() { return workletLoads; } };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLAutoSync = api;
 })(typeof self !== "undefined" ? self : this);
