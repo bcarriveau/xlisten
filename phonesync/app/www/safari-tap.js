@@ -32,7 +32,7 @@ function clockFit(samples,ms){
  return {ctx:(ms+offset)/1000,n:local.length,offsetMs:offset,spreadMs:Math.max(...offsets)-Math.min(...offsets),madMs:med(offsets.map(v=>Math.abs(v-offset)))};
 }
 async function run({ctx,nav,A,X,report,pad}){
- const R={mode:"tap-calibration",status:"not measurable",protocol:"separate five-burst trains; local clock fit; scheduled +100 ms control",applied:false,absoluteLatencyMs:null,notes:"Candidate includes unknown physical touch-to-DOM delay and acoustic travel differences. No offset applied.",events:[],taps:[],chirps:[],phases:[]};
+ const R={mode:"tap-calibration",status:"not measurable",protocol:"interleaved quiet taps and sweep-only A/B/A; scheduled +100 ms control",applied:false,absoluteLatencyMs:null,notes:"Candidate includes unknown physical touch-to-DOM delay and acoustic travel differences. No offset applied.",events:[],taps:[],chirps:[],phases:[]};
  let stream,track,rec,source,timer,loadTimer,oldSession,stage="",tapHandler,prev,baseline,active=false;
  const clocks=[],taps=[],schedules=[],listeners=[];
  const say=s=>report(R,s);
@@ -57,30 +57,29 @@ async function run({ctx,nav,A,X,report,pad}){
    const now=performance.now(),ms=e.timeStamp>1e12?e.timeStamp-performance.timeOrigin:e.timeStamp;
    if(!Number.isFinite(ms)||Math.abs(now-ms)>500)return;
    if(taps.length&&ms-taps[taps.length-1].ms<900)return;
-   if(taps.filter(t=>t.stage===stage).length>=4)return;
-   const handlerSample=sample();taps.push({stage,ms,handlerLagMs:now-ms,handlerCtx:handlerSample.ctx,handlerWall:handlerSample.wall});pad.textContent=stage+": "+taps.filter(t=>t.stage===stage).length+"/4 — tap lightly again";
+   if(taps.filter(t=>t.stage===stage).length>=3)return;
+   const handlerSample=sample();taps.push({stage,ms,handlerLagMs:now-ms,handlerCtx:handlerSample.ctx,handlerWall:handlerSample.wall});pad.textContent=stage+": "+taps.filter(t=>t.stage===stage).length+"/3 — tap lightly again";
   };
   pad.addEventListener("touchstart",tapHandler,{passive:false});
-  async function tapPhase(name,load){
-   stage=name;pad.hidden=false;pad.textContent="Tap here lightly 4 times, about 1 second apart";say(name+": four light fingernail taps on the glass");
-   if(load)loadTimer=setInterval(()=>{const end=performance.now()+18;while(performance.now()<end){}},60);
+  async function tapPhase(name){
+   stage=name;pad.hidden=false;pad.textContent="Tap here lightly 3 times, about 1 second apart";say(name+": three light fingernail taps on the glass");
    const end=performance.now()+20000;
-   while(taps.filter(t=>t.stage===name).length<4&&performance.now()<end)await wait(100);
+   while(taps.filter(t=>t.stage===name).length<3&&performance.now()<end)await wait(100);
    if(loadTimer){clearInterval(loadTimer);loadTimer=null;}stage="";pad.hidden=true;await wait(1000);
   }
   // Each signal gets a separate, irregularly spaced five-burst train.
   // Avoid a DelayNode on the normal path; software control is an explicit scheduled offset.
-  const trains=["sweep400","noise500"].map(name=>X.makeSignal(name,ctx.sampleRate,{bursts:5,leadSec:.35,tailSec:.2,gaps:[.31,.57,.39,.71],amp:.8}));
+  const trains=["sweep400"].map(name=>X.makeSignal(name,ctx.sampleRate,{bursts:5,leadSec:.35,tailSec:.2,gaps:[.19,.31,.23,.41],amp:.8}));
   async function chirp(name,extra){
    for(const train of trains){
     say(name+" / "+train.name+": listen (do not tap)");const start=ctx.currentTime+.5;
     const buffer=ctx.createBuffer(1,train.samples.length,ctx.sampleRate);buffer.copyToChannel(train.samples,0);
     source=ctx.createBufferSource();source.buffer=buffer;const gain=ctx.createGain();gain.gain.value=.4;source.connect(gain);gain.connect(ctx.destination);
     schedules.push({name,start,extra,train});source.start(start+extra);
-    await wait((train.durationSec+extra+2.2)*1000);source.disconnect();gain.disconnect();source=null;
+    await wait((train.durationSec+extra+1.65)*1000);source.disconnect();gain.disconnect();source=null;
    }
   }
-  await tapPhase("quiet",false);await chirp("normal",0);await chirp("plus100",.1);await tapPhase("loaded",true);await chirp("normal-repeat",0);
+  await tapPhase("before");await chirp("normal",0);await tapPhase("middle");await chirp("plus100",.1);await chirp("normal-repeat",0);await tapPhase("after");
   active=false;clearInterval(timer);timer=null;R.captureEnd=sample();rec.stop();
   const first=baseline.ctx-.2;const chunks=rec.chunks.filter(c=>c.t+c.d.length/rec.fs>=first);
   const a=A.assemble({fs:rec.fs,chunks});rec=null;R.recording={gaps:a.gaps,overlaps:a.overlaps,maxGapMs:a.maxGapMs};
@@ -92,13 +91,16 @@ async function run({ctx,nav,A,X,report,pad}){
   const hits=schedules.map(s=>{const from=Math.max(0,Math.floor((s.start-a.t0-.1)*a.fs)),to=Math.min(a.samples.length,Math.ceil((s.start-a.t0+s.train.durationSec+1.8)*a.fs)),origin=a.t0+from/a.fs;
    const h=X.locateTrain(a.samples.subarray(from,to),a.fs,s.train,{searchLo:Math.max(0,Math.floor((s.start-origin)*a.fs)),searchHi:Math.ceil((s.start-origin+1.5)*a.fs)});
    const loopMs=h.ok?(origin+h.lagSamples/a.fs-s.start)*1000:null;
-   return {name:s.name,signal:s.train.name,loopMs,ok:h.ok&&h.nBursts>=4&&h.snrDb>=8&&h.spreadMs<=4&&h.bursts.every(b=>b.z>=10&&Math.abs(b.residMs)<=5),n:h.nBursts,snr:h.snrDb,spreadMs:h.spreadMs,skewPpm:h.skewPpm,reasons:h.reasons,bursts:h.bursts};
+   return {name:s.name,signal:s.train.name,loopMs,ok:h.ok&&h.nBursts===5&&h.snrDb>=8&&h.spreadMs<=4&&Number.isFinite(h.skewPpm)&&Math.abs(h.skewPpm)<=400&&h.bursts.every(b=>b.z>=10&&Math.abs(b.residMs)<=5),n:h.nBursts,snr:h.snrDb,spreadMs:h.spreadMs,skewPpm:h.skewPpm,reasons:h.reasons,bursts:h.bursts};
   });
-  R.chirps=["normal","plus100","normal-repeat"].map(name=>{const h=hits.filter(x=>x.name===name);return {name,hits:h,loopMs:h.length===2&&h.every(x=>x.ok)&&Math.abs(h[0].loopMs-h[1].loopMs)<=8?med(h.map(x=>x.loopMs)):null};});
-  const quiet=stats(R.taps.filter(t=>t.ok&&t.stage==="quiet").map(t=>t.lagMs)),loaded=stats(R.taps.filter(t=>t.ok&&t.stage==="loaded").map(t=>t.lagMs)),loops=R.chirps.map(c=>c.loopMs);
-  R.controls={quiet,loaded,loadShiftMs:quiet.n&&loaded.n?loaded.median-quiet.median:null,softwareDelayMs:loops.slice(0,2).every(Number.isFinite)?loops[1]-loops[0]:null,repeatDifferenceMs:Number.isFinite(loops[0])&&Number.isFinite(loops[2])?loops[2]-loops[0]:null};
-  if(R.events.length||a.gaps||a.overlaps||quiet.n<3||loaded.n<3||quiet.spread>20||loaded.spread>20||Math.abs(R.controls.loadShiftMs)>10||!loops.every(Number.isFinite)||Math.abs(R.controls.softwareDelayMs-100)>10||Math.abs(R.controls.repeatDifferenceMs)>10){R.reason="Capture, touch matching, clock or control check failed";return R;}
-  R.biasedPlaybackCandidateMs=med([loops[0],loops[2]])-quiet.median;R.status="candidate only — unknown touch timing bias";R.reason="Not an absolute measurement; normal playback route still unverified.";
+  R.chirps=["normal","plus100","normal-repeat"].map(name=>{const h=hits.filter(x=>x.name===name);return {name,hits:h,loopMs:h.length===1&&h[0].ok?h[0].loopMs:null};});
+  const groups=Object.fromEntries(["before","middle","after"].map(name=>[name,stats(R.taps.filter(t=>t.ok&&t.stage===name).map(t=>t.lagMs))])),loops=R.chirps.map(c=>c.loopMs);
+  const tapMedians=Object.values(groups).map(g=>g.median),allTapsValid=Object.values(groups).every(g=>g.n>=2&&g.spread<=15);
+  const raw=R.chirps.map(c=>c.hits[0]?.loopMs??null);
+  R.controls={tapGroups:groups,tapDriftMs:allTapsValid?Math.max(...tapMedians)-Math.min(...tapMedians):null,softwareDelayMs:loops.every(Number.isFinite)?loops[1]-(loops[0]+loops[2])/2:null,repeatDifferenceMs:Number.isFinite(loops[0])&&Number.isFinite(loops[2])?loops[2]-loops[0]:null,rawSweepLoopMs:raw,rawUnderlyingMs:raw.map((v,i)=>Number.isFinite(v)?v-(i===1?100:0):null)};
+  R.diagnosticCandidatesMs=raw.map((v,i)=>Number.isFinite(v)&&Number.isFinite(tapMedians[i])?v-(i===1?100:0)-tapMedians[i]:null);
+  if(R.events.length||a.gaps||a.overlaps||!allTapsValid||R.controls.tapDriftMs>15||!loops.every(Number.isFinite)||Math.abs(R.controls.softwareDelayMs-100)>10||Math.abs(R.controls.repeatDifferenceMs)>10){R.reason="Capture, touch matching, clock or A/B/A control check failed";return R;}
+  R.biasedPlaybackCandidateMs=med(R.diagnosticCandidatesMs);R.status="candidate only — unknown touch timing bias";R.reason="Not an absolute measurement; normal playback route still unverified.";
  }catch(e){R.reason=String(e);}
  finally{active=false;if(timer)clearInterval(timer);if(loadTimer)clearInterval(loadTimer);if(tapHandler)pad.removeEventListener("touchstart",tapHandler);pad.hidden=true;listeners.forEach(f=>f());if(source)try{source.stop();source.disconnect();}catch(_){}if(rec)try{rec.stop();}catch(_){}A.stopMicStream(stream);if(nav.audioSession&&oldSession!==undefined)try{nav.audioSession.type=oldSession;}catch(_){}try{await ctx.close();}catch(_){}say(R.status+" — "+(R.reason||"finished"));}
  return R;
