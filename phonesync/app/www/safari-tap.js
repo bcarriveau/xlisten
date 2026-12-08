@@ -16,7 +16,7 @@ function detectTap(a,at){
  const strongest=candidates.reduce((x,y)=>x.e>y.e?x:y);
  if(candidates.some(b=>Math.abs(b.i-strongest.i)>fs*.035&&b.e>=peak*.45))return {ok:false,reason:"Ambiguous tap",peak,floor};
  const first=candidates.find(b=>Math.abs(b.i-strongest.i)<=fs*.035);
- return {ok:true,lagMs:(a.t0+first.i/fs-at)*1000,peak,floor};
+ return {ok:true,lagMs:(a.t0+first.i/fs-at)*1000,peak,floor,strongestLagMs:(a.t0+strongest.i/fs-at)*1000,candidatePeaks:candidates.map(b=>({lagMs:(a.t0+b.i/fs-at)*1000,relative:b.e/peak}))};
 }
 function mapEvent(samples,ms){
  // Map the DOM monotonic clock onto the running graph using bracketing reads.
@@ -31,8 +31,9 @@ function clockFit(samples,ms){
  const offsets=local.map(s=>s.ctx*1000-s.wall),offset=med(offsets);
  return {ctx:(ms+offset)/1000,n:local.length,offsetMs:offset,spreadMs:Math.max(...offsets)-Math.min(...offsets),madMs:med(offsets.map(v=>Math.abs(v-offset)))};
 }
-async function run({ctx,nav,A,X,report,pad}){
+async function run({ctx,nav,A,X,report,pad,spoken=false}){
  const R={mode:"tap-calibration",status:"not measurable",protocol:"interleaved quiet taps and sweep-only A/B/A; scheduled +100 ms control",applied:false,absoluteLatencyMs:null,notes:"Candidate includes unknown physical touch-to-DOM delay and acoustic travel differences. No offset applied.",events:[],taps:[],chirps:[],phases:[]};
+ const count=spoken?5:3;R.tapMode=spoken?"spoken TAP with simultaneous touch":"physical tap";
  let stream,track,rec,source,timer,loadTimer,oldSession,stage="",tapHandler,prev,baseline,active=false;
  const clocks=[],taps=[],schedules=[],listeners=[];
  const say=s=>report(R,s);
@@ -57,14 +58,14 @@ async function run({ctx,nav,A,X,report,pad}){
    const now=performance.now(),ms=e.timeStamp>1e12?e.timeStamp-performance.timeOrigin:e.timeStamp;
    if(!Number.isFinite(ms)||Math.abs(now-ms)>500)return;
    if(taps.length&&ms-taps[taps.length-1].ms<900)return;
-   if(taps.filter(t=>t.stage===stage).length>=3)return;
-   const handlerSample=sample();taps.push({stage,ms,handlerLagMs:now-ms,handlerCtx:handlerSample.ctx,handlerWall:handlerSample.wall});pad.textContent=stage+": "+taps.filter(t=>t.stage===stage).length+"/3 — tap lightly again";
+   if(taps.filter(t=>t.stage===stage).length>=count)return;
+   const handlerSample=sample();taps.push({stage,ms,handlerLagMs:now-ms,handlerCtx:handlerSample.ctx,handlerWall:handlerSample.wall});pad.textContent=stage+": "+taps.filter(t=>t.stage===stage).length+"/"+count+(spoken?" — say TAP and touch together":" — tap lightly again");
   };
   pad.addEventListener("touchstart",tapHandler,{passive:false});
   async function tapPhase(name){
-   stage=name;pad.hidden=false;pad.textContent="Tap here lightly 3 times, about 1 second apart";say(name+": three light fingernail taps on the glass");
+   stage=name;pad.hidden=false;pad.textContent=spoken?"Say TAP while touching here, 5 times, about 1 second apart":"Tap here lightly 3 times, about 1 second apart";say(name+(spoken?": say TAP and touch simultaneously":": three light fingernail taps on the glass"));
    const end=performance.now()+20000;
-   while(taps.filter(t=>t.stage===name).length<3&&performance.now()<end)await wait(100);
+   while(taps.filter(t=>t.stage===name).length<count&&performance.now()<end)await wait(100);
    if(loadTimer){clearInterval(loadTimer);loadTimer=null;}stage="";pad.hidden=true;await wait(1000);
   }
   // Each signal gets a separate, irregularly spaced five-burst train.
@@ -100,6 +101,7 @@ async function run({ctx,nav,A,X,report,pad}){
   R.controls={tapGroups:groups,tapDriftMs:allTapsValid?Math.max(...tapMedians)-Math.min(...tapMedians):null,softwareDelayMs:loops.every(Number.isFinite)?loops[1]-(loops[0]+loops[2])/2:null,repeatDifferenceMs:Number.isFinite(loops[0])&&Number.isFinite(loops[2])?loops[2]-loops[0]:null,rawSweepLoopMs:raw,rawUnderlyingMs:raw.map((v,i)=>Number.isFinite(v)?v-(i===1?100:0):null)};
   R.diagnosticCandidatesMs=raw.map((v,i)=>Number.isFinite(v)&&Number.isFinite(tapMedians[i])?v-(i===1?100:0)-tapMedians[i]:null);
   if(R.events.length||a.gaps||a.overlaps||!allTapsValid||R.controls.tapDriftMs>15||!loops.every(Number.isFinite)||Math.abs(R.controls.softwareDelayMs-100)>10||Math.abs(R.controls.repeatDifferenceMs)>10){R.reason="Capture, touch matching, clock or A/B/A control check failed";return R;}
+  if(spoken){R.status="speech diagnostic only";R.reason="Unknown speech-to-touch timing; no playback estimate validated.";return R;}
   R.biasedPlaybackCandidateMs=med(R.diagnosticCandidatesMs);R.status="candidate only — unknown touch timing bias";R.reason="Not an absolute measurement; normal playback route still unverified.";
  }catch(e){R.reason=String(e);}
  finally{active=false;if(timer)clearInterval(timer);if(loadTimer)clearInterval(loadTimer);if(tapHandler)pad.removeEventListener("touchstart",tapHandler);pad.hidden=true;listeners.forEach(f=>f());if(source)try{source.stop();source.disconnect();}catch(_){}if(rec)try{rec.stop();}catch(_){}A.stopMicStream(stream);if(nav.audioSession&&oldSession!==undefined)try{nav.audioSession.type=oldSession;}catch(_){}try{await ctx.close();}catch(_){}say(R.status+" — "+(R.reason||"finished"));}
