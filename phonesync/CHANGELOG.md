@@ -1,3 +1,7 @@
+## 0.6.77 — Safari differential output routing lab
+
+- Add a diagnostic-only dual-output experiment with continuous microphone recording, fail-fast output enumeration, reversed element assignments, same-sink and +100 ms controls, and a direct Web Audio comparison. Reject interrupted capture or failed controls; never apply timing or infer absolute latency. Hardware validation pending. Production calibration behavior unchanged.
+
 ## 0.6.76 — Safari system-selected input and route validation
 
 - Restore unforced system microphone selection to avoid the confirmed handset reroute. Flag Safari physical routes as unverified, reject device-change events and graph-rate changes, and prevent automatic application of own-chirp estimates with unknown capture/profile latency. Add isolated auto-session strategy to Safari Lab. Hardware and regression verification pending.
