@@ -77,3 +77,21 @@ function unrestrictedTests(c){
  return "Unrestricted fine range, 180ms regression, true boundaries and scheduling passed";
 }
 console.log(unrestrictedTests(require("../www/safari-flash-beat.js")));
+
+function miniShowTests(m){
+ const a=(x,msg)=>{if(!x)throw Error(msg);};
+ const p=m.phrase();a(p.length===Math.round(m.period*m.fs),"phrase size");
+ for(const c of m.cues){const i=Math.round(c.t*m.fs);a(p.slice(i,i+240).some(x=>x!==0),"audible cue "+c.prop);}
+ a(p.slice(Math.round(4.2*m.fs)).every(x=>x===0),"silent tail");
+ const d=new DataView(m.wav(14));
+ for(let k=0;k<2;k++){const i=Math.round((m.lead+k*m.period)*m.fs);for(let j=0;j<p.length;j+=97)a(d.getInt16(44+(i+j)*2,true)===p[j],"same PCM for both engines");}
+ for(const now of [0,.5,1.49,5,18])for(const ms of [-200,0,110,1400]){
+  const start=m.nextStart(now),q=m.phase(start,ms);
+  a(q.visuals.length===m.cues.length,"all cues");
+  a(q.visuals[0].at-now>=.39999,"future phase");
+  a(q.done<start+m.period,"no overlapping phrases");
+  for(let j=0;j<m.cues.length;j++)a(Math.abs((q.visuals[j].at-start-m.cues[j].t)*1000-ms)<1e-7,"signed cue phase");
+ }
+ return "8 audible cues, identical PCM, full signed range and nonoverlapping phrases passed";
+}
+console.log(miniShowTests(require("../www/safari-flash-beat.js").mini));

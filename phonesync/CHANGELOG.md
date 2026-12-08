@@ -1,3 +1,7 @@
+## 0.7.03 — Mini Light Show (Safari Lab)
+
+- Default to an original 5.6-second musical phrase with eight matched Christmas prop cues (tree, arches, windows, candy canes, stars, finale). Start directly in unrestricted fine tuning at 0 ms, without A/B; retain the original Flash + Beat as a selectable test. Both native HTML audio and Web Audio use identical generated 24 kHz PCM. Changes latch at phrase boundaries; confirm after two complete unchanged phrases. Record cue frame lateness, phrase count and adjustment history. No offset applied, no sensors or production playback changes. Synthetic cue/PCM/phase tests passed; physical Safari/CarPlay test pending.
+
 ## 0.7.02 — Flash + Beat unrestricted fine adjustment (Safari Lab)
 
 - A/B votes now choose the initial fine-tuning midpoint only. Both engines permit the full -200 to +1400 ms phase range; former coarse boundaries no longer reject results. Preserve ±10 ms controls, true range-edge rejection, continuous beat, report-only behavior and both-pulse confirmation. Schedule using the full negative-advance bound; regression covers 180 ms after a 200–600 ms coarse bracket. No production playback changes.
