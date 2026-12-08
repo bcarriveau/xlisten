@@ -313,7 +313,7 @@
       let stream = null, direct = false, strictInfo = null;
       const strict = !!this.d.micStrict;
       try {
-      if(this.d.platform==="ios" && this.d.wap && !strict){const g=await openSafariBuiltInMic(navigator);stream=g.stream;const tr=g.track,settings=tr.getSettings();this._log("Safari microphone selection: "+JSON.stringify(g.history)+"; inputs "+g.inputs.join(", "));return {stream,settings,label:tr.label||"",note:"Verified built-in microphone by Safari device metadata; physical output not guaranteed",outLabels:[],requested:base,processing:settings.echoCancellation===true||settings.noiseSuppression===true||settings.autoGainControl===true,report:micReport(null,settings)};}
+      if(this.d.platform==="ios" && this.d.wap && !strict){const g=await getMic({},false);stream=g.stream;const tr=stream.getAudioTracks()[0];if(!tr)throw Error("No microphone track");const settings=tr.getSettings();this._log("Safari system-selected microphone: "+(tr.label||"unnamed")+"; "+AutoSync.settingsLine(settings));return {stream,settings,label:tr.label||"",note:"System-selected microphone; no forced device or profile",outLabels:[],requested:base,processing:settings.echoCancellation===true||settings.noiseSuppression===true||settings.autoGainControl===true,report:micReport(g.info,settings)};}
       try {
         const d0 = await navigator.mediaDevices.enumerateDevices();
         const p0 = d0.some((x) => x.kind === "audioinput" && x.label) ? XL.pickMic(d0) : null;
@@ -538,6 +538,7 @@
       xs.sort((a, b) => a - b);
       const out={ med: xs[xs.length >> 1], min: xs[0], max: xs[xs.length - 1], n: xs.length };
       if(reported.length)out.reportedOutputMs=median(reported);
+      if(this.d.platform==="ios"&&!this.d.simRoom){out.graphRate=this.ctx.sampleRate;out.sessionType=root.navigator?.audioSession?.type||null;}
       // Quick-only corroboration: keep the full range, but record the central
       // range and time-ordered half medians for a longer independent probe.
       if (this.d.quick && xs.length>=15) {
@@ -575,12 +576,14 @@
       const me = rt.micEnd;
       if (me && ((me.state && me.state !== "live") || me.muted === true || rt.micEndedEarly)) rt.trackLost = true;
       if (me && rt.micDeviceId && me.id && me.id !== rt.micDeviceId) rt.trackLost = true;
-      rt.verifiable = this._routeVerifiable();
+      const safari=this.d.platform==="ios"&&!this.d.simRoom;
+      rt.verifiable = !safari && this._routeVerifiable();
       const why = [];
       if (capFlow) { const dur = results.map((r) => r.latMedMs).filter((x) => x != null && isFinite(x)).sort((x, y) => x - y); rt.callShiftMs = dur.length ? base - dur[dur.length >> 1] : null; }   // 0.6.11: informational: Chrome's claim moves when the mic opens, and nothing here uses it
-      if (!capFlow && rt.verifiable && delta > AutoSync.ROUTE_STEP_MS) why.push("the phone's output delay changed by " + Math.round(delta) + " ms while the microphone was on (Bluetooth can switch to call mode when the mic opens, which is not how the music will play)");
-      if (!capFlow && rt.verifiable && step > 2 * AutoSync.ROUTE_STEP_MS) why.push("the output delay jumped by " + Math.round(step) + " ms during the beeps");
+      if (!capFlow && (rt.verifiable||safari) && delta > AutoSync.ROUTE_STEP_MS) why.push("the phone's output delay changed by " + Math.round(delta) + " ms while the microphone was on (Bluetooth can switch to call mode when the mic opens, which is not how the music will play)");
+      if (!capFlow && (rt.verifiable||safari) && step > 2 * AutoSync.ROUTE_STEP_MS) why.push("the output delay jumped by " + Math.round(step) + " ms during the beeps");
       if(this.d.platform==="ios"&&!this.d.simRoom){const values=[rt.before?.reportedOutputMs,rt.open?.reportedOutputMs,rt.after?.reportedOutputMs];this._log("Safari raw outputLatency before/open/after: "+values.map(v=>Number.isFinite(v)?v.toFixed(1):"?").join(" / ")+" ms; mic "+AutoSync.settingsLine(mic&&mic.settings));if(values.every(Number.isFinite)&&Math.max(...values)-Math.min(...values)>40)why.push("Safari reported a different output delay while recording; playback route not verified");}
+      if(safari){const rates=[rt.before,rt.open,rt.after].map(x=>x?.graphRate).filter(Number.isFinite);if(new Set(rates).size>1)why.push("Safari audio graph sample rate changed while opening or closing the microphone");if(rt.eventsBefore>0)why.push("Safari reported an audio device change outside the chirp window; the playback route cannot be verified");this._log("Safari graph rates before/open/after: "+rates.join(" / ")+" Hz; physical route unverified");}
       if (rt.eventsDuring > 0) why.push("the phone reported an audio device change during the beeps");
       if (rt.trackLost) why.push("the microphone stopped or switched");
       rt.changed = why.length > 0; rt.why = why;
@@ -620,7 +623,7 @@
         this._say("Allow the microphone when your phone asks", 0.05);
         this._audioSnapshot("calibration before mic");
         this.selectingMic = true; R.failureStage = "opening microphone";
-        if (!this.d.simRoom) { captureSession = true; if (!(this.d.platform==="ios" && this.d.wap && !this.d.micStrict)) prepareCaptureSession(); }
+        if (!this.d.simRoom) { captureSession = true; prepareCaptureSession(); }
         mic = await this._openMic(); R.micOpened = true; R.micLabel=mic.label||""; this._check(); this._simMicOpen = true;
         this._audioSnapshot("calibration mic opened");
         R.micNote = mic.note || ""; R.micLabel = mic.label || ""; R.echoCancellation = mic.settings && mic.settings.echoCancellation;
@@ -684,8 +687,9 @@
           if (R.level === "high" && (estimated || !rt.verifiable)) R.level = "ok";
           R.estimated = estimated || !rt.verifiable;
           if (mic && mic.processing) { if (R.level === "high") R.level = "ok"; R.estimated = true; R.reasons = (R.reasons || []).concat(["this phone kept voice processing on (" + AutoSync.settingsLine(mic.settings) + ")"]); }
-          if (!rt.verifiable) R.reasons = (R.reasons || []).concat(["this browser does not report the output delay, so a change of audio route could not be ruled out"]);
+          if (!rt.verifiable) R.reasons = (R.reasons || []).concat([this.d.platform==="ios"?"Safari latency readings cannot establish the physical playback route":"this browser does not report the output delay, so a change of audio route could not be ruled out"]);
         }
+        if (R.ok && this.d.platform==="ios" && !this.d.simRoom && mode==="own" && !rt.verifiable) { R.noAutoApply=true; R.advisory=true; R.reasons=(R.reasons||[]).concat(["Safari own-chirp delay includes unknown microphone and recording-profile latency; no automatic timing change"]); }
         if (R.ok && !R.noAutoApply) {
           const bad = results.find((r) => r.recKind && r.recKind !== "worklet");
           if (bad && !(this.d.simRoom && this.d.simRoom.allowFallbackRecorder)) {
@@ -696,7 +700,7 @@
         R.debug = this._debug(R, results, mic);
         R.first = results[0] && { recPeak: results[0].recPeak, recSec: results[0].recSec, claimMsInRec: results[0].claimMsInRec };
         // ---- commit, last: microphone closed, route re-checked, not cancelled, same engine
-        if (R.ok) {
+        if (R.ok && !R.noAutoApply) {
           this._check();
           if (engine0 != null && this.d.getEngine && this.d.getEngine() !== engine0) {
             R.ok = false; R.level = "low"; R.heldMs = R.offsetMs; R.offsetMs = null; R.applied = false; R.reasons.unshift("the player switched sound engine during the test, so the result would be saved for the wrong one");
