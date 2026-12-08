@@ -27,15 +27,16 @@ if(typeof module!=="undefined"&&module.exports)module.exports=flashBeatCore();
 else (function flashBeatPage(core){
   "use strict";
   const $=id=>document.getElementById(id);
-  const build="0.6.98";
+  const build="0.6.99";
   let ctx=null,player=null,el=null,priorSession=null,sources=[],buffer=null;
   let state=core.initial(),current=null,log=null,busy=false,session=0,active=false;
   const get=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};
   const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+  const requestedShowEngine=()=>get("phonesync.engine")==="webaudio"?"webaudio":"element (default or saved)";
   const status=s=>{$("status").textContent=s;};
   function render(){
     $("round").textContent=active?"Round "+Math.min(state.round+1,6)+" of 6":"";
-    $("start").disabled=active||!$("car").checked||!isIOS;
+    $("start").disabled=active||!$("car").checked;
     $("car").disabled=active;
     for(const id of ["a","b","replay","neither"])$(id).disabled=!active||busy||!current||!current.played;
     $("stop").disabled=!active;
@@ -65,7 +66,7 @@ else (function flashBeatPage(core){
         status("Finished. Copy the log. Nothing was applied.");
       }else{
         $("result").textContent="No reliable suggestion — "+reason;
-        status("Nothing was applied. Restart if you want another comparison.");
+        status(reason+" — Nothing was applied. Copy the log or restart.");
       }
     }
     close();render();
@@ -147,11 +148,10 @@ else (function flashBeatPage(core){
     nextPair();
   }
   $("start").onclick=async()=>{
-    if(active||!$("car").checked||!isIOS)return;
-    // Match the saved iPhone show engine; do not silently replace an element route.
-    if(get("phonesync.engine")!=="webaudio"){
-      status("Your show is not set to Web Audio. Use the normal player link below to select Web Audio, then return and start. No settings changed here.");return;
-    }
+    if(active||!$("car").checked)return;
+    // Lab explicitly exercises the existing WebAudioPlayer even when the normal page
+    // has no saved engine. Report the mismatch; never change the normal player setting.
+    const showEngine=requestedShowEngine();
     const route=get("phonesync.route")==="stream"?"stream":"keepalive";
     const storedHint=get("phonesync.latency");
     const hint=/^(interactive|balanced|playback)$/.test(storedHint||"")?storedHint:"playback";
@@ -161,14 +161,16 @@ else (function flashBeatPage(core){
     log={build,mode:"flash-beat-ab",applied:false,absoluteLatencyMs:null,suggestedAdvanceMs:null,
       sign:"positive = graph beat earlier than flash; not a verified total or a residual offset",
       routeConfirmation:"CarPlay selected by user; actual physical output not independently verified",
-      engine:"webaudio/"+route,engineBuild:WebAudioPlayer.build,requestedLatencyHint:hint,
+      engine:"webaudio/"+route,engineBuild:typeof WebAudioPlayer==="undefined"?null:WebAudioPlayer.build,requestedLatencyHint:hint,
+      savedShowEngine:showEngine,showEngineMatches:showEngine==="webaudio",iosDetected:isIOS,
       userAgent:navigator.userAgent,votes:[],status:"running"};
-    $("result").textContent="";status("Opening the show audio path…");render();
+    $("result").textContent="";status("Opening the Web Audio show path…");render();
     try{
       priorSession=navigator.audioSession?.type;
       if(navigator.audioSession)navigator.audioSession.type="playback";
       const C=window.AudioContext||window.webkitAudioContext;
       if(!C)throw Error("Web Audio unavailable");
+      if(typeof WebAudioPlayer!=="function")throw Error("Show audio engine script did not load. Refresh the page.");
       try{ctx=new C({latencyHint:hint});log.actualLatencyHint=hint;}catch(_){ctx=new C();log.actualLatencyHint="default";}
       log.sampleRate=ctx.sampleRate;
       el=new Audio();el.preload="auto";el.setAttribute("playsinline","");
@@ -176,8 +178,13 @@ else (function flashBeatPage(core){
       player=new WebAudioPlayer({ctx,el,route,keepaliveLevel:level,streamExtraMs:streamMs});
       // Same gesture-based unlock, media session, keepalive/stream and outputNode as show.
       const unlock=player.unlock(),resume=ctx.resume();
-      await Promise.all([unlock,resume]);
+      let startupTimer;
+      try{
+        await Promise.race([Promise.all([unlock,resume]),new Promise((_,reject)=>{startupTimer=setTimeout(()=>reject(Error("Audio startup timed out. Check CarPlay, then restart.")),5000);})]);
+      }finally{clearTimeout(startupTimer);}
       await new Promise(r=>setTimeout(r,500));
+      if(id!==session)return;
+      log.startup={contextState:ctx.state,elementPaused:el.paused,sessionType:navigator.audioSession?.type||null};
       check(id);
       if(player.route!==route)throw Error("Requested show route unavailable");
       log.browserOutputLatencyMs=Number.isFinite(ctx.outputLatency)?Math.round(ctx.outputLatency*1000):null;
@@ -196,6 +203,7 @@ else (function flashBeatPage(core){
   };
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&active)finish("Screen hidden; interrupted");});
   window.addEventListener("pagehide",()=>{if(active)finish("Page closed; interrupted");});
-  if(!isIOS)status("Safari Lab Flash + Beat is for iPhone/iPad only.");
+  status("Ready — check CarPlay and tap Start. "+(requestedShowEngine()==="webaudio"?"Saved Web Audio player matched.":"Lab uses Web Audio; normal player is not saved as Web Audio on this origin."));
   render();
+  window.__xlFlashBeatReady=true;
 })(flashBeatCore());

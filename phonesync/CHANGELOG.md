@@ -1,3 +1,7 @@
+## 0.6.99 — Flash + Beat startup repair
+
+- Remove the saved-engine and user-agent startup gates for the explicit Safari Lab Web Audio test; log whether the normal player's saved engine matches, without writing any settings. Show script-load errors, bound audio startup to five seconds and retain failure details for copying. Existing show playback and motion experiments are unchanged. Mocked startup checks; real CarPlay not verified.
+
 ## 0.6.98 — Safari Lab Flash + Beat (report only)
 
 - Add six blind A/B votes with replay and inconclusive exit, using the existing WebAudioPlayer and its saved show route (keepalive or stream). No mic, camera, motion sensors, FPP calls, timing writes or calibration application. Positive candidate advances graph audio relative to the screen marker; subjective estimate, not independently measured physical latency. Preserve previous motion experiments. Synthetic search/sign checks passed; iPhone/CarPlay validation pending.
