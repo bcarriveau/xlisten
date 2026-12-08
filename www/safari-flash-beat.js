@@ -37,6 +37,8 @@ function flashBeatCore(){
     return {flashes,beats,end:Math.max(flashes[1]+.12,beats[1]+1.5)+.12};
   }
   const period=1.8,step=10;
+  // Coarse votes determine the initial position only. Preserve the full safe phase range.
+  const fineRange=()=>({lo:-200,hi:1400});
   const fineReady=(s,choice)=>choice==="same"||s.round>=2;
   const clamp=(s,ms)=>Math.max(s.lo,Math.min(s.hi,Math.round(ms/step)*step));
   function finePulse(beat,advanceMs){
@@ -48,13 +50,13 @@ function flashBeatCore(){
     if(settled<2||!Number.isFinite(ms)||ms<=s.lo||ms>=s.hi)return null;
     return ms;
   }
-  return {initial,pair,vote,schedule,period,step,fineReady,clamp,finePulse,fineResult,sample,nativeBeatAfter,makeBeatWav};
+  return {initial,pair,vote,schedule,period,step,fineReady,fineRange,clamp,finePulse,fineResult,sample,nativeBeatAfter,makeBeatWav};
 }
 if(typeof module!=="undefined"&&module.exports)module.exports=flashBeatCore();
 else (function flashBeatPage(core){
   "use strict";
   const $=id=>document.getElementById(id);
-  const build="0.7.01";
+  const build="0.7.02";
   let ctx=null,player=null,el=null,priorSession=null,sources=[],buffer=null,ka=null,mediaUrl=null,kaUrl=null,native=false;
   let state=core.initial(),current=null,log=null,busy=false,session=0,active=false,fine=null,raf=0;
   const get=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};
@@ -90,8 +92,8 @@ else (function flashBeatPage(core){
     session++;active=false;busy=false;
     if(log){
       log.status=reason;log.bracketMs=[state.lo,state.hi];
-      log.suggestedAdvanceMs=completed&&fine?core.fineResult(state,fine.ms,fine.settled):null;
-      if(fine)log.fine={startMs:fine.startMs,selectedMs:fine.ms,stepMs:core.step,periodMs:core.period*1000,settledPulses:fine.settled,adjustments:fine.adjustments,pulseCount:fine.count,maxFlashFrameLateMs:fine.maxLate,...(native?{maxMediaWallDeviationMs:fine.maxClock}:{maxGraphWallDeviationMs:fine.maxClock})};
+      log.suggestedAdvanceMs=completed&&fine?core.fineResult(core.fineRange(),fine.ms,fine.settled):null;
+      if(fine)log.fine={allowedRangeMs:[core.fineRange().lo,core.fineRange().hi],startMs:fine.startMs,selectedMs:fine.ms,stepMs:core.step,periodMs:core.period*1000,settledPulses:fine.settled,adjustments:fine.adjustments,pulseCount:fine.count,maxFlashFrameLateMs:fine.maxLate,...(native?{maxMediaWallDeviationMs:fine.maxClock}:{maxGraphWallDeviationMs:fine.maxClock})};
       if(current&&!current.voted)log.unfinishedRound={A:current.A,B:current.B,plays:current.plays};
       const n=log.suggestedAdvanceMs;
       if(n!==null){
@@ -175,15 +177,16 @@ else (function flashBeatPage(core){
   }
 
   function renderFine(){
-    $("adjust").min=state.lo;$("adjust").max=state.hi;$("adjust").step=core.step;
+    const range=core.fineRange();
+    $("adjust").min=range.lo;$("adjust").max=range.hi;$("adjust").step=core.step;
     $("adjust").value=fine.ms;
     $("fineValue").textContent=(fine.ms>=0?"+":"")+fine.ms+" ms";
-    $("minus").disabled=fine.ms<=state.lo;$("plus").disabled=fine.ms>=state.hi;
+    $("minus").disabled=fine.ms<=range.lo;$("plus").disabled=fine.ms>=range.hi;
     $("done").disabled=fine.settled<2;
   }
   function adjust(ms){
     if(!active||!fine||!Number.isFinite(ms))return;
-    const v=core.clamp(state,ms);
+    const v=core.clamp(core.fineRange(),ms);
     if(v===fine.ms)return;
     fine.ms=v;fine.revision++;fine.settled=0;fine.adjustments++;
     status("Listen to the next beats after adjusting. Positive moves audio earlier relative to the flash.");
@@ -195,8 +198,9 @@ else (function flashBeatPage(core){
     busy=false;clearSources();$("option").textContent="Fine tune";render();
     status("Keep watching and listening. Tap − or + (10 ms), or move the slider. Confirm when the beat and flash match.");
     // Latch each adjustment before scheduling its cycle; never skip or restart audio.
-    const look=.25+Math.max(0,-state.lo/1000);
-    let nextBeat=native?core.nativeBeatAfter(c.currentTime,state.lo):c.currentTime+look+.12,queue=[],litUntil=-1;
+    const lo=core.fineRange().lo;
+    const look=.25+Math.max(0,-lo/1000);
+    let nextBeat=native?core.nativeBeatAfter(c.currentTime,lo):c.currentTime+look+.12,queue=[],litUntil=-1;
     let clockCtx=c.currentTime,clockWall=performance.now();
     function frame(){
       try{
@@ -320,7 +324,7 @@ else (function flashBeatPage(core){
   $("adjust").oninput=()=>adjust(Number($("adjust").value));
   $("minus").onclick=()=>{if(fine)adjust(fine.ms-core.step);};
   $("plus").onclick=()=>{if(fine)adjust(fine.ms+core.step);};
-  $("done").onclick=()=>{if(active&&fine&&fine.settled>=2)finish(core.fineResult(state,fine.ms,fine.settled)===null?"Fine adjustment reached range edge":"Subjective fine-tuned estimate",true);};
+  $("done").onclick=()=>{if(active&&fine&&fine.settled>=2)finish(core.fineResult(core.fineRange(),fine.ms,fine.settled)===null?"Fine adjustment reached range edge":"Subjective fine-tuned estimate",true);};
   $("fineNeither").onclick=()=>{if(active&&fine)finish("Can’t tell in fine tuning");};
   $("stop").onclick=()=>{if(active)finish("Stopped by user");};
   $("car").onchange=render;

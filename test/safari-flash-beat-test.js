@@ -51,3 +51,29 @@ function nativeTests(c){
  return "Native WAV grid, future visual scheduling and phase sign passed";
 }
 console.log(nativeTests(require("../www/safari-flash-beat.js")));
+
+function unrestrictedTests(c){
+ const assert=(v,m)=>{if(!v)throw Error(m);};
+ let state=c.initial();
+ for(let n=0;n<2;n++){const p=c.pair(state);state=c.vote(state,p,n===0?"A":"B");}
+ assert(state.lo===200&&state.hi===600,"reproduce coarse bracket");
+ const range=c.fineRange();
+ const start=c.clamp(state,(state.lo+state.hi)/2);
+ assert(start===400,"starting midpoint");
+ assert(c.clamp(range,180)===180,"allow 180 below bracket");
+ assert(c.clamp(range,170)===170,"allow 170 below bracket");
+ assert(c.fineResult(range,180,3)===180,"accept 180");
+ assert(c.fineResult(range,200,3)===200,"old edge valid");
+ assert(c.fineResult(range,180,1)===null,"settled gate");
+ assert(c.clamp(range,-300)===-200&&c.clamp(range,1500)===1400,"safe bounds");
+ assert(c.fineResult(range,-200,3)===null&&c.fineResult(range,1400,3)===null,"true edge rejection");
+ const look=.25+Math.max(0,-range.lo/1000);
+ for(const d of [-200,0,180,1400]){
+   const pulse=c.finePulse(10+look,d);
+   assert(pulse.flash-10>=.249999,"negative shift scheduled ahead");
+   assert(Math.abs((pulse.flash-pulse.beat)*1000-d)<1e-8,"phase sign");
+   assert(pulse.done< pulse.beat+c.period,"settles within beat cycle");
+ }
+ return "Unrestricted fine range, 180ms regression, true boundaries and scheduling passed";
+}
+console.log(unrestrictedTests(require("../www/safari-flash-beat.js")));

@@ -1,3 +1,7 @@
+## 0.7.02 — Flash + Beat unrestricted fine adjustment (Safari Lab)
+
+- A/B votes now choose the initial fine-tuning midpoint only. Both engines permit the full -200 to +1400 ms phase range; former coarse boundaries no longer reject results. Preserve ±10 ms controls, true range-edge rejection, continuous beat, report-only behavior and both-pulse confirmation. Schedule using the full negative-advance bound; regression covers 180 ms after a 200–600 ms coarse bracket. No production playback changes.
+
 ## 0.7.01 — Compare standard audio and Web Audio (Safari Lab)
 
 - Default to the saved show engine, permit explicit Standard Audio or Web Audio without changing show settings, and label the user-confirmed output. Native HTML audio plays a local PCM beat file and uses its media timeline for the screen phase, with the normal iOS keepalive preference. Web Audio retains the existing player path. Native WAV grid/sign checks passed; media-clock precision, CarPlay routing and equivalence to show MP3 remain unverified. Report only, no show or Android playback changes.
