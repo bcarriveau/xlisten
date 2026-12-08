@@ -38,9 +38,14 @@ server {
     }
     # Safari research branch only: expose the static, client-side diagnostic and its scripts.
     # No status/debug/admin endpoints, upload routes, or general backend proxy.
-    location ~ ^/(safari-probe\.html|safari-probe\.js|safari-sinks\.js|safari-tap\.js)$ {
+    location ~ ^/(safari-probe\.html|safari-probe\.js|safari-sinks\.js|safari-tap\.js|safari-video\.html|safari-video\.js)$ {
         try_files $uri =404;
     }
+        location = /safari-video-test.mp4 {
+            root /opt/phonesync/www;
+            types { video/mp4 mp4; }
+            try_files $uri =404;
+        }
     # Audio served directly, not through the timing server. Flat audio files only.
     # Never follow symlinks or expose directory listings, admin files, or partial imports.
     location ~* "^/audio/([^./][^/]*\.(mp3|m4a|aac|ogg|wav|flac|oga|opus))$" {

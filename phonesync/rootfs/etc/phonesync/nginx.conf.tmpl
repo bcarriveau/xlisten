@@ -41,6 +41,11 @@ http {
             proxy_send_timeout 1h;
         }
 
+        location = /safari-video-test.mp4 {
+            root /opt/phonesync/www;
+            types { video/mp4 mp4; }
+            try_files $uri =404;
+        }
         # Player, status and audio (Range requests pass through untouched).
         location / {
             proxy_pass http://%%BACKEND%%;

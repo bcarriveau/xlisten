@@ -1,3 +1,7 @@
+## 0.6.91 — Mic-free Safari Video Timing Lab
+
+- Isolated native MP4 route A/B/A experiment: preloaded H.264/AAC clip, iPhone speaker → CarPlay → iPhone speaker, four-second settling then twelve-second foreground frame timestamp capture per route. Logs actual route confirmations, handoffs, frame/currentTime clock relationships, dropped callbacks and interruptions; no microphone, camera, WebAudio or applied latency. Generates synthetic clip at add-on build time using temporary ffmpeg dependency. Static lab page, script and exact MP4 allowed on research HTTPS listeners; admin/status restrictions retained. No production playback or calibration changes. On-device validation pending.
+
 ## 0.6.90 — Safari Lab accept automatic microphone selection
 
 - WAV capture accepts any automatically selected microphone (including CarPlay) for comparison, logs the actual label and tags all exported WAV filenames with the microphone name. Playback initialization, continuous capture, fixed-gain listening copy and vehicle-output confirmations remain unchanged. No forced microphone selection, timing measurement or calibration changes. Cellular allowlist from 0.6.89 retained. Hardware validation pending.
