@@ -1,3 +1,7 @@
+## 0.6.73 — Simplified reference test and Safari microphone routing (hardware verification pending)
+
+- Reference lab automatically fetches the current song and position, uses longer correlation windows, checks show epoch, and reports setup errors. iOS Web Audio calibration uses the Safari Lab plain microphone request and checks raw outputLatency before/open/after; no new auto-apply rules. Closed context probe readings are not marked valid.
+
 ## 0.6.72 — Independent acoustic reference lab (hardware verification pending)
 
 - Add second-device acoustic recorder with reference-only and Bluetooth-only windows, local song correlation, repeatability and gap checks, and copyable report. No timing changes are applied. Production calibration unchanged.
