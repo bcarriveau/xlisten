@@ -1,3 +1,7 @@
+## 0.6.92 — Mic-free Safari motion timing lab
+
+- Add an isolated DeviceMotion bass-envelope experiment: normal, muted, restored, +100 ms scheduled control and return, using the same coded 47/73/91 Hz pattern and WebAudio keepalive output. Logs raw axes, event/graph times, sample coverage and envelope lag, requires mute rejection, volume recovery and reversible added delay; no absolute latency or applied offset. Adds exact research-page/script public allowlist entries; no other routing or production calibration changes. Synthetic controls tested; physical Safari validation pending.
+
 ## 0.6.91 — Mic-free Safari Video Timing Lab
 
 - Isolated native MP4 route A/B/A experiment: preloaded H.264/AAC clip, iPhone speaker → CarPlay → iPhone speaker, four-second settling then twelve-second foreground frame timestamp capture per route. Logs actual route confirmations, handoffs, frame/currentTime clock relationships, dropped callbacks and interruptions; no microphone, camera, WebAudio or applied latency. Generates synthetic clip at add-on build time using temporary ffmpeg dependency. Static lab page, script and exact MP4 allowed on research HTTPS listeners; admin/status restrictions retained. No production playback or calibration changes. On-device validation pending.
