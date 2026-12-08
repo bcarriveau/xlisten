@@ -1,3 +1,7 @@
+## 0.6.84 — Safari Lab CarPlay route experiments
+
+- Test verified built-in microphone with auto, playback, or HTML audio output. HTML audio requires a separate play gesture and reports detection only, not latency. No automatic correction; existing sweep and production defaults unchanged. Physical validation pending.
+
 ## 0.6.83 — Safari Lab spoken TAP experiment
 
 - Optional simultaneous spoken TAP and screen touch, five attempts per phase, with acoustic peak diagnostics. Diagnostic only; no automatic adjustment. Existing sweep and Android behavior unchanged.

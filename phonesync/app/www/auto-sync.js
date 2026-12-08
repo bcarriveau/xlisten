@@ -77,11 +77,11 @@
   }
   // Safari: exact built-in input when exposed; auto-first permission probe otherwise.
   function isAppleBuiltInMic(label) { return /iphone|ipad|ipod|built[ -]?in|internal microphone/i.test(label||""); }
-  async function openSafariBuiltInMic(nav, extra) {
+  async function openSafariBuiltInMic(nav, extra, labSession = "play-and-record") {
     const md=nav.mediaDevices, history=[]; let stream=null;
     const enumerate=async()=>{try{return (await md.enumerateDevices()).filter(d=>d.kind==="audioinput");}catch(_){return [];}};
     const describe=t=>{const s=t.getSettings();return {label:t.label||"",sampleRate:s.sampleRate,echoCancellation:s.echoCancellation};};
-    const open=async id=>{setAudioSession("auto",nav);const audio=Object.assign({},MIC_BASE,extra||{},id?{deviceId:{exact:id}}:{});stream=await md.getUserMedia({audio});setAudioSession("play-and-record",nav);const t=stream.getAudioTracks()[0];if(!t)throw Error("No microphone track");history.push({request:id?"exact built-in":"default under auto",...describe(t)});return t;};
+    const open=async id=>{setAudioSession("auto",nav);const audio=Object.assign({},MIC_BASE,extra||{},id?{deviceId:{exact:id}}:{});stream=await md.getUserMedia({audio});setAudioSession(labSession,nav);const t=stream.getAudioTracks()[0];if(!t)throw Error("No microphone track");history.push({request:id?"exact built-in":"default under auto",...describe(t)});return t;};
     try {
       let devices=await enumerate(), target=devices.find(d=>d.deviceId&&isAppleBuiltInMic(d.label));
       let track=await open(target&&target.deviceId);devices=await enumerate();
