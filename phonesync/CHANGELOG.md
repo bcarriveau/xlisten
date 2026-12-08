@@ -1,3 +1,7 @@
+## 0.6.86 — Safari Lab continuous music correlation
+
+- Add an isolated CarPlay music experiment using the existing WebAudioPlayer keepalive route and original generated music WAV through its normal decode path. Test normal/muted/restored car stereo volume and a real +100 ms DelayNode control, then remove the delay. Report graph capture candidates only; no saved offset, FM/FPP changes, live markers or production calibration changes. Physical validation pending.
+
 ## 0.6.85 — Safari Lab CarPlay residual diagnostics
 
 - Add CarPlay residual test with extended capture, quiet/active energy and frequency samples, strict and exploratory correlation, plus a longer irregular coded-noise train. Diagnostic only.

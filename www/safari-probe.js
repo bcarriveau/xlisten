@@ -47,6 +47,7 @@ function residualRead(a,s,X){
  return {name:s.name,searchMs:[0,4000],checks,quiet:residualStats(a,s.start-1,s.start-.2),energy,note:"Exploratory peaks are not validated latency. Frequency bins are narrow-band samples, not a complete spectrum."};
 }
 async function run(deps,mode,report){
+ if(mode==="carplay-music")return runMusic(deps,report);
  const {ctx,nav,now,A,X}=deps, result={mode,ua:nav.userAgent,secure:deps.secure,features:{audioSession:!!nav.audioSession,outputLatency:"outputLatency" in ctx,outputTimestamp:typeof ctx.getOutputTimestamp==="function",worklet:!!ctx.audioWorklet,mainProcessor:deps.mainProcessor},phases:[],events:[],graphLoop:null,worker:null,mainCapture:null};
  let stream,rec,cap,source,workerPromise,listener,element,elementUrl,carrier,carrierGain;
  const residual=mode==="carplay-residual",continuous=mode==="builtin-continuous";
@@ -106,5 +107,81 @@ async function run(deps,mode,report){
  }
  return result;
 }
-const api={snapshot,timestampSummary,workerProbe,run};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.XLSafariProbe=api;
+function musicWav(seconds=120,fs=16000){
+ const n=seconds*fs,ab=new ArrayBuffer(44+n*2),v=new DataView(ab);
+ const str=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i));};
+ str(0,"RIFF");v.setUint32(4,ab.byteLength-8,true);str(8,"WAVE");str(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,fs,true);v.setUint32(28,fs*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,"data");v.setUint32(40,n*2,true);
+ let seed=193731,phase=0,bp=0,step=-1,hz=440,bass=110,accent=1;
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+ const scale=[0,2,3,5,7,9,10,12,14,15,17,19],beat=.23;
+ for(let i=0;i<n;i++){const t=i/fs,k=Math.floor(t/beat),u=t-k*beat;
+ if(k!==step){step=k;hz=261.626*Math.pow(2,scale[Math.floor(rand()*scale.length)]/12);bass=110*Math.pow(2,[0,3,5,7][Math.floor(rand()*4)]/12);accent=.45+.55*rand();}
+ phase=(phase+2*Math.PI*hz/fs)%(2*Math.PI);bp=(bp+2*Math.PI*bass/fs)%(2*Math.PI);
+ const env=Math.min(1,u/.012)*Math.min(1,(beat-u)/.025)*Math.exp(-u*4);
+ const x=env*accent*(.15*Math.sin(phase)+.065*Math.sin(2*phase)+.035*Math.sin(3*phase)+.025*Math.sin(5*phase))+.065*Math.sin(bp)*(.5+.5*env)+.055*Math.sin(2*Math.PI*(80*u-90*u*u))*Math.exp(-u*35);
+ v.setInt16(44+i*2,Math.round(x*32767),true);}
+ return ab;
+}
+function musicFeatures(pcm,fs,start,count){
+ const hop=Math.round(fs*.01),a=[280,650,1400,3000].map(f=>1-Math.exp(-2*Math.PI*f/fs)),lp=[0,0,0,0],out=[],rms=[];
+ for(let j=0;j<count;j++){const e=[0,0,0,0,0];let raw=0;
+ for(let i=0;i<hop;i++){const x=pcm[start+j*hop+i]||0;raw+=x*x;for(let k=0;k<4;k++)lp[k]+=a[k]*(x-lp[k]);const b=[lp[0],lp[1]-lp[0],lp[2]-lp[1],lp[3]-lp[2],x-lp[3]];for(let k=0;k<5;k++)e[k]+=b[k]*b[k];}
+ rms.push(Math.sqrt(raw/hop));out.push(e.map(v=>Math.log(Math.max(1e-12,v/hop))));}
+ return {out,rms,hop};
+}
+function musicMatch(ref,cap,fs,ri,ci,frames=350,maxShift=265){
+ const hop=Math.round(fs*.01),r=musicFeatures(ref,fs,ri,frames),c=musicFeatures(cap,fs,ci,frames+maxShift);
+ const stats=[];for(let k=0;k<5;k++){const mean=r.out.reduce((s,v)=>s+v[k],0)/frames,centered=r.out.map(v=>v[k]-mean);stats.push({centered,ss:centered.reduce((s,v)=>s+v*v,0)});}
+ const scores=[];for(let lag=0;lag<=maxShift;lag++){let total=0,bands=0;for(let k=0;k<5;k++){const {centered,ss}=stats[k];if(ss<frames*.03)continue;let sum=0,sq=0,dot=0;for(let i=0;i<frames;i++){const v=c.out[lag+i][k];sum+=v;sq+=v*v;dot+=centered[i]*v;}const variance=sq-sum*sum/frames;if(variance<frames*.03)continue;total+=dot/Math.sqrt(ss*variance);bands++;}scores.push(bands>=3?total/bands:-1);}
+ let best=0;for(let i=1;i<scores.length;i++)if(scores[i]>scores[best])best=i;
+ let other=-1;for(let i=0;i<scores.length;i++)if(Math.abs(i-best)>8)other=Math.max(other,scores[i]);
+ const rms=a=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length),score=scores[best],margin=score-other;
+ return {shiftSamples:best*hop,score,margin,runnerUp:other,matched:score>=.55&&margin>=.07&&best>0&&best<maxShift,referenceRms:rms(r.rms),captureRms:rms(c.rms.slice(best,best+frames)),resolutionMs:hop/fs*1000};
+}
+async function runMusic(deps,report){
+ const {ctx,nav,now,A}=deps,result={mode:"carplay-music",build:"0.6.86",applied:false,absoluteLatencyMs:null,options:deps.options,phases:[],events:[],stages:[],samples:[],notes:"Original synthetic music WAV through actual WebAudioPlayer keepalive route. Diagnostic DelayNode on music only. Graph capture lag includes unknown input delay; no offset applied."};
+ let player,stream,rec,delay,url,timer,listener,track;
+ const phase=label=>{result.phases.push({label,...snapshot(ctx,nav,now)});report(result,label);};
+ const session=type=>{try{if(nav.audioSession)nav.audioSession.type=type;}catch(e){result.events.push({sessionError:String(e)});}};
+ const waitGraph=async target=>{const deadline=now()+Math.max(10000,(target-ctx.currentTime)*1000+7000);while(ctx.currentTime<target){if(now()>deadline||ctx.state==="closed")throw Error("Audio graph did not advance");await deps.wait(50);}};
+ try{
+ listener=()=>result.events.push({devicechange:now(),ctx:ctx.currentTime});nav.mediaDevices.addEventListener("devicechange",listener);
+ session("playback");player=new root.WebAudioPlayer({ctx,el:new Audio(),route:"keepalive",keepaliveLevel:12});
+ await player.unlock();await ctx.resume();delay=ctx.createDelay(.5);delay.delayTime.value=0;delay.connect(ctx.destination);player._out=delay;
+ url=URL.createObjectURL(new Blob([musicWav()],{type:"audio/wav"}));phase("Decoding calibration music");player.src=url;
+ const deadline=now()+15000;while(player.readyState<4){if(now()>deadline||player.error)throw Error(player.error||"Music decode timeout");await deps.wait(50);}
+ await player.play();const seg=player._segs[0],ref=player._buf.getChannelData(0);if(!seg||seg.rate!==1)throw Error("Missing player schedule");
+ result.schedule={contextStart:seg.t,sourceOffset:seg.pos,rate:seg.rate,duration:player.duration,format:"generated WAV",keepalive:true};
+ timer=setInterval(()=>{if(result.samples.length<1800)result.samples.push(snapshot(ctx,nav,now));},100);
+ await waitGraph(seg.t+1.5);phase("Music playing before microphone");
+ session("auto");const mic=await A.getMic({},false);stream=mic.stream;track=stream.getAudioTracks()[0];if(!track)throw Error("No microphone");
+ result.microphoneLabel=track.label||"";result.granted=track.getSettings();delete result.granted.deviceId;delete result.granted.groupId;
+ for(const event of ["mute","unmute","ended"])track.addEventListener(event,()=>result.events.push({trackEvent:event,atMs:now(),ctx:ctx.currentTime}));
+ rec=await A.startRecorder(ctx,stream);result.recorder=rec.kind;
+ await waitGraph(ctx.currentTime+.6);phase("Microphone active — verify music is still in car");
+ const steps=[["normal",0,"Car stereo at comfortable volume — tap when ready"],["muted",0,"Mute the CAR stereo (not the phone) — tap when ready"],["restored",0,"Restore the original car volume — tap when ready"],["plus100",100,"Keep volume unchanged — tap for +100 ms control"],["return",0,"Keep volume unchanged — tap to remove +100 ms"]];
+ const fs=ctx.sampleRate,hop=Math.round(fs*.01),frames=350,maxShift=265,pre=.15;
+ for(const [name,ms,label] of steps){
+ phase(label);await deps.gesture(()=>Promise.resolve(),label);
+ if(ctx.state!=="running"||track.readyState!=="live"||track.muted)throw Error("Audio context or microphone interrupted");
+ if(player._segs[0]!==seg||player.paused||player._rate!==1)throw Error("Player schedule changed");
+ delay.delayTime.setValueAtTime(ms/1000,ctx.currentTime);
+ const t=ctx.currentTime+.65,from=t-pre,to=from+(frames+maxShift)*hop/fs;
+ if(to-seg.t+seg.pos>player.duration-1)throw Error("Calibration track ran out; rerun and tap prompts promptly");
+ phase("Recording "+name+" — keep stereo setting unchanged");await waitGraph(to+.45);await deps.wait(250);
+ const chunks=rec.chunks.filter(c=>c.t+c.d.length/fs>=from-.15&&c.t<=to+.15),cap=A.assemble({chunks,fs}),ri=Math.round((seg.pos+t-seg.t)*fs),ci=Math.round((from-cap.t0)*fs);
+ const good=ci>=0&&ci+(frames+maxShift)*hop<=cap.samples.length&&ri>=0&&ri+frames*hop<=ref.length&&cap.gaps===0&&cap.overlaps===0;
+ const stage={name,insertedDelayMs:ms,referenceCtx:t,captureStartCtx:cap.t0,gaps:cap.gaps,maxGapMs:cap.maxGapMs,overlaps:cap.overlaps,coverage:good,output:snapshot(ctx,nav,now)};
+ if(good){const match=musicMatch(ref,cap.samples,fs,ri,ci,frames,maxShift);stage.match=match;stage.candidateLagMs=(cap.t0+(ci+match.shiftSamples)/fs-t)*1000;stage.detected=match.matched;}else stage.detected=false;
+ result.stages.push(stage);rec.chunks=rec.chunks.filter(c=>c.t>=to);phase(name+" captured");
+ }
+ const [a,m,b,c,d]=result.stages,stable=[a,b,c,d].every(s=>s.detected),db=(x,y)=>20*Math.log10(Math.max(1e-12,x)/Math.max(1e-12,y));
+ result.controls={allUnmutedDetected:stable,mutedDetected:m.detected,muteDropDb:a.match&&b.match&&m.match?db(Math.min(a.match.captureRms,b.match.captureRms),m.match.captureRms):null,restoreDeltaMs:stable?b.candidateLagMs-a.candidateLagMs:null,addedDeltaMs:stable?c.candidateLagMs-b.candidateLagMs:null,returnDeltaMs:stable?d.candidateLagMs-b.candidateLagMs:null};
+ const k=result.controls;result.relativeControlPassed=stable&&m.coverage&&!m.detected&&k.muteDropDb>=12&&Math.abs(k.restoreDeltaMs)<=20&&Math.abs(k.addedDeltaMs-100)<=20&&Math.abs(k.returnDeltaMs)<=20&&!result.events.some(e=>e.ctx>=a.referenceCtx);
+ result.status=result.relativeControlPassed?"Candidate relative detection passed; confirm physical route and post-mic playback separately":"Not validated; inspect per-stage detections and controls";
+ }catch(e){result.error=String(e);result.status="Incomplete; no timing changed";}
+ finally{if(rec)try{rec.stop();}catch(_){}A.stopMicStream(stream);session("playback");if(player)try{player.release();}catch(_){}if(delay)try{delay.disconnect();}catch(_){}if(url)URL.revokeObjectURL(url);if(listener)nav.mediaDevices.removeEventListener("devicechange",listener);clearInterval(timer);try{if(ctx.state!=="closed")await ctx.close();}catch(_){}phase("Finished — no timing changed");}
+ return result;
+}
+const api={snapshot,timestampSummary,workerProbe,run,runMusic,musicMatch,musicWav};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.XLSafariProbe=api;
 })(typeof self!=="undefined"?self:this);
