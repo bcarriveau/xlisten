@@ -1,4 +1,24 @@
 /* Safari Lab only. No show sync, calibration writes, capture or sensor access. */
+function sample(t,length=.085){
+  const env=Math.min(1,t/.002)*Math.exp(-t/.017)*Math.min(1,Math.max(0,(length-t)/.005));
+  return .25*env*(.65*Math.sin(2*Math.PI*155*t)+.35*Math.sin(2*Math.PI*880*t));
+}
+function nativeBeatAfter(now,advanceMs,period=1.8){
+  // First beat at 1.8 s, then an exact grid. Both beat and flash must be future.
+  const lead=.40+Math.max(0,-advanceMs/1000);
+  return Math.max(1,Math.ceil((now+lead)/period))*period;
+}
+function makeBeatWav(seconds=180,fs=24000,period=1.8){
+  const n=Math.round(seconds*fs),b=new ArrayBuffer(44+n*2),d=new DataView(b);
+  function str(at,s){for(let i=0;i<s.length;i++)d.setUint8(at+i,s.charCodeAt(i));}
+  str(0,"RIFF");d.setUint32(4,36+n*2,true);str(8,"WAVE");str(12,"fmt ");
+  d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);
+  d.setUint32(24,fs,true);d.setUint32(28,fs*2,true);d.setUint16(32,2,true);d.setUint16(34,16,true);
+  str(36,"data");d.setUint32(40,n*2,true);
+  const stride=Math.round(period*fs),len=Math.ceil(.085*fs);
+  for(let at=stride;at+len<=n;at+=stride)for(let i=0;i<len;i++)d.setInt16(44+2*(at+i),Math.round(sample(i/fs)*32767),true);
+  return b;
+}
 function flashBeatCore(){
   const initial=()=>({lo:-200,hi:1400,round:0});
   function pair(s,flip=false){
@@ -28,14 +48,14 @@ function flashBeatCore(){
     if(settled<2||!Number.isFinite(ms)||ms<=s.lo||ms>=s.hi)return null;
     return ms;
   }
-  return {initial,pair,vote,schedule,period,step,fineReady,clamp,finePulse,fineResult};
+  return {initial,pair,vote,schedule,period,step,fineReady,clamp,finePulse,fineResult,sample,nativeBeatAfter,makeBeatWav};
 }
 if(typeof module!=="undefined"&&module.exports)module.exports=flashBeatCore();
 else (function flashBeatPage(core){
   "use strict";
   const $=id=>document.getElementById(id);
-  const build="0.7.00";
-  let ctx=null,player=null,el=null,priorSession=null,sources=[],buffer=null;
+  const build="0.7.01";
+  let ctx=null,player=null,el=null,priorSession=null,sources=[],buffer=null,ka=null,mediaUrl=null,kaUrl=null,native=false;
   let state=core.initial(),current=null,log=null,busy=false,session=0,active=false,fine=null,raf=0;
   const get=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};
   const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
@@ -46,7 +66,7 @@ else (function flashBeatPage(core){
     $("coarse").hidden=!!fine;
     $("fine").hidden=!fine;
     $("start").disabled=active||!$("car").checked;
-    $("car").disabled=active;
+    $("car").disabled=active;$("engine").disabled=active;$("output").disabled=active;
     for(const id of ["a","b","same","replay","neither"])$(id).disabled=!active||!!fine||busy||!current||!current.played;
     if(fine)renderFine();
     $("stop").disabled=!active;
@@ -59,6 +79,8 @@ else (function flashBeatPage(core){
   }
   function close(){
     cancelAnimationFrame(raf);raf=0;clearSources();$("marker").classList.remove("lit");$("option").textContent="—";
+    if(native){for(const a of [el,ka])if(a)try{a.pause();a.removeAttribute('src');a.load();}catch(_){}if(mediaUrl)URL.revokeObjectURL(mediaUrl);if(kaUrl)URL.revokeObjectURL(kaUrl);}
+    ka=null;mediaUrl=null;kaUrl=null;
     if(player)try{player.release();}catch(_){}
     else if(ctx)try{ctx.close().catch(()=>{});}catch(_){}
     if(navigator.audioSession&&priorSession!=null)try{navigator.audioSession.type=priorSession;}catch(_){}
@@ -69,11 +91,11 @@ else (function flashBeatPage(core){
     if(log){
       log.status=reason;log.bracketMs=[state.lo,state.hi];
       log.suggestedAdvanceMs=completed&&fine?core.fineResult(state,fine.ms,fine.settled):null;
-      if(fine)log.fine={startMs:fine.startMs,selectedMs:fine.ms,stepMs:core.step,periodMs:core.period*1000,settledPulses:fine.settled,adjustments:fine.adjustments,pulseCount:fine.count,maxFlashFrameLateMs:fine.maxLate,maxGraphWallDeviationMs:fine.maxClock};
+      if(fine)log.fine={startMs:fine.startMs,selectedMs:fine.ms,stepMs:core.step,periodMs:core.period*1000,settledPulses:fine.settled,adjustments:fine.adjustments,pulseCount:fine.count,maxFlashFrameLateMs:fine.maxLate,...(native?{maxMediaWallDeviationMs:fine.maxClock}:{maxGraphWallDeviationMs:fine.maxClock})};
       if(current&&!current.voted)log.unfinishedRound={A:current.A,B:current.B,plays:current.plays};
       const n=log.suggestedAdvanceMs;
       if(n!==null){
-        $("result").textContent=(n>=0?"+":"")+n+" ms suggested graph audio advance (report only)";
+        $("result").textContent=(n>=0?"+":"")+n+" ms suggested "+(native?"media-clock":"graph")+" audio advance (report only)";
         status("Finished. Copy the log. Nothing was applied.");
       }else{
         $("result").textContent="No reliable suggestion — "+reason;
@@ -86,22 +108,24 @@ else (function flashBeatPage(core){
     const b=c.createBuffer(1,Math.ceil(c.sampleRate*.085),c.sampleRate),d=b.getChannelData(0);
     for(let i=0;i<d.length;i++){
       const t=i/c.sampleRate;
-      const env=Math.min(1,t/.002)*Math.exp(-t/.017)*Math.min(1,(d.length-i)/(c.sampleRate*.005));
-      d[i]=.25*env*(.65*Math.sin(2*Math.PI*155*t)+.35*Math.sin(2*Math.PI*880*t));
+      d[i]=core.sample(t,d.length/c.sampleRate);
     }
     return b;
   }
   function check(id){
     if(!active||id!==session)throw Error("Stopped");
-    if(document.hidden||!ctx||ctx.state!=="running"||el.paused)throw Error("Playback or screen interrupted; restart");
+    if(document.hidden||!el||el.paused||el.ended||(native?(el.seeking||el.readyState<2||el.playbackRate!==1):(!ctx||ctx.state!=="running")))throw Error("Playback or screen interrupted; restart");
+    if(native&&ka&&ka.paused)throw Error("Standard audio keepalive interrupted; restart");
     if(navigator.audioSession&&navigator.audioSession.type!=="playback")throw Error("Audio session changed; restart");
   }
   async function playOption(label,ms,id){
     check(id);$("option").textContent=label;
-    const c=ctx,t=core.schedule(c.currentTime,ms);
+    const c=native?el:ctx;
+    const first=native?core.nativeBeatAfter(c.currentTime,ms):null;
+    const t=native?{beats:[first,first+core.period],flashes:[first+ms/1000,first+core.period+ms/1000],end:Math.max(first+core.period+1.5,first+core.period+ms/1000+.12)+.12}:core.schedule(c.currentTime,ms);
     const originCtx=c.currentTime,originWall=performance.now();
     const errors=[];
-    for(const at of t.beats){
+    if(!native)for(const at of t.beats){
       const n=c.createBufferSource();n.buffer=buffer;n.connect(player.outputNode());sources.push(n);n.start(at);
     }
     let next=0,litUntil=-1,maxClockError=0;
@@ -128,13 +152,13 @@ else (function flashBeatPage(core){
       requestAnimationFrame(frame);
     });
     clearSources();$("marker").classList.remove("lit");
-    return {option:label,flashFrameLateMs:errors,maxGraphWallDeviationMs:Math.round(maxClockError)};
+    return {option:label,flashFrameLateMs:errors,...(native?{maxMediaWallDeviationMs:Math.round(maxClockError)}:{maxGraphWallDeviationMs:Math.round(maxClockError)})};
   }
   async function playPair(){
     if(!active||busy)return;
     const id=session,p=current;
     busy=true;p.played=false;render();
-    status("Watch the marker and listen. A, then B.");
+    status(native?"The beat keeps playing. Compare the two flashes during A and B; ignore beats without flashes.":"Watch the marker and listen. A, then B.");
     const attempt=[];
     try{
       attempt.push(await playOption("A",p.A,id));
@@ -166,13 +190,13 @@ else (function flashBeatPage(core){
     renderFine();
   }
   function startFine(){
-    const id=session,c=ctx,ms=core.clamp(state,(state.lo+state.hi)/2);
+    const id=session,c=native?el:ctx,ms=core.clamp(state,(state.lo+state.hi)/2);
     const f=fine={ms,startMs:ms,revision:0,settled:0,adjustments:0,count:0,maxLate:0,maxClock:0};
     busy=false;clearSources();$("option").textContent="Fine tune";render();
     status("Keep watching and listening. Tap − or + (10 ms), or move the slider. Confirm when the beat and flash match.");
     // Latch each adjustment before scheduling its cycle; never skip or restart audio.
     const look=.25+Math.max(0,-state.lo/1000);
-    let nextBeat=c.currentTime+look+.12,queue=[],litUntil=-1;
+    let nextBeat=native?core.nativeBeatAfter(c.currentTime,state.lo):c.currentTime+look+.12,queue=[],litUntil=-1;
     let clockCtx=c.currentTime,clockWall=performance.now();
     function frame(){
       try{
@@ -185,9 +209,12 @@ else (function flashBeatPage(core){
           const pulse=core.finePulse(nextBeat,f.ms);
           if(nextBeat-now<.06||pulse.flash-now<.06)throw Error("Beat scheduling interrupted; restart");
           pulse.revision=f.revision;pulse.flashed=false;
-          const n=c.createBufferSource();n.buffer=buffer;n.connect(player.outputNode());sources.push(n);
-          n.onended=()=>{sources=sources.filter(x=>x!==n);try{n.disconnect();}catch(_){}};
-          n.start(pulse.beat);queue.push(pulse);nextBeat+=core.period;
+          if(!native){
+            const n=c.createBufferSource();n.buffer=buffer;n.connect(player.outputNode());sources.push(n);
+            n.onended=()=>{sources=sources.filter(x=>x!==n);try{n.disconnect();}catch(_){}};
+            n.start(pulse.beat);
+          }
+          queue.push(pulse);nextBeat+=core.period;
         }
         for(const p of queue){
           if(!p.flashed&&now>=p.flash){
@@ -223,6 +250,7 @@ else (function flashBeatPage(core){
     // Lab explicitly exercises the existing WebAudioPlayer even when the normal page
     // has no saved engine. Report the mismatch; never change the normal player setting.
     const showEngine=requestedShowEngine();
+    native=$("engine").value==="element";
     const route=get("phonesync.route")==="stream"?"stream":"keepalive";
     const storedHint=get("phonesync.latency");
     const hint=/^(interactive|balanced|playback)$/.test(storedHint||"")?storedHint:"playback";
@@ -230,15 +258,39 @@ else (function flashBeatPage(core){
     const streamMs=parseInt(get("phonesync.streamMs")||"40",10);
     state=core.initial();current=null;fine=null;active=true;busy=true;const id=++session;
     log={build,mode:"flash-beat-ab",applied:false,absoluteLatencyMs:null,suggestedAdvanceMs:null,
-      sign:"positive = graph beat earlier than flash; not a verified total or a residual offset",
-      routeConfirmation:"CarPlay selected by user; actual physical output not independently verified",
-      engine:"webaudio/"+route,engineBuild:typeof WebAudioPlayer==="undefined"?null:WebAudioPlayer.build,requestedLatencyHint:hint,
-      savedShowEngine:showEngine,showEngineMatches:showEngine==="webaudio",iosDetected:isIOS,
+      sign:"positive = scheduled beat earlier than flash; not a verified total or a residual offset",
+      routeConfirmation:$("output").value+" selected by user; actual physical output not independently verified",
+      engine:native?"element":"webaudio/"+route,engineBuild:native?null:(typeof WebAudioPlayer==="undefined"?null:WebAudioPlayer.build),requestedLatencyHint:native?null:hint,
+      savedShowEngine:showEngine,showEngineMatches:native?showEngine!=="webaudio":showEngine==="webaudio",iosDetected:isIOS,
       userAgent:navigator.userAgent,votes:[],status:"running"};
-    $("result").textContent="";status("Opening the Web Audio show path…");render();
+    $("result").textContent="";status(native?"Opening the standard HTML audio path…":"Opening the Web Audio show path…");render();
     try{
       priorSession=navigator.audioSession?.type;
       if(navigator.audioSession)navigator.audioSession.type="playback";
+
+      if(native){
+        // Real HTMLAudioElement playback, never connected to an AudioContext.
+        // WAV is generated locally; its currentTime is the nominal media timeline.
+        el=new Audio();el.preload="auto";el.setAttribute("playsinline","");
+        el.preservesPitch=false;el.webkitPreservesPitch=false;el.mozPreservesPitch=false;
+        mediaUrl=URL.createObjectURL(new Blob([core.makeBeatWav()],{type:"audio/wav"}));
+        el.src=mediaUrl;
+        const pref=get("phonesync.ka");
+        let keepalive=Promise.resolve();
+        if(pref==="1"||(isIOS&&pref!=="0")){
+          ka=new Audio();ka.loop=true;ka.setAttribute("playsinline","");
+          kaUrl=keepaliveWavUrl(level);ka.src=kaUrl;
+          keepalive=ka.play();
+        }
+        const play=el.play();
+        let timer;
+        try{await Promise.race([Promise.all([play,keepalive]),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Standard audio startup timed out")),5000);})]);}finally{clearTimeout(timer);}
+        await new Promise(r=>setTimeout(r,500));if(id!==session)return;
+        check(id);
+        log.startup={elementPaused:el.paused,readyState:el.readyState,sessionType:navigator.audioSession?.type||null,keepalive:!!ka};
+        log.browserOutputLatencyMs=null;log.media={format:"PCM WAV",sampleRate:24000,periodMs:1800,clock:"HTMLMediaElement.currentTime",durationSec:180,source:"local generated beat; not show MP3"};
+        busy=false;nextPair();return;
+      }
       const C=window.AudioContext||window.webkitAudioContext;
       if(!C)throw Error("Web Audio unavailable");
       if(typeof WebAudioPlayer!=="function")throw Error("Show audio engine script did not load. Refresh the page.");
@@ -279,7 +331,9 @@ else (function flashBeatPage(core){
   };
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&active)finish("Screen hidden; interrupted");});
   window.addEventListener("pagehide",()=>{if(active)finish("Page closed; interrupted");});
-  status("Ready — check CarPlay and tap Start. "+(requestedShowEngine()==="webaudio"?"Saved Web Audio player matched.":"Lab uses Web Audio; normal player is not saved as Web Audio on this origin."));
+  $("engine").value=requestedShowEngine()==="webaudio"?"webaudio":"element";
+  $("engine").onchange=()=>status("Ready — selected "+($("engine").value==="element"?"Standard Audio":"Web Audio")+". No show settings changed.");
+  status("Ready — select output, confirm route and tap Start. Default matches the saved show engine.");
   render();
   window.__xlFlashBeatReady=true;
 })(flashBeatCore());

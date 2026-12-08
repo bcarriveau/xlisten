@@ -30,3 +30,24 @@ function tests(c){
  return "Coarse/equal transition, fine clamp, cadence, signed phase, settled and boundary gates passed";
 }
 console.log(tests(require("../www/safari-flash-beat.js")));
+
+function nativeTests(c){
+ const a=(v,m)=>{if(!v)throw Error(m);};
+ for(const now of [0,1.7,2,17.5,89.9])for(const ms of [-200,0,100,1400]){
+   const t=c.nativeBeatAfter(now,ms),p=c.finePulse(t,ms);
+   a(t-now>=.399999&&p.flash-now>=.399999,"native future lead");
+   a(Math.abs(t/c.period-Math.round(t/c.period))<1e-8,"grid");
+   a(Math.abs((p.flash-t)*1000-ms)<1e-8,"native sign");
+ }
+ const b=c.makeBeatWav(6,24000),d=new DataView(b);
+ a(d.getUint32(40,true)===6*24000*2,"PCM size");
+ a(d.getUint32(24,true)===24000,"rate");
+ a(d.getInt16(44+2*100,true)===0,"silent lead");
+ for(const beat of [1.8,3.6,5.4]){
+   const i=Math.round(beat*24000);
+   a(d.getInt16(44+2*(i+30),true)!==0,"beat on exact grid");
+   a(d.getInt16(44+2*(i+3000),true)===0,"silence between beats");
+ }
+ return "Native WAV grid, future visual scheduling and phase sign passed";
+}
+console.log(nativeTests(require("../www/safari-flash-beat.js")));

@@ -1,3 +1,7 @@
+## 0.7.01 — Compare standard audio and Web Audio (Safari Lab)
+
+- Default to the saved show engine, permit explicit Standard Audio or Web Audio without changing show settings, and label the user-confirmed output. Native HTML audio plays a local PCM beat file and uses its media timeline for the screen phase, with the normal iOS keepalive preference. Web Audio retains the existing player path. Native WAV grid/sign checks passed; media-clock precision, CarPlay routing and equivalence to show MP3 remain unverified. Report only, no show or Android playback changes.
+
 ## 0.7.00 — Flash + Beat live fine tuning (Safari Lab only)
 
 - Two coarse blind A/B choices, or Both close, open a continuous fixed-cadence beat and live phase slider with ±10 ms buttons. Keep audio scheduling on the existing WebAudioPlayer output, shift the visual reference equivalently, and latch changes per beat. Confirm only after two unchanged pulses; reject edge and inconclusive results. Report only; no show calibration, sensor capture or Android playback changes. Synthetic core checks passed; physical CarPlay verification pending.
