@@ -1,3 +1,7 @@
+## 0.6.96 — Enhanced multi-channel motion research
+
+- Add selectable enhanced quick diagnostic: analyze individual and combined axes of linear acceleration, gravity-inclusive acceleration and rotation simultaneously; rank candidate frequency/channel pairs and hold the chosen channel fixed during independent timing controls. Phone-only enhanced single-tone amplitude 0.35 (previous 0.12), CarPlay amplitude unchanged. Exploratory 3 dB discovery and separately labeled weak evidence; original strict 6 dB timing gate remains. Log DOM event/handler/graph timestamp statistics without treating DOM timestamps as native measurement timestamps. Preserve legacy quick and long fallback modes; no applied offsets or production calibration changes. Hardware validation pending.
+
 ## 0.6.95 — Short motion diagnostics (experimental)
 
 - Add quick eight-band frequency discovery and independent four-stage motion timing validation, early rejection, and a brief gross-motion check. Keep original long CarPlay and A/B/A modes; no microphone, production calibration, Android behavior, or applied offsets. Targets ~19 and ~27 seconds excluding setup; hardware validation pending.

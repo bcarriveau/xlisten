@@ -102,6 +102,46 @@ function quickControls(stages){
  return {passed,valid,detected,mutedRejected,dropsDb:drops,addedDifferenceMs:added,returnDifferenceMs:returned,correctedCandidateLagsMs:corrected,combinedCandidateMs:passed?corrected[1]:null,warning};
 }
 
+const CHANNELS=[["a-all","a",null,"Linear acceleration combined"],["a-x","a",0,"Linear X"],["a-y","a",1,"Linear Y"],["a-z","a",2,"Linear Z"],["g-all","g",null,"Gravity-inclusive combined"],["g-x","g",0,"Gravity-inclusive X"],["g-y","g",1,"Gravity-inclusive Y"],["g-z","g",2,"Gravity-inclusive Z"],["r-all","rotation",null,"Gyroscope combined"],["r-alpha","rotation",0,"Gyroscope alpha"],["r-beta","rotation",1,"Gyroscope beta"],["r-gamma","rotation",2,"Gyroscope gamma"]];
+function projectChannel(input,id){
+ const spec=CHANNELS.find(c=>c[0]===id);if(!spec)return [];
+ const [,key,axis]=spec;
+ return input.map(r=>{const v=r[key];const a=axis===null?(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)?v:null):(Number.isFinite(v?.[axis])?[v[axis],0,0]:null);return {...r,a,g:null};});
+}
+function timestampSummary(input){
+ const stats=values=>{const v=values.filter(Number.isFinite).sort((a,b)=>a-b);return v.length?{n:v.length,p05:v[Math.floor(.05*(v.length-1))],median:v[Math.floor(.5*(v.length-1))],p95:v[Math.floor(.95*(v.length-1))]}:null;};
+ const ages=input.map(r=>Number.isFinite(r.eventTime)&&Number.isFinite(r.perf)&&Math.abs(r.perf-r.eventTime)<10000?r.perf-r.eventTime:null);
+ const eventSteps=input.slice(1).map((r,i)=>Number.isFinite(r.eventTime)&&Number.isFinite(input[i].eventTime)?r.eventTime-input[i].eventTime:null);
+ const handlerSteps=input.slice(1).map((r,i)=>r.perf-input[i].perf);
+ const graphSteps=input.slice(1).map((r,i)=>1000*(r.t-input[i].t));
+ return {eventToHandlerMs:stats(ages),eventStepMs:stats(eventSteps),handlerStepMs:stats(handlerSteps),graphStepMs:stats(graphSteps),reportedIntervalMs:stats(input.map(r=>r.interval)),warning:"DOM event timestamp is not a verified native sensor measurement timestamp. No absolute sensor latency inferred."};
+}
+function channelBackground(input){
+ return CHANNELS.map(([id])=>{const projected=projectChannel(input,id);const {points,...quality}=quickEnergy(projected);return {id,...quality,rms:quickRms(points.slice(5))};});
+}
+function discoverChannels(input,base,backgrounds){
+ const results=[];
+ for(const b of backgrounds){
+  if(!b.valid||!Number.isFinite(b.rms))continue;
+  const result=discoverBands(projectChannel(input,b.id),base,b);
+  if(!result.valid)continue;
+  for(const band of result.bands){if(!Number.isFinite(band.contrastDb))continue;results.push({band:band.index,frequenciesHz:band.frequenciesHz,channel:b.id,contrastDb:band.contrastDb,lagMs:band.lagMs,provisional:band.contrastDb>=3&&band.lagMs>0&&band.lagMs<800,strong:band.provisional});}
+ }
+ const ranked=results.sort((a,b)=>b.contrastDb-a.contrastDb),candidates=ranked.filter(r=>r.provisional);
+ return {valid:ranked.length>0,channelsTested:new Set(ranked.map(r=>r.channel)).size,comparisons:ranked.length,candidates:candidates.slice(0,8),bestByBand:QUICK_BANDS.map((_,i)=>ranked.filter(x=>x.band===i).slice(0,3)),selected:candidates[0]??null,warning:"3 dB is an exploratory discovery threshold only; selection across channels/frequencies/lags can find chance peaks. Fixed channel and independent four-stage validation required."};
+}
+function enhancedAnalysis(input,base,channel){
+ const a=analyze(projectChannel(input,channel),base,QUICK_PATTERN,QUICK_SLOT,{minSamples:Math.ceil((QUICK_PATTERN.length*QUICK_SLOT+1.7)*25*.85)});
+ return {...a,source:channel,strictDetected:a.detected};
+}
+function enhancedControls(stages){
+ const strict=quickControls(stages);
+ if(stages.length!==4)return strict;
+ const [n,m,p,z]=stages.map(x=>x.analysis);
+ const strongCorrelation=[n,p,z].every(a=>a.detected&&a.score>=.60&&a.margin>=.15);
+ const weakEvidence=!strict.passed&&strict.valid&&strict.detected&&strict.mutedRejected&&strongCorrelation&&strict.dropsDb.every(d=>Number.isFinite(d)&&d>=3)&&Math.abs(strict.addedDifferenceMs-100)<=35&&Math.abs(strict.returnDifferenceMs)<=40&&strict.correctedCandidateLagsMs[2]-strict.correctedCandidateLagsMs[0]<=40;
+ return {...strict,weakEvidence,weakCombinedCandidateMs:weakEvidence?strict.correctedCandidateLagsMs[1]:null,weakEvidenceWarning:"Exploratory only; 3–6 dB evidence never passes the original 6 dB control gate or applies an offset."};
+}
 const $=id=>document.getElementById(id),start=$("start"),next=$("next"),stop=$("stop"),status=$("status"),report=$("report");
 const plans=[{"name":"normal","delay":0,"gain":1},{"name":"muted","delay":0,"gain":0},{"name":"restored","delay":0,"gain":1},{"name":"plus100","delay":0.1,"gain":1},{"name":"return","delay":0,"gain":1}];
 const modeSelect=$("mode");
@@ -160,9 +200,12 @@ async function beginGroup(mine,prompt){
  if(navigator.wakeLock?.request){try{const lock=await navigator.wakeLock.request("screen");if(!active||mine!==token){await lock.release();return false;}wakeLock=lock;data.wakeLock="acquired";}catch(e){if(!active||mine!==token)return false;data.wakeLock=String(e);}}
  return runAll(mine);
 }
-const quickRoute=$("quick-route"),quickBand=$("quick-band");
+const quickRoute=$("quick-route"),quickBand=$("quick-band"),quickProfile=$("quick-profile"),quickChannel=$("quick-channel");
+let lastDiscovery=null;
+const enhanced=()=>quickProfile.value==="enhanced";
 const isQuick=()=>modeSelect.value==="discover"||modeSelect.value==="quick";
-function updateQuickUI(){ $("quick-options").hidden=!isQuick();quickBand.disabled=active||modeSelect.value!=="quick";quickRoute.disabled=active; }
+function updateQuickUI(){ $("quick-options").hidden=!isQuick();quickBand.disabled=active||modeSelect.value!=="quick";quickRoute.disabled=active;quickProfile.disabled=active;quickChannel.disabled=active||modeSelect.value!=="quick"||!enhanced(); }
+quickProfile.addEventListener("change",updateQuickUI);
 modeSelect.addEventListener("change",updateQuickUI);updateQuickUI();
 function quickBuffer(discovery,band){
  const fs=ctx.sampleRate,duration=discovery?QUICK_BANDS.length*DISC_BLOCK:QUICK_PATTERN.length*QUICK_SLOT;
@@ -172,8 +215,9 @@ function quickBuffer(discovery,band){
   const pulse=discovery?DISC_PULSES.find(([a,z])=>u>=a&&u<z):(QUICK_PATTERN[k]?[0,QUICK_SLOT]:null);
   if(!pulse)continue;const freqs=discovery?QUICK_BANDS[k]:QUICK_BANDS[band];
   const env=Math.max(0,Math.min(1,(u-pulse[0])/.02,(pulse[1]-u)/.02));
-  // Never exceed the original lab's summed peak amplitude; single tones use less.
-  d[i]=env*freqs.reduce((s,f,j)=>s+Math.sin(2*Math.PI*f*t)*(freqs.length===3?[.075,.075,.05][j]:.12),0);
+  // Higher single-tone amplitude only on the explicitly selected phone enhanced profile.
+  const peak=enhanced()&&currentRoute==="phone"?.35:.12;
+  d[i]=env*freqs.reduce((s,f,j)=>s+Math.sin(2*Math.PI*f*t)*(freqs.length===3?[.075,.075,.05][j]:peak),0);
  }return b;
 }
 function quickCheck(mine,eventAt){if(!active||mine!==token)return false;if(ctx.state!=="running"||document.hidden||data.events.length!==eventAt)throw Error("Audio or page interrupted — no timing applied");return true;}
@@ -189,9 +233,9 @@ async function quickStage(mine,eventAt,name,delay,gain,discovery,band){
  return {base,captured};
 }
 async function runQuick(){
- if(active)return;active=true;token++;const mine=token,discovery=modeSelect.value==="discover",band=Number(quickBand.value);
+ if(active)return;active=true;token++;const mine=token,discovery=modeSelect.value==="discover",band=Number(quickBand.value),multi=enhanced(),channel=quickChannel.value;
  currentRoute=quickRoute.value;phase=0;raw=[];rows=[];collect=false;start.disabled=true;modeSelect.disabled=true;stop.hidden=false;updateQuickUI();
- data={build:"0.6.95",mode:discovery?"motion-frequency-discovery":"motion-quick-timing",automatic:true,applied:false,absoluteLatencyMs:null,route:currentRoute,routeConfirmation:"user selected before Start; not independently verified",userAgent:navigator.userAgent,events:[],eventCount:0,stages:[],frequencyBandsHz:QUICK_BANDS,frequenciesHz:discovery?null:QUICK_BANDS[band],targetSeconds:discovery?19:27,startedAtPerfMs:now(),pattern:discovery?null:QUICK_PATTERN,slotSec:discovery?null:QUICK_SLOT,discoveryBlockSec:discovery?DISC_BLOCK:null,discoveryPulsesSec:discovery?DISC_PULSES:null,notes:"Development-only. DeviceMotion callback graph time includes unknown sensor and mechanical delay."};render();
+ data={profile:multi?"enhanced":"legacy",selectedChannel:multi&&!discovery?channel:null,singleTonePeak:multi&&currentRoute==="phone"?.35:.12,discoverySelectionMatches:!discovery&&multi?!!(lastDiscovery&&lastDiscovery.route===currentRoute&&lastDiscovery.band===band&&lastDiscovery.channel===channel):null,build:"0.6.96",mode:discovery?"motion-frequency-discovery":"motion-quick-timing",automatic:true,applied:false,absoluteLatencyMs:null,route:currentRoute,routeConfirmation:"user selected before Start; not independently verified",userAgent:navigator.userAgent,events:[],eventCount:0,stages:[],frequencyBandsHz:QUICK_BANDS,frequenciesHz:discovery?null:QUICK_BANDS[band],targetSeconds:discovery?19:27,startedAtPerfMs:now(),pattern:discovery?null:QUICK_PATTERN,slotSec:discovery?null:QUICK_SLOT,discoveryBlockSec:discovery?DISC_BLOCK:null,discoveryPulsesSec:discovery?DISC_PULSES:null,notes:"Development-only. DeviceMotion callback graph time includes unknown sensor and mechanical delay."};render();
  try{
   if(!window.DeviceMotionEvent||!isSecureContext)throw Error("DeviceMotion and trusted HTTPS required");
   // Both permission and audio unlock are initiated directly in the Start gesture.
@@ -204,18 +248,25 @@ async function runQuick(){
   data.measurementStartedAtPerfMs=now();const eventAt=data.events.length;
   if(!await quickCapture(mine,eventAt,2,"Place phone flat now"))return;
   rows=[];collect=true;if(!await quickCapture(mine,eventAt,1.5,"Checking background vibration"))return;collect=false;
-  raw.push({route:currentRoute,stage:"background",rows:rows.slice()});data.background=quickBackground(rows);render();
+  raw.push({route:currentRoute,stage:"background",rows:rows.slice()});data.background=quickBackground(rows);if(multi){data.channelBackgrounds=channelBackground(rows);data.backgroundTimestamps=timestampSummary(rows);}render();
   if(!data.background.valid)return finish("No reliable motion samples — stopped early. No timing applied.");
   if(data.background.highMotion)return finish("Excess background motion — stopped early. Keep phone still and switch off vibration sources.");
-  if(discovery){const r=await quickStage(mine,eventAt,"Scanning frequencies",0,1,true,0);if(!r)return;data.discovery=discoverBands(r.captured,r.base,data.background);const best=data.discovery.candidates[0];if(best!==undefined){quickBand.value=String(best);finish("Frequency candidate found — selected for Quick timing. No timing applied.");}else finish("No reliable frequency candidate — stopped. No timing applied.");return;}
+  if(discovery){const r=await quickStage(mine,eventAt,"Scanning frequencies",0,1,true,0);if(!r)return;data.discovery=discoverBands(r.captured,r.base,data.background);lastDiscovery=null;
+   if(multi){data.discoveryTimestamps=timestampSummary(r.captured);data.multiChannel=discoverChannels(r.captured,r.base,data.channelBackgrounds);const best=data.multiChannel.selected;
+    if(best){quickBand.value=String(best.band);quickChannel.value=best.channel;lastDiscovery={route:currentRoute,band:best.band,channel:best.channel};return finish("Exploratory frequency/channel selected — run Quick timing to verify. No offset applied.");}
+    return finish("No exploratory frequency/channel candidate — stopped. No timing applied.");
+   }
+   const best=data.discovery.candidates[0];if(best!==undefined){quickBand.value=String(best);finish("Frequency candidate found — selected for Quick timing. No timing applied.");}else finish("No reliable frequency candidate — stopped. No timing applied.");return;
+  }
+  if(multi&&!data.channelBackgrounds.some(x=>x.id===channel&&x.valid))return finish("Selected sensor channel unavailable — run discovery first.");
   for(const p of [{name:"normal",delay:0,gain:1},{name:"muted",delay:0,gain:0},{name:"plus100",delay:.1,gain:1},{name:"return",delay:0,gain:1}]){
    const r=await quickStage(mine,eventAt,p.name,p.delay,p.gain,false,band);if(!r)return;
-   const analysis=analyze(r.captured,r.base,QUICK_PATTERN,QUICK_SLOT,{minSamples:Math.ceil((QUICK_PATTERN.length*QUICK_SLOT+1.7)*25*.85)});
-   data.stages.push({name:p.name,testSignalGain:p.gain,insertedDelayMs:p.delay*1000,scheduledReferenceCtx:r.base,scheduledAudioCtx:r.base+p.delay,analysis,interrupted:false});data.quickControls=quickControls(data.stages);render();
-   if(!analysis.valid||analysis.source!==data.background.source||(p.gain===1&&!analysis.detected)||(p.gain===0&&(analysis.detected||quickDb(data.stages[0].analysis.rms,analysis.rms)<6)))return finish("Signal/control failed at "+p.name+" — stopped early. No timing applied.");
+   const analysis=multi?enhancedAnalysis(r.captured,r.base,channel):analyze(r.captured,r.base,QUICK_PATTERN,QUICK_SLOT,{minSamples:Math.ceil((QUICK_PATTERN.length*QUICK_SLOT+1.7)*25*.85)});
+   data.stages.push({name:p.name,testSignalGain:p.gain,insertedDelayMs:p.delay*1000,scheduledReferenceCtx:r.base,scheduledAudioCtx:r.base+p.delay,analysis,interrupted:false,...(multi?{timestamps:timestampSummary(r.captured)}:{})});data.quickControls=multi?enhancedControls(data.stages):quickControls(data.stages);render();
+   if(!analysis.valid||analysis.source!==(multi?channel:data.background.source)||(p.gain===1&&!analysis.detected)||(p.gain===0&&(analysis.detected||quickDb(data.stages[0].analysis.rms,analysis.rms)<(multi?3:6))))return finish("Signal/control failed at "+p.name+" — stopped early. No timing applied.");
    if(p.name==="plus100"&&Math.abs(analysis.candidateLagMs-data.stages[0].analysis.candidateLagMs-100)>35)return finish("Injected delay control failed — stopped early. No timing applied.");
   }
-  finish(data.quickControls.passed?"Quick timing controls passed — combined delay only. No offset applied.":"Quick timing controls failed — no offset applied.");
+  finish(data.quickControls.passed?"Quick timing controls passed — combined delay only. No offset applied.":data.quickControls.weakEvidence?"Weak exploratory timing evidence — strict controls not passed. No offset applied.":"Quick timing controls failed — no offset applied.");
  }catch(e){if(active&&mine===token)finish(String(e));}
 }
 
@@ -223,7 +274,7 @@ start.onclick=async()=>{
  if(isQuick())return runQuick();
  if(active)return;active=true;token++;const mine=token,aba=modeSelect.value==="aba";
  routeIndex=0;currentRoute=null;phase=0;raw=[];rows=[];collect=false;start.disabled=true;modeSelect.disabled=true;stop.hidden=false;
- data={build:"0.6.95",mode:aba?"bass-motion-route-aba":"bass-motion-relative-automatic",automatic:true,applied:false,absoluteLatencyMs:null,userAgent:navigator.userAgent,stages:[],events:[],eventCount:0,pattern:PATTERN,slotSec:SLOT,frequenciesHz:[47,73,91],notes:"Known envelope scheduled through Web Audio destination with xListen keepalive. DeviceMotion handler graph time, not physical sensor timestamp. Automatic zero gain on test source only. User confirms output once per group. No mic or camera. Route comparison uses a fresh context per route after user handoff; each group compares scheduled graph time to sensor handler graph time. Never an absolute speaker delay."};
+ data={build:"0.6.96",mode:aba?"bass-motion-route-aba":"bass-motion-relative-automatic",automatic:true,applied:false,absoluteLatencyMs:null,userAgent:navigator.userAgent,stages:[],events:[],eventCount:0,pattern:PATTERN,slotSec:SLOT,frequenciesHz:[47,73,91],notes:"Known envelope scheduled through Web Audio destination with xListen keepalive. DeviceMotion handler graph time, not physical sensor timestamp. Automatic zero gain on test source only. User confirms output once per group. No mic or camera. Route comparison uses a fresh context per route after user handoff; each group compares scheduled graph time to sensor handler graph time. Never an absolute speaker delay."};
  if(aba)data.groups=[];
  render();
  try{
