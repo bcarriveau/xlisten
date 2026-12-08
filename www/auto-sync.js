@@ -285,7 +285,8 @@
     constructor(deps) { this.d = deps; this.aborted = false; this.busy = false; }
 
     static secure() { return !!(root.isSecureContext && root.navigator && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
-    abort() {
+    abort(reason) {
+      this.cancelReason = reason || "unspecified cancellation"; this._log("Auto-sync cancelled: "+this.cancelReason);
       this.aborted = true;
       try { if (this._ownSource) this._ownSource.stop(); } catch (e) {}
       try { if (this._ce) this._ce.pause(); } catch (e) {}
@@ -590,7 +591,7 @@
     // mode "own" | "mic" | "listen".  Resolves with a result object (never rejects except for programming errors).
     async run(mode) {
       if (this.busy) return { ok: false, error: "busy" };
-      this.busy = true; this.aborted = false; this._simMicOpen = false;
+      this.busy = true; this.aborted = false; this.cancelReason = null; this.selectingMic = false; this._simMicOpen = false;
       const R = { ok: false, mode, quick: !!this.d.quick, engineName: null, level: "low", applied: false, offsetMs: null, reasons: [], attempts: [] };
       const rt = R.route = { verifiable: true, changed: false, eventsBefore: 0, eventsDuring: 0, why: [] };
       let mic = null, devHandler = null, phase = "before", micHeld = false, captureSession = false;
@@ -618,8 +619,9 @@
         if (this._capFlowActive) { R.preClaim = this._preClaim(rt.before, mode === "own"); try { this.d.wap.holdForMic(true); micHeld = true; } catch (e) {} }
         this._say("Allow the microphone when your phone asks", 0.05);
         this._audioSnapshot("calibration before mic");
-        if (!this.d.simRoom) { captureSession = true; prepareCaptureSession(); }
-        mic = await this._openMic(); R.micOpened = true; this._check(); this._simMicOpen = true;
+        this.selectingMic = true; R.failureStage = "opening microphone";
+        if (!this.d.simRoom) { captureSession = true; if (!(this.d.platform==="ios" && this.d.wap && !this.d.micStrict)) prepareCaptureSession(); }
+        mic = await this._openMic(); R.micOpened = true; R.micLabel=mic.label||""; this._check(); this._simMicOpen = true;
         this._audioSnapshot("calibration mic opened");
         R.micNote = mic.note || ""; R.micLabel = mic.label || ""; R.echoCancellation = mic.settings && mic.settings.echoCancellation;
         try { const t0 = mic.stream && mic.stream.getAudioTracks()[0]; rt.micDeviceId = t0 && t0.getSettings().deviceId; if (t0 && t0.addEventListener) t0.addEventListener("ended", () => { if (!mic.closing) rt.micEndedEarly = true; }); } catch (e) {}
@@ -628,6 +630,7 @@
         await sleep(R.quick ? 700 : 1200); this._check();
         rt.open = await this._sampleRoute(500); this._check();
         this._audioSnapshot("calibration mic settled");
+        this.selectingMic=false; R.failureStage="recording test signals";
         phase = "during";
         const maxTry = mode === "listen" || this._capFlowActive ? 4 : 3, results = [];
         const agreeMs = mode === "listen" ? AutoSync.AGREE_LISTEN_MS : AutoSync.AGREE_MS;
@@ -641,6 +644,7 @@
           if (agree()) break;                    // two independent readings that agree: enough
           if (k + 1 < maxTry) { this._say(k === 0 ? "Measuring a second time to be sure..." : "Not consistent yet - one more time", 0.5); await sleep(900); }
         }
+        R.failureStage="restoring playback";
         phase = "after";
         rt.micEnd = this._micState(mic);          // while it is still open: compared with how it started, in _evalRoute
         // close the microphone BEFORE anything is changed, let the output settle, look at the route again
@@ -724,6 +728,7 @@
         this._say("", 1);
       } catch (e) {
         R.error = e && e.cancelled ? "cancelled" : String(e && e.name ? e.name + ": " + e.message : e);
+        R.cancelReason=this.cancelReason; R.reasons.push(R.cancelReason||R.error); this._log("Auto-sync failed at "+(R.failureStage||"initial checks")+": "+(R.cancelReason||R.error));
         if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) { R.error = "mic-denied"; R.reasons.push("the microphone is blocked: allow it for this site, then try again"); }
         else if (e && e.name === "NotFoundError") { R.error = "no-mic"; R.reasons.push("no microphone found"); }
       } finally {
@@ -735,7 +740,7 @@
         if (micHeld) { try { this.d.wap.holdForMic(false); } catch (e) {} }
         if (this._ce) { try { this._ce.pause(); } catch (e) {} this._ce = null; }
         if (this._ownCtx && this.ctx) { try { this.ctx.close(); } catch (e) {} this.ctx = null; this._ownCtx = false; }
-        this.busy = false;
+        this.selectingMic = false; this.busy = false;
       }
       return R;
     }

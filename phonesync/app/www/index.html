@@ -804,8 +804,9 @@
   if ("mediaSession" in navigator) {
     const act = (n, f) => { try { navigator.mediaSession.setActionHandler(n, f); } catch (e) {} };
     act("play", () => { if (!on) startListening(); else { if (wap) wap.recover(); client.kick(); } });
-    act("pause", () => { if (on) stopListening(); });
-    act("stop", () => { if (on) stopListening(); });
+    const mediaStop = action => { if (!on) return; if (isIOS && cal && cal.busy && cal.selectingMic) { tlog.event("Safari Media Session "+action+" ignored during microphone selection; in-page Cancel still works"); return; } stopListening("Media Session "+action); };
+    act("pause", () => mediaStop("pause"));
+    act("stop", () => mediaStop("stop"));
   }
 
   // A 0.1 s silent WAV, played inside the tap, unlocks this <audio> element on
@@ -873,10 +874,10 @@
       ka.play().catch(() => {});
     } catch (e) { ka = null; }
   }
-  function stopListening() {
+  function stopListening(reason) {
     closeBluetoothNotice();
     ++restoreAttempt; $("restoreaudio").hidden = true;
-    if (cal && cal.busy) cal.abort();
+    if (cal && cal.busy) cal.abort(reason || "main player Stop");
     stopVehicleAudio("main player stopped");
     stopRouteWatch(); stopTimingLog();
     if (ka) { try { ka.pause(); } catch (e) {} }
@@ -1004,7 +1005,7 @@
     calBusy(false); $("calprog").firstElementChild.style.width = "0";
     $("calact").hidden = false; $("calundo").hidden = true;
     const why = (R.reasons && R.reasons[0]) || R.error || "no clear answer";
-    if (R.error === "cancelled") { $("calact").hidden = true; return calMsg("Cancelled."); }
+    if (R.error === "cancelled") { $("calact").hidden = true; return calMsg("Cancelled"+(R.cancelReason?" ("+R.cancelReason+")":"")+"."); }
     if (R.error === "insecure") { $("calact").hidden = true; return showInsecure(); }
     if (R.quickNoAdjustment) { $("calact").hidden=true; calUndoFn=null; calMsg("Quick Auto-sync measured "+Math.round(R.capDecision.totalMs)+" ms; browser "+(R.idleVerifiedClose?"idle output probe":"playback estimate")+" "+Math.round(R.capDecision.compareClaimMs)+" ms. Already close — no adjustment needed. "+(R.idleVerifiedClose?"Check against the lights when the show starts.":"Check against the lights."), "ok"); return; }
     if (R.quick && R.applied) { calUndoFn=R.undo; $("calundo").hidden=!R.undo; if (R.quickIdleAppliedEstimate) calQuietUntil=0; calMsg("Quick Auto-sync applied an estimated "+R.appliedTotalMs+" ms without Step 1. "+(R.quickClaimCollapsed?"Chrome’s output estimate changed, but both complete test signals agreed. ":R.quickJitterAccepted?"Chrome’s short output readings were noisy, but the longer probe and acoustic signals agreed. ":"")+(R.quickIdleAppliedEstimate?"Ready for the show to start. Check against the lights once audio plays, then confirm. ":"Check against the lights, fine-tune if needed, then confirm. ")+"Undo restores the previous timing.", "ok"); return; }
@@ -1051,7 +1052,7 @@
   }
   const fmt = (x) => (x == null ? "n/a" : (Math.round(x * 10) / 10) + " ms");
   function calReadout(R) {
-    const D = R && R.debug; if (!D) return;
+    const D = R && R.debug; if (!D) { $("caldbg").textContent = ["mode             "+(R&&R.mode||"?"),"result           "+(R&&R.error||"no measurement"),"stage            "+(R&&R.failureStage||"?"),"reason           "+((R&&R.reasons||[]).join("; ")||"unknown"),"microphone       "+(R&&R.micLabel||"not granted"),"applied          nothing"].join("\n"); return; }
     const rtl = D.route ? "audio route      " + D.route.state + "   output delay before " + fmt(D.route.beforeMs) + ", mic open " + fmt(D.route.openMs) + ", during " + (D.route.duringMs || []).map(fmt).join(" / ") + ", after " + fmt(D.route.afterMs) + "   biggest change " + fmt(D.route.deltaMs) + "   device-change events " + D.route.eventsBefore + "+" + D.route.eventsDuring : "audio route      n/a";
     const lines = D.mode === "listen" && D.listen ? [
       "mode             show-relative (listens to the show speakers / radio AND this phone)   engine " + (D.engine || "?"),
@@ -1118,7 +1119,7 @@
   }
   function showMicResult(R) {
     calBusy(false); $("calprog").firstElementChild.style.width = "0"; $("calact").hidden = true; calReadout(R);
-    if (R.error === "cancelled") return calMsg("Cancelled.");
+    if (R.error === "cancelled") return calMsg("Cancelled"+(R.cancelReason?" ("+R.cancelReason+")":"")+".");
     if (R.error === "insecure") return showInsecure();
     if (!R.ok) { $("calmsg").className = "hint bad"; $("calmsg").textContent = "Couldn\u2019t measure the microphone (" + ((R.reasons && R.reasons[0]) || R.error || "no clear answer") + "). Nothing was saved."; return; }
     if (R.capBase) { $("calmsg").className = "hint ok"; $("calmsg").textContent = "Phone speaker baseline saved: loop " + R.capBase.loopMs + " ms (" + R.capBase.signals.join(" + ") + ", the two readings " + Math.round(R.capBase.spreadMs) + " ms apart). You only do this once per phone. Now connect Bluetooth / the car and tap Step 2."; micNow(); return; }
@@ -1204,7 +1205,7 @@
   function startCal(mode, fell) {
     if (restoringAudio) return;
     $("restoreaudio").hidden = true;
-    if (cal && cal.busy) { cal.abort(); return; }
+    if (cal && cal.busy) { cal.abort("calibration Cancel button"); return; }
     if (vehicleTest) { stopVehicleAudio("calibration requested"); }
     const asked = mode, quick = mode === "quick";
     if (quick) { if (!quickSupported()) { calMsg("Quick Auto-sync is not supported in this browser yet.", "warn"); return; } mode = "own"; }
