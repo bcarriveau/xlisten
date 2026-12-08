@@ -97,12 +97,12 @@ if(typeof module!=="undefined"&&module.exports)module.exports=flashBeatCore();
 else (function flashBeatPage(core){
   "use strict";
   const $=id=>document.getElementById(id);
-  const build="0.7.03";
+  const build="0.7.04";
   let ctx=null,player=null,el=null,priorSession=null,sources=[],buffer=null,ka=null,mediaUrl=null,kaUrl=null,native=false,mini=false;
   let state=core.initial(),current=null,log=null,busy=false,session=0,active=false,fine=null,raf=0;
   const get=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};
   const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
-  const requestedShowEngine=()=>get("phonesync.engine")==="webaudio"?"webaudio":"element (default or saved)";
+  const requestedShowEngine=()=>{const chosen=get("phonesync.engine");return (chosen?chosen==="webaudio":isIOS&&!get("phonesync.waFail")&&!!(window.AudioContext||window.webkitAudioContext))?"webaudio":"element (default or saved)";};
   const status=s=>{$("status").textContent=s;};
   function render(){
     $("round").textContent=active?(fine?"Fine tuning":mini?"Starting mini-show":"Quick comparison "+Math.min(state.round+1,2)+" of 2"):"";

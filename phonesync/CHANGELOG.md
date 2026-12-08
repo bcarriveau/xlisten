@@ -1,3 +1,7 @@
+## 0.7.04 — iPhone live Web Audio focus (experimental branch)
+
+- Auto-mode iPhone/iPad now prefers Web Audio; explicit standard selection and existing failure fallback remain. Android and desktop engine-selection truth table unchanged. Safari Lab default follows the iOS auto choice. Actual show player offers a short copyable comparison of timestamp, reported output+base, applied compensation, user/global offset, internal error, clock uncertainty/RTT, heartbeat age and correction counters. Samples are collected only during visible, connected, stable live playback; capturing never changes offsets or estimators. Existing estimator behavior and sync controller are unchanged. Synthetic default/fallback and summary checks passed; physical playback and screen lock not verified.
+
 ## 0.7.03 — Mini Light Show (Safari Lab)
 
 - Default to an original 5.6-second musical phrase with eight matched Christmas prop cues (tree, arches, windows, candy canes, stars, finale). Start directly in unrestricted fine tuning at 0 ms, without A/B; retain the original Flash + Beat as a selectable test. Both native HTML audio and Web Audio use identical generated 24 kHz PCM. Changes latch at phrase boundaries; confirm after two complete unchanged phrases. Record cue frame lateness, phrase count and adjustment history. No offset applied, no sensors or production playback changes. Synthetic cue/PCM/phase tests passed; physical Safari/CarPlay test pending.

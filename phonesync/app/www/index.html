@@ -107,7 +107,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.03</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.04</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -212,7 +212,7 @@
       </details>
     </div>
     </details>
-    <div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone latency experiment</b><p class="hint">Compare browser timestamp (original) with reported output + base latency. Start with manual offset zero. These are estimates, not acoustic verification.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><label><input type="checkbox" id="iosfast" checked> Fast manual timing (one corrective seek)</label><p class="hint" id="iostotal">Effective compensation: not measured yet.</p><p id="ioslatmsg" class="hint" role="status"></p></div>
+    <div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone — Live timing</b><p class="hint">Compare the two estimators while the actual show plays. No microphone or test sounds. Start at manual timing zero; use your FM radio or lights to judge. These are browser estimates, not acoustic measurements.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><label><input type="checkbox" id="iosfast" checked> Fast manual timing (one corrective seek)</label><p class="hint" id="iostotal">Effective compensation: not measured yet.</p><p id="ioslatmsg" class="hint" role="status"></p><div class="row"><button type="button" id="ioscapture">Capture live result</button><button type="button" id="ioscopylive" disabled>Copy comparison</button></div><p class="hint" id="ioslivehint">Listen for at least 6 seconds after changing timing, then capture. Compare both estimators if possible. Nothing is applied by capturing.</p><pre id="ioslivetxt" class="hint" hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
     <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The browser estimates output delay, even for the phone speaker. Some audio outputs need manual fine-tuning. When it sounds right, confirm the timing for this listening session. Refresh or change your audio output? Run Auto-sync again.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
@@ -245,11 +245,11 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.03"></script>
-<script src="webaudio-player.js?v=0.7.03"></script>
-<script src="calibrate.js?v=0.7.03"></script>
-<script src="auto-sync.js?v=0.7.03"></script>
-<script src="timing-log.js?v=0.7.03"></script>
+<script src="sync-engine.js?v=0.7.04"></script>
+<script src="webaudio-player.js?v=0.7.04"></script>
+<script src="calibrate.js?v=0.7.04"></script>
+<script src="auto-sync.js?v=0.7.04"></script>
+<script src="timing-log.js?v=0.7.04"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -261,11 +261,10 @@
   // "element": a plain <audio> element.  "webaudio": decode + play through Web Audio and
   // measure what is at the speaker (webaudio-player.js); a playing <audio> element rides along
   // so Android keeps the page alive with the screen off.
-  // Default: Web Audio on Android Chrome and Firefox (auto), the element everywhere else.  ?engine=element|webaudio
+  // Safari development branch: Web Audio on iOS and Android Chrome/Firefox (auto); standard elsewhere.  ?engine=element|webaudio
   // (or the Player link) is a manual choice that sticks; ?engine=auto clears it.
-  // iOS: every browser there is WebKit.  Keep the plain <audio> element (it keeps playing when the screen
-  // is locked and ignores the mute switch once the audio session is "playback"); Web Audio is suspended
-  // in the background and muted by the ringer switch unless set up carefully.  See docs/14-ios.md.
+  // iOS: prefer Web Audio for live sync in this experimental branch; retain explicit standard
+  // player selection and existing failure fallback. Screen-lock behavior still requires device testing.
   const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   const platform = isIOS ? "ios" : /Android/.test(ua) ? "android" : "desktop";
   // iOS 16.4+/17+: tell the OS this page is media playback (not an ambient sound effect).
@@ -285,7 +284,10 @@
   const chosen = localStorage.getItem("phonesync.engine");              // "element" | "webaudio" | null (auto)
   const waFail = localStorage.getItem("phonesync.waFail");              // auto-mode: Web Audio failed here once
   const route = localStorage.getItem("phonesync.route") === "stream" ? "stream" : "keepalive";
-  const wantWA = !!AC && (chosen ? chosen === "webaudio" : (isAndroidChrome || isAndroidFirefox) && !waFail);
+  function selectWebAudio(hasAC,chosen,waFail,isIOS,isAndroidChrome,isAndroidFirefox) {
+ return !!hasAC && (chosen ? chosen==="webaudio" : (isIOS||isAndroidChrome||isAndroidFirefox)&&!waFail);
+}
+  const wantWA = selectWebAudio(AC,chosen,waFail,isIOS,isAndroidChrome,isAndroidFirefox);
   let engineNote = chosen ? "chosen" : "auto" + (waFail ? " (Web Audio failed earlier: " + waFail + ")" : "");
 
   const el = new Audio();
@@ -731,7 +733,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.03";
+  const build = "0.7.04";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -739,6 +741,47 @@
   let tlogT = null, tlogPerf = null, tlogCtx = null, tlogRun = false;
   function tlogHeader() { return "xlisten " + (document.title || "") + " | page " + build + " | modules(sync/audio/log) " + assetBuilds().join("/") + (assetMismatch() ? " [MIXED ASSETS]" : "") + " | server " + (client && client.serverVersion || "unknown") + " | " + navigator.userAgent.slice(0, 180) + " | engine " + (wap ? "webaudio/" + wap.route + " | latency hint " + actx._xlLatencyHint + " (requested " + latencyHint + ") | sample rate " + actx.sampleRate + " Hz" : "element") + (wap ? (wap.lockClaim ? " | in-session lock ON (?lock=1)" : " | lock off (default)") : "") + " | now " + new Date().toLocaleTimeString(); }
   let tlogLastLoad = "";
+  function liveSummary(rows,key,now){
+ const recent=rows.filter(r=>r.key===key&&now-r.at<=14000&&now-r.at>=0).slice(-6);
+ const stats=k=>{const a=recent.map(r=>r[k]).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?{min:a[0],median:Math.round((a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2*10)/10,max:a[a.length-1]}:null;};
+ const out={samples:recent.length,spanMs:recent.length>1?Math.round(recent[recent.length-1].at-recent[0].at):0};
+ for(const k of ["timestampMs","reportedMs","appliedMs","totalMs","errMs","clockUncMs","rttMs","stateAgeMs","rate"])out[k]=stats(k);
+ return out;
+}
+  let iosRows=[],iosCaptures=[],iosLastKey="",iosKeyAt=0,iosContextRef=null;
+  function iosLiveKey(e){
+    return JSON.stringify([iosReported?"reported":"timestamp",wap.route,wap.mode,wap.verifiedMs,curOff(),client.globalOffsetSec,e.file,client.state?.epoch,client.stats.seeks,client.stats.reanchors,client.stats.clockSteps]);
+  }
+  function collectIOSLive(p,e,d){
+    if(!isIOS||!wap||!actx||!on||actx.state!=="running"||e.mode!=="playing"||!e.connected||document.hidden||(cal&&cal.busy)){iosRows=[];iosLastKey="";return;}
+    const at=performance.now(),key=iosLiveKey(e);
+    if(iosContextRef!==actx||key!==iosLastKey){iosContextRef=actx;iosRows=[];iosLastKey=key;iosKeyAt=at;}
+    if(at-iosKeyAt<4000)return;
+    const n=x=>Number.isFinite(x)?Math.round(x*10)/10:null;
+    const reported=Number.isFinite(p.outMs)&&p.outMs>=0&&p.outMs<1500?p.outMs+(Number.isFinite(p.baseMs)?p.baseMs:0):null;
+    const total=Number.isFinite(p.claimMs)?p.claimMs+curOff():null;
+    const sn=client.serverNow(at),st=client.state;
+    iosRows.push({key,at,timestampMs:n(p.tsMs),reportedMs:n(reported),appliedMs:n(p.claimMs),totalMs:n(total),errMs:e.err==null?null:n(e.err*1000),clockUncMs:n(e.uncMs),rttMs:n(e.rttMs),stateAgeMs:sn==null||!st?null:n(sn-st.cb),rate:Number.isFinite(e.rate)?e.rate:null,path:p.path,positionSampleAgeMs:n(p.pairedAgeMs)});
+    if(iosRows.length>12)iosRows.shift();
+  }
+  $("ioscapture").addEventListener("click",()=>{
+    if(!isIOS||!wap||!actx||!on||document.hidden||(cal&&cal.busy)||lastS?.mode!=="playing"||!lastS.connected){$("ioslivehint").textContent="Start actual show playback using Web Audio first.";return;}
+    const at=performance.now(),key=iosLiveKey(lastS),summary=iosContextRef===actx?liveSummary(iosRows,key,at):{samples:0};
+    if(summary.samples<3){$("ioslivehint").textContent="Wait for three stable live samples (roughly 8–12 seconds after a change), then capture again.";return;}
+    const last=iosRows[ iosRows.length-1 ];
+    if(!last||at-last.at>4000){$("ioslivehint").textContent="Live samples are stale. Keep the page visible and playing.";return;}
+    const d=client.diagnostics();
+    const entry={estimator:iosReported?"reported":"timestamp",clockPath:last.path,route:wap.route,physicalRoute:"not independently verified",song:lastS.file,mode:wap.mode,manualMs:curOff(),globalMs:Math.round(client.globalOffsetSec*1000),latencyHint:actx._xlLatencyHint,sampleRate:actx.sampleRate,seekCount:d.seeks,reanchors:d.reanchors,clockSteps:d.clockSteps,summary};
+    iosCaptures.push(entry);if(iosCaptures.length>8)iosCaptures.shift();
+    $("ioslivetxt").textContent=JSON.stringify({build,server:client.serverVersion||null,mode:"ios-live-show-comparison",captures:iosCaptures,acousticLatencyVerified:false},null,2);
+    $("ioslivetxt").hidden=false;$("ioscopylive").disabled=false;
+    $("ioslivehint").textContent="Captured "+entry.estimator+" at "+entry.manualMs+" ms. Tell us how it sounded; switch estimator and repeat or copy now.";
+  });
+  $("ioscopylive").addEventListener("click",()=>{
+    const node=$("ioslivetxt"),msg=$("ioslivehint"),done=ok=>{msg.textContent=ok?"Comparison copied. Paste it into chat.":"Select and copy the comparison below.";};
+    const fallback=()=>{try{const r=document.createRange();r.selectNodeContents(node);const s=getSelection();s.removeAllRanges();s.addRange(r);done(document.execCommand("copy"));}catch(_){done(false);}};
+    try{if(navigator.clipboard&&navigator.clipboard.writeText&&window.isSecureContext)navigator.clipboard.writeText(node.textContent).then(()=>done(true),fallback);else fallback();}catch(_){fallback();}
+  });
   function tlogSample() {
     if (!on || !client) return;
     const p = wap ? wap.latProbe() : { state: "element" }, d = client.diagnostics(), e = lastS || {};
@@ -749,11 +792,12 @@
       ", readyState " + el.readyState + ", networkState " + el.networkState + ", paused " + el.paused + ", seeking " + el.seeking + ", ended " + el.ended + (el.error ? ", media error " + el.error.code : ""));
     if (loadInfo !== tlogLastLoad) { tlogLastLoad = loadInfo; tlog.event("player: " + loadInfo); }
     tlog.sample(p, { err: e.err, rate: e.rate, driftPpm: e.driftPpm, file: e.file, mode:e.mode, uncMs:e.uncMs, sampleLagMs:e.sampleLagMs, sampleSpanMs:e.sampleSpanMs }, { vis: document.visibilityState, ctxDevMs: dev, seeks: d.seeks, reanchors: d.reanchors, startLeadMs: e.startLeadMs, userOffsetMs: curOff(), residMs: wap && wap.mode === "calibrated" && wap.claimLatency != null ? shownResidual(curOff()) : curOff(), globalMs: client.globalOffsetSec != null ? Math.round(client.globalOffsetSec * 1000) : null });
+    if(isIOS)collectIOSLive(p,e,d);
     showOff(curOff());   // the shown residual follows the browser's claim while the verified total is held
     if ($("tlogd").open) $("tlogtxt").textContent = tlog.text(tlogHeader());
   }
-  function startTimingLog() { tlogLastLoad = ""; clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
-  function stopTimingLog() { clearInterval(tlogT); tlogT = null; tlog.event("listening stopped"); }
+  function startTimingLog() { if(isIOS){iosRows=[];iosLastKey="";} tlogLastLoad = ""; clearInterval(tlogT); tlog.event("listening started" + (wap && wap.lockClaim ? " (in-session latency lock ON, ?lock=1)" : " (latency lock off)")); tlogPerf = null; tlogT = setInterval(tlogSample, 2000); tlogSample(); }
+  function stopTimingLog() { if(isIOS){iosRows=[];iosLastKey="";} clearInterval(tlogT); tlogT = null; tlog.event("listening stopped"); }
   document.addEventListener("visibilitychange", () => tlog.event("page " + document.visibilityState));
   try { if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => {
     tlog.event("audio device list changed");
