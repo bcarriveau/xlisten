@@ -36,6 +36,11 @@ server {
     location ~ ^/(index\.html|sync-engine\.js|webaudio-player\.js|calibrate\.js|auto-sync\.js|timing-log\.js|config\.json)$ {
         try_files $uri =404;
     }
+    # Safari research branch only: expose the static, client-side diagnostic and its scripts.
+    # No status/debug/admin endpoints, upload routes, or general backend proxy.
+    location ~ ^/(safari-probe\.html|safari-probe\.js|safari-sinks\.js|safari-tap\.js)$ {
+        try_files $uri =404;
+    }
     # Audio served directly, not through the timing server. Flat audio files only.
     # Never follow symlinks or expose directory listings, admin files, or partial imports.
     location ~* "^/audio/([^./][^/]*\.(mp3|m4a|aac|ogg|wav|flac|oga|opus))$" {

@@ -1,3 +1,7 @@
+## 0.6.89 — Safari Lab cellular access
+
+- On this experimental branch only, allow the exact Safari Lab page and its three diagnostic JavaScript files on the existing public HTTPS listener. Retain all other public restrictions, request limits, and the default-deny fallback. No status, admin, debug, microphone upload, or additional backend proxy endpoints. WAV diagnostics unchanged except build label. Live cellular validation pending.
+
 ## 0.6.88 — Safari Lab continuous microphone WAV capture
 
 - Add a dedicated automatic-microphone CarPlay diagnostic preserving the 0.6.86 startup and keepalive. One continuous recording spans spoken cues and normal/muted/restored volume stages. Local export of unscaled float32 microphone WAV, fixed-gain PCM16 listening WAV and original playback reference; stage sample positions, capture integrity, volume comparisons and route confirmations in report. No sweep changes or latency estimate. No audio upload. Physical Safari validation pending.
