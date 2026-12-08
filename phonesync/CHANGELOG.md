@@ -1,3 +1,7 @@
+## 0.6.74 — Safari built-in microphone selection experiment
+
+- Request the built-in input by exact device ID when available; otherwise request under auto audio session, inspect the granted input, and retry once if needed. Restore playback and reject calibration if built-in input is not identified. Safari Lab exposes the same strategy and logs the granted microphone. Physical output routing and capture latency remain unverified. Android paths unchanged.
+
 ## 0.6.73 — Simplified reference test and Safari microphone routing (hardware verification pending)
 
 - Reference lab automatically fetches the current song and position, uses longer correlation windows, checks show epoch, and reports setup errors. iOS Web Audio calibration uses the Safari Lab plain microphone request and checks raw outputLatency before/open/after; no new auto-apply rules. Closed context probe readings are not marked valid.
