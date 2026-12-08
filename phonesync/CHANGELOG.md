@@ -1,3 +1,7 @@
+## 0.6.80 — Safari tap timing experiment
+
+- Add an isolated report-only touch/acoustic timing experiment with continuous AudioWorklet capture, quiet and loaded touch events, normal and +100 ms test trains, clock and capture checks. Unknown physical touch-to-DOM latency and playback-route equivalence remain unresolved; never apply a correction. Hardware validation pending.
+
 ## 0.6.79 — Safari sink assignment gesture
 
 - Add a fresh assignment tap after output discovery; assign four fixed media elements before recording rather than switching sinks mid-test. Log each assignment and playback result, preserve partial measurements, and remove teardown context events. Diagnostic only; hardware routing and absolute latency remain unverified.
