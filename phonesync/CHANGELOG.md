@@ -1,3 +1,7 @@
+## 0.6.88 — Safari Lab continuous microphone WAV capture
+
+- Add a dedicated automatic-microphone CarPlay diagnostic preserving the 0.6.86 startup and keepalive. One continuous recording spans spoken cues and normal/muted/restored volume stages. Local export of unscaled float32 microphone WAV, fixed-gain PCM16 listening WAV and original playback reference; stage sample positions, capture integrity, volume comparisons and route confirmations in report. No sweep changes or latency estimate. No audio upload. Physical Safari validation pending.
+
 ## 0.6.87 — Safari Lab embedded sweep controls
 
 - Preserve 0.6.86 music mode; add automatic and exact built-in iPhone input modes with the same playback initialization, repeated music and embedded unmodified sweep400 train. Confirm car output, record per-stage and continuous frequency-band energy, require mute/recovery and 0/+100/0 delay controls, and keep playing after mic closure for route confirmation. CarPlay mic runs are reported as inconclusive. No applied timing, production algorithm, Android, FPP or FM changes. Hardware validation pending.

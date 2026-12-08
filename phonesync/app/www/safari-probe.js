@@ -47,6 +47,7 @@ function residualRead(a,s,X){
  return {name:s.name,searchMs:[0,4000],checks,quiet:residualStats(a,s.start-1,s.start-.2),energy,note:"Exploratory peaks are not validated latency. Frequency bins are narrow-band samples, not a complete spectrum."};
 }
 async function run(deps,mode,report){
+ if(mode==="carplay-raw-wav")return runRawCapture(deps,report);
  if(mode==="carplay-music")return runMusic(deps,report);
  if(mode==="carplay-sweep-auto"||mode==="carplay-sweep-iphone")return runSweepMusic(deps,mode,report);
  const {ctx,nav,now,A,X}=deps, result={mode,ua:nav.userAgent,secure:deps.secure,features:{audioSession:!!nav.audioSession,outputLatency:"outputLatency" in ctx,outputTimestamp:typeof ctx.getOutputTimestamp==="function",worklet:!!ctx.audioWorklet,mainProcessor:deps.mainProcessor},phases:[],events:[],graphLoop:null,worker:null,mainCapture:null};
@@ -276,5 +277,90 @@ async function runSweepMusic(deps,mode,report){
  finally{clearInterval(monitorTimer);if(rec)try{rec.stop();}catch(_){}A.stopMicStream(stream);session("playback");if(player)try{player.release();}catch(_){}if(delay)try{delay.disconnect();}catch(_){}if(url)URL.revokeObjectURL(url);if(listener)nav.mediaDevices.removeEventListener("devicechange",listener);clearInterval(timer);try{if(ctx.state!=="closed")await ctx.close();}catch(_){}phase("Finished — no timing changed");}
  return result;
 }
-const api={snapshot,timestampSummary,workerProbe,run,runMusic,musicMatch,musicWav,sweepMusicWav,sweepEnergy,sweepStage,sweepControls};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.XLSafariProbe=api;
+function captureWav(samples,fs,gain=1,float=true){
+ const stride=float?4:2,header=float?56:44,n=samples.length,ab=new ArrayBuffer(header+n*stride),v=new DataView(ab);
+ const str=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i));};
+ str(0,"RIFF");v.setUint32(4,ab.byteLength-8,true);str(8,"WAVE");str(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,float?3:1,true);v.setUint16(22,1,true);v.setUint32(24,fs,true);v.setUint32(28,fs*stride,true);v.setUint16(32,stride,true);v.setUint16(34,stride*8,true);
+ if(float){str(36,"fact");v.setUint32(40,4,true);v.setUint32(44,n,true);}
+ str(header-8,"data");v.setUint32(header-4,n*stride,true);
+ for(let i=0;i<n;i++){const x=samples[i]*gain;if(float)v.setFloat32(header+i*stride,x,true);else v.setInt16(header+i*stride,Math.round(Math.max(-1,Math.min(1,x))*32767),true);}
+ return ab;
+}
+function rawCaptureExports(cap,stages){
+ if(!cap.samples.length)throw Error("No microphone samples captured");
+ let peak=0,sum=0;for(const x of cap.samples){if(!Number.isFinite(x))throw Error("Nonfinite microphone sample");peak=Math.max(peak,Math.abs(x));sum+=x*x;}
+ const gain=peak>0?.9/peak:1;
+ const stats=stages.map(s=>{const a=Math.round((s.startCtx-cap.t0)*cap.fs),b=Math.round((s.endCtx-cap.t0)*cap.fs);const complete=a>=0&&b<=cap.samples.length&&b>a;const i0=Math.max(0,a),i1=Math.min(cap.samples.length,b);return {...s,startSample:a,endSampleExclusive:b,startSec:a/cap.fs,endSec:b/cap.fs,coverage:complete,energy:complete?sweepEnergy(cap,s.startCtx,s.endCtx):null};});
+ return {original:captureWav(cap.samples,cap.fs),listening:captureWav(cap.samples,cap.fs,gain,false),stages:stats,meta:{sampleRate:cap.fs,samples:cap.samples.length,durationSec:cap.samples.length/cap.fs,firstSampleCtx:cap.t0,lastSampleEndCtx:cap.t0+cap.samples.length/cap.fs,peak,rms:Math.sqrt(sum/cap.samples.length),listeningGain:gain,listeningGainDb:20*Math.log10(gain),gaps:cap.gaps,maxGapMs:cap.maxGapMs,gapMs:cap.gapMs,overlaps:cap.overlaps,maxOverlapMs:cap.maxOverlapMs,originalFormat:"mono IEEE float32 WAV, unscaled recorder samples; assembled gaps are zero-filled and overlaps trimmed",listeningFormat:"mono PCM16 WAV, one fixed gain for entire recording"}};
+}
+async function runRawCapture(deps,report){
+ const {ctx,nav,now,A}=deps,result={mode:"carplay-raw-wav",build:"0.6.88",applied:false,absoluteLatencyMs:null,relativeControlPassed:false,options:deps.options,phases:[],events:[],stages:[],samples:[],route:{},notes:"Continuous local-only microphone capture with original 0.6.86 playback and default mic initialization. No sweeps, no microphone switching, no offset. Graph time is not hardware capture time.",energyBandsHz:["<320","320–650","650–1200","1200–2200","2200–3600",">3600"]};
+ let player,stream,track,rec,delay,url,timer,listener,reference,seg,recordingStart,exported=false,closedMic=false;
+ const phase=label=>{result.phases.push({label,...snapshot(ctx,nav,now)});report(result,label);};
+ const session=type=>{try{if(nav.audioSession)nav.audioSession.type=type;}catch(e){result.events.push({sessionError:String(e),ctx:ctx.currentTime});}};
+ const waitGraph=async target=>{const deadline=now()+Math.max(10000,(target-ctx.currentTime)*1000+7000);while(ctx.currentTime<target){if(now()>deadline||ctx.state==="closed")throw Error("Audio graph did not advance");await deps.wait(50);}};
+ const confirm=async(key,label)=>{phase(label);const yes=await deps.gesture(()=>true,label,true);result.route[key]=yes===true;if(!yes)throw Error("Vehicle output not confirmed: "+key);};
+ const verify=()=>{if(ctx.state!=="running"||!track||track.readyState!=="live"||track.muted||player._segs[0]!==seg||player.paused||player._rate!==1)throw Error("Audio or microphone schedule interrupted");if(ctx.currentTime-recordingStart>175)throw Error("Recording time limit reached");};
+ const save=()=>{
+ if(exported||!rec||!rec.chunks.length)return;
+ const cap=A.assemble(rec),e=rawCaptureExports(cap,result.stages);result.stages=e.stages;result.capture=e.meta;
+ const muted=result.stages.find(s=>s.name==="muted"),normal=result.stages.find(s=>s.name==="normal"),restored=result.stages.find(s=>s.name==="restored");
+ const db=(s,m)=>s&&m&&s.energy&&m.energy?20*Math.log10(Math.max(1e-12,s.energy.rms)/Math.max(1e-12,m.energy.rms)):null;
+ result.volumeComparison={normalVsMutedDb:db(normal,muted),restoredVsMutedDb:db(restored,muted)};
+ const files=[{name:"xlisten-mic-original-f32.wav",bytes:e.original},{name:"xlisten-mic-listening.wav",bytes:e.listening}];
+ if(reference)files.push({name:"xlisten-playback-reference.wav",bytes:reference});
+ result.files=files.map(x=>({name:x.name,bytes:x.bytes.byteLength}));deps.exportAudio(files);exported=true;
+ };
+ try{
+ listener=()=>result.events.push({devicechange:now(),ctx:ctx.currentTime});nav.mediaDevices.addEventListener("devicechange",listener);
+ // Preserve the 0.6.86 playback/microphone initialization order and keepalive.
+ session("playback");player=new root.WebAudioPlayer({ctx,el:new Audio(),route:"keepalive",keepaliveLevel:12});
+ await player.unlock();await ctx.resume();delay=ctx.createDelay(.5);delay.delayTime.value=0;delay.connect(ctx.destination);player._out=delay;
+ // Same deterministic music generator, extended only to allow the interactive prompts.
+ reference=musicWav(210);url=URL.createObjectURL(new Blob([reference],{type:"audio/wav"}));phase("Decoding calibration music");player.src=url;
+ const deadline=now()+15000;while(player.readyState<4){if(now()>deadline||player.error)throw Error(player.error||"Music decode timeout");await deps.wait(50);}
+ await player.play();seg=player._segs[0];if(!seg||seg.rate!==1)throw Error("Missing player schedule");
+ result.schedule={contextStart:seg.t,sourceOffset:seg.pos,rate:seg.rate,duration:player.duration,format:"generated WAV",referenceSampleRate:16000,keepalive:true,insertedDelayMs:0};
+ timer=setInterval(()=>{if(result.samples.length<2100)result.samples.push(snapshot(ctx,nav,now));},100);
+ await waitGraph(seg.t+1.5);phase("Music playing before microphone");
+ session("auto");const mic=await A.getMic({},false);stream=mic.stream;track=stream.getAudioTracks()[0];if(!track)throw Error("No microphone");
+ result.microphoneLabel=track.label||"";result.granted=track.getSettings();delete result.granted.deviceId;delete result.granted.groupId;
+ result.iphoneMicVerified=/iphone|ipad|ipod|built[ -]?in|internal microphone/i.test(track.label||"")&&!/carplay/i.test(track.label||"");
+ for(const event of ["mute","unmute","ended"])track.addEventListener(event,()=>result.events.push({trackEvent:event,atMs:now(),ctx:ctx.currentTime}));
+ if(!result.iphoneMicVerified)throw Error("Automatic selection did not grant the iPhone microphone. Rerun; no forced selection.");
+ rec=await A.startRecorder(ctx,stream);recordingStart=ctx.currentTime;result.recorder=rec.kind;
+ await waitGraph(ctx.currentTime+.6);
+ await confirm("beforeCapture","Confirm vehicle speakers are playing; engine and blower off if possible");
+ const stage=async(name,seconds,label,say)=>{
+ verify();const startCtx=ctx.currentTime+.5,endCtx=startCtx+seconds;if(endCtx-seg.t+seg.pos>player.duration-5)throw Error("Calibration track ran out");
+ phase("Get ready — "+label);await waitGraph(startCtx);phase(say||("Recording "+label+" — stay quiet"));
+ await waitGraph(endCtx);result.stages.push({name,startCtx,endCtx,sourceStartSec:seg.pos+startCtx-seg.t,sourceEndSec:seg.pos+endCtx-seg.t});phase(name+" captured");verify();
+ };
+ await stage("voice_before",5,"first voice cue","Say 'Microphone test one' now");
+ phase("Set a comfortable car volume — tap when ready");await deps.gesture(()=>true,"Normal volume — ready");
+ await stage("normal",10,"normal volume");
+ phase("Turn CAR stereo down to silence — tap when ready");await deps.gesture(()=>true,"Stereo silent — ready");
+ await stage("muted",10,"muted");
+ await confirm("afterRestore","Restore original volume; confirm music is audible from VEHICLE speakers");
+ await stage("restored",10,"restored volume");
+ await stage("voice_after",5,"second voice cue","Say 'Microphone test two' now");
+ await confirm("afterCapture","Confirm vehicle stayed powered and music stayed on VEHICLE speakers");
+ // Collect all complete worklet blocks through the final cue; no pruning or restarts.
+ await waitGraph(ctx.currentTime+.25);await deps.wait(150);
+ rec.stop();A.stopMicStream(stream);stream=null;closedMic=true;session("playback");
+ // Allow queued messages from the final complete blocks to arrive.
+ await deps.wait(150);save();rec=null;
+ await waitGraph(ctx.currentTime+3);await confirm("afterMicClose","Microphone closed — confirm music is still on VEHICLE speakers");
+ const intact=result.capture.gaps===0&&result.capture.overlaps===0&&result.stages.length===5&&result.stages.every(s=>s.coverage)&&!result.events.some(e=>Number.isFinite(e.ctx)&&e.ctx>=recordingStart&&e.ctx<result.stages[4].endCtx);
+ result.recordingIntegrityPassed=intact;result.status=intact?"Recording exported locally — inspect audio; no timing measured":"Recording exported with integrity warnings; no timing measured";
+ }catch(e){result.error=String(e);result.status="Incomplete diagnostic; no timing measured";}
+ finally{
+ if(rec){try{rec.stop();}catch(_){}}
+ if(!closedMic)A.stopMicStream(stream);session("playback");
+ if(rec&&!exported)try{await deps.wait(150);save();result.status="Partial recording available — inspect warnings; no timing measured";}catch(e){result.exportError=String(e);}
+ if(player)try{player.release();}catch(_){}if(delay)try{delay.disconnect();}catch(_){}if(url)URL.revokeObjectURL(url);if(listener)nav.mediaDevices.removeEventListener("devicechange",listener);clearInterval(timer);try{if(ctx.state!=="closed")await ctx.close();}catch(_){}phase(result.status);
+ }
+ return result;
+}
+const api={snapshot,timestampSummary,workerProbe,run,runMusic,musicMatch,musicWav,sweepMusicWav,sweepEnergy,sweepStage,sweepControls,captureWav,rawCaptureExports};if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.XLSafariProbe=api;
 })(typeof self!=="undefined"?self:this);

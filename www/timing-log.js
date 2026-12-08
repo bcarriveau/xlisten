@@ -73,6 +73,6 @@
       return lines.join("\n");
     }
   }
-  const api = { build: "0.6.87", TimingLog };
+  const api = { build: "0.6.88", TimingLog };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.XLTimingLog = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
