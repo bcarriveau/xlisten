@@ -41,7 +41,7 @@ Earlier Android tests included a JBL speaker (~294 ms) and Android Auto (~223 ms
 
 On December 6, Android Chrome 0.6.64 measured 310.0/310.3 ms with both signals detected (5/5 each) while the browser reported about 9 ms. Quick automatically applied 310 ms before show playback; the maintainer confirmed synchronization by ear when the show began. A 0.6.66 repeat measured 309.0/309.1 ms with a near-correct browser estimate and offered a reversible trial instead. These are repeatable capture estimates, not independently measured absolute acoustic error.
 
-Safari Lab: local HTTPS `/safari-probe.html` tests the microphone routing and clocks without applying any timing.
+Safari Lab: HTTPS `/safari-probe.html` links to the new report-only `/safari-flash-beat.html` for quick blind CarPlay A/B comparisons using the saved Web Audio show route, alongside retained microphone and motion experiments.
 
 ### Visitor setup
 

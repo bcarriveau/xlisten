@@ -1,3 +1,7 @@
+## 0.6.98 — Safari Lab Flash + Beat (report only)
+
+- Add six blind A/B votes with replay and inconclusive exit, using the existing WebAudioPlayer and its saved show route (keepalive or stream). No mic, camera, motion sensors, FPP calls, timing writes or calibration application. Positive candidate advances graph audio relative to the screen marker; subjective estimate, not independently measured physical latency. Preserve previous motion experiments. Synthetic search/sign checks passed; iPhone/CarPlay validation pending.
+
 ## 0.6.97 — Continuous motion timing research
 
 - Add experimental continuous coded-buffer timing mode with independent normal, silent, +100 ms and return windows; finer smoothed-envelope correlation and explicit precision diagnostics. Preserve 0.6.96 quick and long fallback protocols. Log browser output/base latency and output timestamps as claims, not physical measurements. Save strictly passing continuous phone references locally for 24 hours, compare matching method/channel/browser/sample-rate references by frequency, and allow clearing. Different frequencies and mechanical coupling remain unverified sources of bias; no production calibration or offsets applied. Synthetic checks passed; physical validation pending. Target ~23 seconds excluding permission/audio initialization.
