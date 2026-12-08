@@ -1,3 +1,7 @@
+## 0.6.79 — Safari sink assignment gesture
+
+- Add a fresh assignment tap after output discovery; assign four fixed media elements before recording rather than switching sinks mid-test. Log each assignment and playback result, preserve partial measurements, and remove teardown context events. Diagnostic only; hardware routing and absolute latency remain unverified.
+
 ## 0.6.78 — Recognize iOS output labels
 
 - Safari Lab now recognizes the plain Speaker label and excludes Receiver when identifying the handset and external output. The 0.6.77 hardware report exposed three distinct output IDs after microphone permission; physical routing remains unverified. No production timing changes.
