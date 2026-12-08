@@ -1,3 +1,7 @@
+## 0.6.93 — Automatic motion lab sequence
+
+- Run all five motion stages automatically after one audio-start confirmation and eight-second placement countdown. Silent control uses zero gain on the test source; keepalive and AudioContext remain active. No stereo volume changes or per-stage taps. Optional screen wake lock; reject interruptions. Preserve 0.6.92 detector, timing controls, thresholds, and raw export. No production calibration changes; absolute latency remains unset.
+
 ## 0.6.92 — Mic-free Safari motion timing lab
 
 - Add an isolated DeviceMotion bass-envelope experiment: normal, muted, restored, +100 ms scheduled control and return, using the same coded 47/73/91 Hz pattern and WebAudio keepalive output. Logs raw axes, event/graph times, sample coverage and envelope lag, requires mute rejection, volume recovery and reversible added delay; no absolute latency or applied offset. Adds exact research-page/script public allowlist entries; no other routing or production calibration changes. Synthetic controls tested; physical Safari validation pending.
