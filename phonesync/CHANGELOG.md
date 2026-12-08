@@ -1,3 +1,8 @@
+## 0.6.75 — Safari microphone selection and cancellation hardware test
+
+- Protect microphone selection from Media Session pause/stop events while retaining explicit in-page cancellation; record cancellation source and early failure details. Avoid redundant audio-session transition before the Safari-specific microphone request.
+- Preserve the Stop handler regression contract and add mocked microphone selection/refusal/cleanup tests. Configured Sync controller regressions passed on the candidate before this version bump. Physical microphone/output routing and automatic acoustic latency remain unverified. No Android branch or main changes.
+
 ## 0.6.74 — Safari built-in microphone selection experiment
 
 - Request the built-in input by exact device ID when available; otherwise request under auto audio session, inspect the granted input, and retry once if needed. Restore playback and reject calibration if built-in input is not identified. Safari Lab exposes the same strategy and logs the granted microphone. Physical output routing and capture latency remain unverified. Android paths unchanged.
