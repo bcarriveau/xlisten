@@ -874,7 +874,8 @@
       ka.play().catch(() => {});
     } catch (e) { ka = null; }
   }
-  function stopListening(reason) {
+  function stopListening() {
+    const reason = arguments[0]; // Optional caller detail; preserve existing Stop entry point.
     closeBluetoothNotice();
     ++restoreAttempt; $("restoreaudio").hidden = true;
     if (cal && cal.busy) cal.abort(reason || "main player Stop");

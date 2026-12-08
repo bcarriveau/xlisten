@@ -728,9 +728,10 @@
         this._say("", 1);
       } catch (e) {
         R.error = e && e.cancelled ? "cancelled" : String(e && e.name ? e.name + ": " + e.message : e);
-        R.cancelReason=this.cancelReason; R.reasons.push(R.cancelReason||R.error); this._log("Auto-sync failed at "+(R.failureStage||"initial checks")+": "+(R.cancelReason||R.error));
+        R.cancelReason=this.cancelReason; this._log("Auto-sync failed at "+(R.failureStage||"initial checks")+": "+(R.cancelReason||R.error));
         if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) { R.error = "mic-denied"; R.reasons.push("the microphone is blocked: allow it for this site, then try again"); }
         else if (e && e.name === "NotFoundError") { R.error = "no-mic"; R.reasons.push("no microphone found"); }
+        else R.reasons.push(R.cancelReason||R.error);
       } finally {
         this._simMicOpen = false;
         try { if (devHandler) navigator.mediaDevices.removeEventListener("devicechange", devHandler); } catch (e) {}
