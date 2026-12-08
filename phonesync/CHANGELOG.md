@@ -1,3 +1,7 @@
+## 0.6.81 — Safari tap timing diagnostics
+
+- Separate sweep and noise trains, use an explicit scheduled +100 ms control, compare local clock fits with bracket and event-handler mappings, and report per-burst diagnostics. Still report-only; unknown touch bias and playback-route equivalence remain unresolved. Hardware validation pending.
+
 ## 0.6.80 — Safari tap timing experiment
 
 - Add an isolated report-only touch/acoustic timing experiment with continuous AudioWorklet capture, quiet and loaded touch events, normal and +100 ms test trains, clock and capture checks. Unknown physical touch-to-DOM latency and playback-route equivalence remain unresolved; never apply a correction. Hardware validation pending.
