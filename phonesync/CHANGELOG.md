@@ -1,3 +1,8 @@
+## 0.6.85 — Safari Lab CarPlay residual diagnostics
+
+- Add CarPlay residual test with extended capture, quiet/active energy and frequency samples, strict and exploratory correlation, plus a longer irregular coded-noise train. Diagnostic only.
+- Add one continuous low-level playback routing check with verified built-in input. No calibration applied; physical validation pending.
+
 ## 0.6.84 — Safari Lab CarPlay route experiments
 
 - Test verified built-in microphone with auto, playback, or HTML audio output. HTML audio requires a separate play gesture and reports detection only, not latency. No automatic correction; existing sweep and production defaults unchanged. Physical validation pending.
