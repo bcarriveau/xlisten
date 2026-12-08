@@ -1,3 +1,7 @@
+## 0.6.94 — Motion route comparison
+
+- Add selectable iPhone speaker → CarPlay → iPhone speaker comparison, reusing the unchanged five-stage automatic motion detector for each route. Confirm the output after each user-controlled handoff; fresh audio context per group, no routing changes during measurement. Record per-route controls, corrected candidate medians, spread and repeatability; report relative route difference only when all groups pass and phone baseline repeats. Retain original CarPlay-only mode, no microphone or absolute latency inference, no production calibration changes. Synthetic comparison checks passed; physical baseline pending.
+
 ## 0.6.93 — Automatic motion lab sequence
 
 - Run all five motion stages automatically after one audio-start confirmation and eight-second placement countdown. Silent control uses zero gain on the test source; keepalive and AudioContext remain active. No stereo volume changes or per-stage taps. Optional screen wake lock; reject interruptions. Preserve 0.6.92 detector, timing controls, thresholds, and raw export. No production calibration changes; absolute latency remains unset.
