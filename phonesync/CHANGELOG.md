@@ -1,3 +1,7 @@
+## 0.6.90 — Safari Lab accept automatic microphone selection
+
+- WAV capture accepts any automatically selected microphone (including CarPlay) for comparison, logs the actual label and tags all exported WAV filenames with the microphone name. Playback initialization, continuous capture, fixed-gain listening copy and vehicle-output confirmations remain unchanged. No forced microphone selection, timing measurement or calibration changes. Cellular allowlist from 0.6.89 retained. Hardware validation pending.
+
 ## 0.6.89 — Safari Lab cellular access
 
 - On this experimental branch only, allow the exact Safari Lab page and its three diagnostic JavaScript files on the existing public HTTPS listener. Retain all other public restrictions, request limits, and the default-deny fallback. No status, admin, debug, microphone upload, or additional backend proxy endpoints. WAV diagnostics unchanged except build label. Live cellular validation pending.

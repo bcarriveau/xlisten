@@ -294,7 +294,7 @@ function rawCaptureExports(cap,stages){
  return {original:captureWav(cap.samples,cap.fs),listening:captureWav(cap.samples,cap.fs,gain,false),stages:stats,meta:{sampleRate:cap.fs,samples:cap.samples.length,durationSec:cap.samples.length/cap.fs,firstSampleCtx:cap.t0,lastSampleEndCtx:cap.t0+cap.samples.length/cap.fs,peak,rms:Math.sqrt(sum/cap.samples.length),listeningGain:gain,listeningGainDb:20*Math.log10(gain),gaps:cap.gaps,maxGapMs:cap.maxGapMs,gapMs:cap.gapMs,overlaps:cap.overlaps,maxOverlapMs:cap.maxOverlapMs,originalFormat:"mono IEEE float32 WAV, unscaled recorder samples; assembled gaps are zero-filled and overlaps trimmed",listeningFormat:"mono PCM16 WAV, one fixed gain for entire recording"}};
 }
 async function runRawCapture(deps,report){
- const {ctx,nav,now,A}=deps,result={mode:"carplay-raw-wav",build:"0.6.89",applied:false,absoluteLatencyMs:null,relativeControlPassed:false,options:deps.options,phases:[],events:[],stages:[],samples:[],route:{},notes:"Continuous local-only microphone capture with original 0.6.86 playback and default mic initialization. No sweeps, no microphone switching, no offset. Graph time is not hardware capture time.",energyBandsHz:["<320","320–650","650–1200","1200–2200","2200–3600",">3600"]};
+ const {ctx,nav,now,A}=deps,result={mode:"carplay-raw-wav",build:"0.6.90",applied:false,absoluteLatencyMs:null,relativeControlPassed:false,options:deps.options,phases:[],events:[],stages:[],samples:[],route:{},notes:"Continuous local-only microphone capture with original 0.6.86 playback and default mic initialization. No sweeps, no microphone switching, no offset. Graph time is not hardware capture time.",energyBandsHz:["<320","320–650","650–1200","1200–2200","2200–3600",">3600"]};
  let player,stream,track,rec,delay,url,timer,listener,reference,seg,recordingStart,exported=false,closedMic=false;
  const phase=label=>{result.phases.push({label,...snapshot(ctx,nav,now)});report(result,label);};
  const session=type=>{try{if(nav.audioSession)nav.audioSession.type=type;}catch(e){result.events.push({sessionError:String(e),ctx:ctx.currentTime});}};
@@ -307,8 +307,9 @@ async function runRawCapture(deps,report){
  const muted=result.stages.find(s=>s.name==="muted"),normal=result.stages.find(s=>s.name==="normal"),restored=result.stages.find(s=>s.name==="restored");
  const db=(s,m)=>s&&m&&s.energy&&m.energy?20*Math.log10(Math.max(1e-12,s.energy.rms)/Math.max(1e-12,m.energy.rms)):null;
  result.volumeComparison={normalVsMutedDb:db(normal,muted),restoredVsMutedDb:db(restored,muted)};
- const files=[{name:"xlisten-mic-original-f32.wav",bytes:e.original},{name:"xlisten-mic-listening.wav",bytes:e.listening}];
- if(reference)files.push({name:"xlisten-playback-reference.wav",bytes:reference});
+ const prefix="xlisten-"+result.microphoneFileTag;
+ const files=[{name:prefix+"-mic-original-f32.wav",bytes:e.original},{name:prefix+"-mic-listening.wav",bytes:e.listening}];
+ if(reference)files.push({name:prefix+"-playback-reference.wav",bytes:reference});
  result.files=files.map(x=>({name:x.name,bytes:x.bytes.byteLength}));deps.exportAudio(files);exported=true;
  };
  try{
@@ -327,10 +328,12 @@ async function runRawCapture(deps,report){
  result.microphoneLabel=track.label||"";result.granted=track.getSettings();delete result.granted.deviceId;delete result.granted.groupId;
  result.iphoneMicVerified=/iphone|ipad|ipod|built[ -]?in|internal microphone/i.test(track.label||"")&&!/carplay/i.test(track.label||"");
  for(const event of ["mute","unmute","ended"])track.addEventListener(event,()=>result.events.push({trackEvent:event,atMs:now(),ctx:ctx.currentTime}));
- if(!result.iphoneMicVerified)throw Error("Automatic selection did not grant the iPhone microphone. Rerun; no forced selection.");
+ // Diagnostic only: accept the system-selected input, without forcing a route.
+ result.microphoneFileTag=(result.microphoneLabel||"unknown-mic").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,48)||"unknown-mic";
+ phase("Safari selected: "+(result.microphoneLabel||"unnamed microphone"));
  rec=await A.startRecorder(ctx,stream);recordingStart=ctx.currentTime;result.recorder=rec.kind;
  await waitGraph(ctx.currentTime+.6);
- await confirm("beforeCapture","Confirm vehicle speakers are playing; engine and blower off if possible");
+ await confirm("beforeCapture","Mic: "+(result.microphoneLabel||"unnamed")+" — confirm vehicle speakers are playing; engine and blower off if possible");
  const stage=async(name,seconds,label,say)=>{
  verify();const startCtx=ctx.currentTime+.5,endCtx=startCtx+seconds;if(endCtx-seg.t+seg.pos>player.duration-5)throw Error("Calibration track ran out");
  phase("Get ready — "+label);await waitGraph(startCtx);phase(say||("Recording "+label+" — stay quiet"));
