@@ -1,3 +1,7 @@
+## 0.6.97 — Continuous motion timing research
+
+- Add experimental continuous coded-buffer timing mode with independent normal, silent, +100 ms and return windows; finer smoothed-envelope correlation and explicit precision diagnostics. Preserve 0.6.96 quick and long fallback protocols. Log browser output/base latency and output timestamps as claims, not physical measurements. Save strictly passing continuous phone references locally for 24 hours, compare matching method/channel/browser/sample-rate references by frequency, and allow clearing. Different frequencies and mechanical coupling remain unverified sources of bias; no production calibration or offsets applied. Synthetic checks passed; physical validation pending. Target ~23 seconds excluding permission/audio initialization.
+
 ## 0.6.96 — Enhanced multi-channel motion research
 
 - Add selectable enhanced quick diagnostic: analyze individual and combined axes of linear acceleration, gravity-inclusive acceleration and rotation simultaneously; rank candidate frequency/channel pairs and hold the chosen channel fixed during independent timing controls. Phone-only enhanced single-tone amplitude 0.35 (previous 0.12), CarPlay amplitude unchanged. Exploratory 3 dB discovery and separately labeled weak evidence; original strict 6 dB timing gate remains. Log DOM event/handler/graph timestamp statistics without treating DOM timestamps as native measurement timestamps. Preserve legacy quick and long fallback modes; no applied offsets or production calibration changes. Hardware validation pending.
