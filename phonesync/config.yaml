@@ -1,5 +1,5 @@
 name: FPP Phone Sync - Safari Lab
-version: "0.7.06"
+version: "0.7.07"
 slug: phonesync
 description: >-
   Experimental iPhone, Safari and CarPlay research build. Not intended for production shows.
@@ -26,6 +26,7 @@ map:
   - share:rw
 options:
   music_dir: /media/phonesync
+  fm_frequency: ""
   fpp_address: ""
   next_song_preload: true
   preload_lead_seconds: 30
@@ -45,6 +46,7 @@ options:
   max_clients: 400
 schema:
   music_dir: str
+  fm_frequency: str?
   fpp_address: str?
   next_song_preload: bool
   preload_lead_seconds: int(5,120)

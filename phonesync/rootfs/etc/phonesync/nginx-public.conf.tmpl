@@ -31,7 +31,8 @@ server {
     if ($request_method !~ ^(GET|HEAD)$) { return 405; }
     # No general fallback proxy: explicitly allow only listener resources.
     location = / {
-        try_files /index.html =404;
+        if ($args != "") { rewrite ^ /index.html last; }
+        try_files /welcome.html =404;
     }
     location ~ ^/(index\.html|sync-engine\.js|webaudio-player\.js|calibrate\.js|auto-sync\.js|timing-log\.js|config\.json)$ {
         try_files $uri =404;
@@ -51,6 +52,7 @@ server {
         try_files $uri =404;
     }
     location = /visitor-next.js { try_files $uri =404; }
+    location = /welcome.html { try_files $uri =404; }
     # Audio served directly, not through the timing server. Flat audio files only.
     # Never follow symlinks or expose directory listings, admin files, or partial imports.
     location ~* "^/audio/([^./][^/]*\.(mp3|m4a|aac|ogg|wav|flac|oga|opus))$" {

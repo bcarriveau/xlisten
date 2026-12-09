@@ -1,3 +1,7 @@
+## 0.7.07 — Shared visitor welcome flow (Safari preview)
+
+- Restore Android Preview welcome page, FM frequency/status, listening choice, and timing confirmation prompt. iOS Web Audio selects zero automatic compensation for phone speaker and reported latency for car/Bluetooth from the visitor selection; explicit diagnostic query overrides remain. Visible output buttons switch in place. Android timing logic and separate Android/stable branches untouched. No physical audio-route detection claimed. Visitor show-start backend still to be ported. Integration and field testing pending.
+
 ## 0.7.06 — iPhone explicit output and playlist lookahead (experimental branch)
 
 - Explicit Phone speaker (zero automatic compensation) and Car/Bluetooth (reported latency) controls, with output selection retained in this tab; Timestamp comparison remains available. No automatic CarPlay inference. Passively log audio-session and remote-playback events. Port the existing 0.6.69 read-only FPP lookahead from Android Preview to iOS Web Audio only; use configured private LAN FPP address or imported host, preload one validated next song 30 seconds ahead, retain FPP prepare as authority, and allow confirmed unlimited fixed-order repeat wrapping to first main item. Reshuffle-at-wrap and ambiguous entries remain fallback cases. No new Android playback behavior, FPP plugin changes or stable merge. Physical and integration testing pending.
