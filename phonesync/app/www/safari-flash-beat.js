@@ -97,7 +97,7 @@ if(typeof module!=="undefined"&&module.exports)module.exports=flashBeatCore();
 else (function flashBeatPage(core){
   "use strict";
   const $=id=>document.getElementById(id);
-  const build="0.7.10";
+  const build="0.7.11";
   let ctx=null,player=null,el=null,priorSession=null,sources=[],buffer=null,ka=null,mediaUrl=null,kaUrl=null,native=false,mini=false;
   let state=core.initial(),current=null,log=null,busy=false,session=0,active=false,fine=null,raf=0;
   const get=k=>{try{return localStorage.getItem(k);}catch(_){return null;}};

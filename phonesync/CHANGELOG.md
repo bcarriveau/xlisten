@@ -1,3 +1,7 @@
+## 0.7.11 — Visitor controls and source parity (Safari preview)
+
+- Re-selecting the active iPhone output is a no-op; actual output-mode changes retain existing timing invalidation. Standard Audio exposes manual timing and audible confirmation without claiming an output-latency lock; hides unavailable Web Audio controls. Restore root/add-on source parity and run visitor regressions against packaged HTML. Preserve the predecoded handoff and audio algorithms. Physical and live HA testing pending.
+
 ## 0.7.10 — Platform-aware visitor controls (Safari preview)
 
 - Collapse synchronization controls for phone-speaker visitors; suppress the Android Bluetooth prompt for explicit phone-speaker selection. Keep Android Quick Auto-sync available and move iOS microphone calibration and estimator experiments under Advanced / debug. Add regular Bluetooth timing guidance and align welcome heading with player. Preserve playback and predecode algorithms. HA add-on only; physical testing pending.

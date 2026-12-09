@@ -1,6 +1,6 @@
 "use strict";
 const assert=require("node:assert/strict");
-const page=require("node:fs").readFileSync(require("node:path").join(__dirname,"../www/index.html"),"utf8");
+const page=require("node:fs").readFileSync(require("node:path").join(__dirname,"../phonesync/app/www/index.html"),"utf8");
 function part(a,b){let i=page.indexOf(a),j=page.indexOf(b,i);assert.ok(i>=0&&j>i);return page.slice(i,j);}
 const source=part("  let chromeRecommendationSeen = false;","  function renderPlayback(s)")+
 part("  function startListening() {","  // iPhone (element engine)")+
@@ -8,6 +8,7 @@ part("  function stopListening() {",'  for (const ev of ["progress"');
 const make=new Function("env",`
  let legacyTrialPrevious=null; let on=false,isAndroidChrome=env.chrome,wap=env.wap,cal=null,lastS=null,actx={},ka=null,restoreAttempt=0,wakeLock=null,resumeCalibrationConfirm=false;
  const window={__xlSimRoom:env.sim},navigator={},el={play:()=>Promise.resolve()},silentWavUrl=()=>"silent"; const platform=env.platform||"desktop",ua=env.ua||"",location=env.location||{protocol:"https:",href:"https://show.example:8443/?name=abc%20def"};
+ const isIOS=platform==="ios",qs=new URLSearchParams(location.href.split("?")[1]||"");
  const d={open:false,showModal(){if(env.throwModal)throw Error("modal");this.open=true;env.shows++},setAttribute(){this.open=true;env.shows++},removeAttribute(){this.open=false},close(){this.open=false}};
  const cd={open:false,showModal(){this.open=true;env.recommendations=(env.recommendations||0)+1;},close(){this.open=false;},removeAttribute(){this.open=false;},setAttribute(){this.open=true;}}; const nodes={};const $=id=>id==="chromedialog"?cd:id==="btdialog"?d:nodes[id]||(nodes[id]={classList:{add(){},remove(){},toggle(){}},addEventListener(n,f){this.click=f},scrollIntoView(){}});
  const tlog={event(s){env.logs.push(s)}},client={start(){env.starts++},kick(){},stop(){env.stops++}};
@@ -45,3 +46,8 @@ const u=make(env()).chromeIntentUrl;
 assert.ok(u({protocol:"http:",href:"http://192.168.1.20:8099/"}).startsWith("intent://192.168.1.20:8099/#Intent;scheme=http;"));
 assert.equal(u({protocol:"file:",href:"file:///tmp/index.html"}),"");
 console.log("Android Chrome recommendation before playback, native intent, optional continuation, platform exclusion: PASS");
+
+for(const listen of ["phone","car"]){
+ const e=env(true,{quick:true,platform:"android",location:{protocol:"https:",href:"https://show.example/?listen="+listen}}),x=make(e);x.tap();assert.equal(e.starts,1);assert.equal(e.shows,listen==="phone"?0:1);
+}
+console.log("Explicit phone speaker bypasses Bluetooth prompt; car still prompts: PASS");
