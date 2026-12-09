@@ -677,6 +677,7 @@
       const pos = this.showPosition(now);
       const st = this.state;
       const a = this.audio;
+      let immediateHandoff = false;
 
       // Web Audio player: the browser suspended/interrupted the context (screen off, call, focus loss).
       if (a.stalled) {
@@ -704,8 +705,10 @@
         try { a.load && a.load(); } catch (e) {}
         this.errs = [];
         this.lastSeekAt = -1e9;
-        this._status("loading", null);
-        return;
+        immediateHandoff = this.o.platform === "ios" && a.exactSeek && a.immediatePredecodedHandoff && a.readyState >= 4;
+        if (!immediateHandoff) { this._status("loading", null); return; }
+        // A completed predecode is available NOW. Use the same authoritative
+        // FPP target in this tick rather than waiting for onReady or a timer.
       }
       if (a.readyState < 1) {   // no metadata yet
         // Web Audio owns bounded fetch/decode attempts; don't reset an active
@@ -738,8 +741,12 @@
       if (a.paused) {
         this.reanchorPending = false;
         this._seek(target, now, "start");
-        this._status("buffering", null);
+        if (!immediateHandoff) this._status("buffering", null);
         const p = a.play();
+        if (immediateHandoff) {
+          this.log("predecoded handoff scheduled: " + st.file + " (same tick, " + (this.now()-now).toFixed(1) + " ms processing; graph lead " + Math.round(a.startLeadSec*1000) + " ms)");
+          this._status("playing", null);
+        }
         if (p && p.catch) p.catch((e) => { if (this.audio === a && this.running) this._status("blocked", null, String(e)); });
         return;
       }
@@ -925,7 +932,7 @@
     },
   };
 
-  const api = { build: "0.7.08", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
+  const api = { build: "0.7.09", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PhoneSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

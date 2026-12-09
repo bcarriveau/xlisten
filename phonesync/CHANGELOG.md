@@ -1,3 +1,7 @@
+## 0.7.09 — Immediate iPhone predecoded song handoff (experimental)
+
+- Keep the completed next-song AudioBuffer alongside its promise. When FPP authorizes a matching new song, promote it synchronously and schedule playback in the same controller tick, avoiding unconditional loading/buffering states and an extra timer wake. Incomplete/mismatched buffers retain the normal path. Log predecode completion and same-tick scheduling; this is processing time, not acoustic latency. iOS Web Audio only, no change to output compensation, FPP authority, Android playback or stable branch. A real FPP stop/start interval and the existing graph scheduling lead remain. Physical and integration tests pending.
+
 ## 0.7.08 — Visitor start and code parity (Safari preview)
 
 - Port the Android Preview optional visitor start and HA admin code manager (persistent labeled, revocable 8-hour codes). Keep start disabled and code protection enabled by default; same-origin TLS POST protection and fixed FPP target retained. iOS timing prompt uses selected output and audible confirmation rather than requiring a microphone test. Android/stable branches and sync algorithms remain untouched. No live deployment or integration test performed.

@@ -60,6 +60,7 @@
       this.startLeadSec = opts.startLeadSec == null ? 0.03 : opts.startLeadSec; // schedule this far ahead of the render clock
       this.fadeSec = opts.fadeSec == null ? 0.006 : opts.fadeSec;               // crossfade on seeks (no clicks)
       this.predecodeLeadSec = opts.predecodeLeadSec == null ? 25 : opts.predecodeLeadSec;
+      this.immediatePredecodedHandoff = opts.immediatePredecodedHandoff === true;
       this.engineName = "webaudio";
       this.exactSeek = true;                     // seeks land where asked: the engine needs no seek lead
       this.preservesPitch = false;               // resampling: rate changes are exact and linear
@@ -552,18 +553,25 @@
     }
     load() {}
     _load(url, gen, attempt) {
-      const pre = this._next && this._next.url === url ? this._next.p : null;
+      const next = this._next && this._next.url === url ? this._next : null;
+      const pre = next ? next.p : null;
       this._next = null;
       this._loadStage = pre ? "predecoded/pending" : "loading";
       this._latEvent("audio load " + (attempt + 1) + ": " + url + (pre ? " (using predecode)" : ""));
-      (pre || this._decode(url)).then((buf) => {
+      const ready = (buf) => {
         if (gen !== this._gen) return;
         this._buf = buf; this.duration = buf.duration; this.readyState = 4; this.decodeFails = 0;
         this._loadStage = "ready"; this.error = null;
         this._latEvent("audio decoded and ready: " + url + " (" + Math.round(buf.duration) + " s)");
         this._discardBytes(url);
         if (this.onReady) { try { this.onReady(); } catch (e2) {} }
-      }, (e) => {
+      };
+      // Only an already-resolved matching buffer can take the synchronous path.
+      if (this.immediatePredecodedHandoff && next && next.buf) {
+        this._latEvent("predecoded buffer promoted immediately: " + url);
+        ready(next.buf); return;
+      }
+      (pre || this._decode(url)).then(ready, (e) => {
         if (gen !== this._gen) return;
         this._discardBytes(url);
         this._loadStage = "failed";
@@ -605,7 +613,10 @@
     }
     _startPredecode(url) {
       const p = this._decode(url);
-      this._next = { url, p };
+      const next = this._next = { url, p };
+      if (this.immediatePredecodedHandoff) p.then(buf => {
+        if (this._next === next) { next.buf = buf; this._latEvent("next song predecode complete: " + url); }
+      }, () => {});
       p.catch(() => {
         if (this._next && this._next.p === p) {
           this._next = null; this._discardBytes(url);
@@ -751,7 +762,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.7.08";
+  WebAudioPlayer.build = "0.7.09";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);
