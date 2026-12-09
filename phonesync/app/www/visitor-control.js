@@ -26,7 +26,8 @@
     if($("visitorhint").textContent!==hint)$("visitorhint").textContent=hint;
     note.hidden=!ready||!!fm;
     const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
-    const guidance=ios?(!listeningNow?"Tap to listen first, then start the show when available.":calibratingNow?"Finish the current timing test first.":"Check that your listening output is selected. Confirm synchronization when the show plays."):!listeningNow?"Tap to listen first, then follow the Auto-sync guidance before starting the show.":calibratingNow?"Finish your Auto-sync calibration first.":"Use Auto-sync if available, or adjust the audio timing before starting the show.";
+    const phoneSpeaker=!ios&&/Android/.test(navigator.userAgent)&&new URLSearchParams(location.search).get("listen")==="phone";
+    const guidance=phoneSpeaker?(!listeningNow?"Tap to listen first, then start the show when available.":calibratingNow?"Finish your current timing test first.":"Phone speaker uses automatic timing. Adjust only if the music does not match the lights."):ios?(!listeningNow?"Tap to listen first, then start the show when available.":calibratingNow?"Finish the current timing test first.":"Check that your listening output is selected. Confirm synchronization when the show plays."):!listeningNow?"Tap to listen first, then follow the Auto-sync guidance before starting the show.":calibratingNow?"Finish your Auto-sync calibration first.":"Use Auto-sync if available, or adjust the audio timing before starting the show.";
     if(!note.hidden&&note.textContent!==guidance)note.textContent=guidance;
     if(status.state==="running")$("visitormessage").textContent="";
   }

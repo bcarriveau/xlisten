@@ -1,3 +1,7 @@
+## 0.7.12 — Stable release candidate preparation (Safari Preview)
+
+- Preserve Stable HA identity for eventual promotion; master remains unchanged. Android phone-speaker show-start guidance no longer asks for Auto-sync. Restrict public routes to visitor resources; standalone Safari research labs remain local-only. Reserve visitor-control port in public listener configuration. Update iPhone engine-default test and current release documentation. No change to playback/handoff or calibration algorithms; Android Preview quiet-car changes deferred. Real-show acceptance and full regression suite pending.
+
 ## 0.7.11 — Visitor controls and source parity (Safari preview)
 
 - Re-selecting the active iPhone output is a no-op; actual output-mode changes retain existing timing invalidation. Standard Audio exposes manual timing and audible confirmation without claiming an output-latency lock; hides unavailable Web Audio controls. Restore root/add-on source parity and run visitor regressions against packaged HTML. Preserve the predecoded handoff and audio algorithms. Physical and live HA testing pending.

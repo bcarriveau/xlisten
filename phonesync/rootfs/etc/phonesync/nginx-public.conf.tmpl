@@ -37,16 +37,7 @@ server {
     location ~ ^/(index\.html|sync-engine\.js|webaudio-player\.js|calibrate\.js|auto-sync\.js|timing-log\.js|config\.json)$ {
         try_files $uri =404;
     }
-    # Safari research branch only: expose the static, client-side diagnostic and its scripts.
-    # No status/debug/admin endpoints, upload routes, or general backend proxy.
-    location ~ ^/(safari-probe\.html|safari-probe\.js|safari-sinks\.js|safari-tap\.js|safari-video\.html|safari-video\.js|safari-motion\.html|safari-motion\.js|safari-flash-beat\.html|safari-flash-beat\.js)$ {
-        try_files $uri =404;
-    }
-        location = /safari-video-test.mp4 {
-            root /opt/phonesync/www;
-            types { video/mp4 mp4; }
-            try_files $uri =404;
-        }
+    # Standalone research labs remain local-only; no public diagnostic routes.
     location = /next-song.json {
         add_header Cache-Control "no-store" always;
         try_files $uri =404;

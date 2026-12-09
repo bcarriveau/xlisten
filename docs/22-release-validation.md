@@ -1,3 +1,20 @@
+# 22. Release validation — 0.7.12 release candidate
+
+December 8, 2026. Candidate branch `safari-quick-autosync`; master remains 0.6.67. FPP plugin version remains 0.5.0. Stable HA identity is retained in the candidate metadata for eventual promotion. This is not a stable release or production certification.
+
+Reported independent review of 0.7.11: trial merge passed 11 of 12 CI checks, simulated FPP → HA playback with song changes and Wi-Fi drop, iPhone handoff and visitor output controls, visitor codes and next-song tests. Remaining Firefox assertion expected the old iPhone default; 0.7.12 updates it. Android Preview's newer quiet-car trial is not imported. No further chirp or motion experiments are release gates.
+
+## Required real-show acceptance before merging
+
+- [ ] Two consecutive songs on actual CarPlay with the iPhone locked; no unexpected audio gap or loss of synchronization.
+- [ ] Android car audio Quick Auto-sync, check lights and confirm; Android phone-speaker Listen and Start Show without Auto-sync prompt.
+- [ ] QR welcome → FM station/status (no phone stream) and optional Start Show with a valid code; verify disabled/invalid-code behavior.
+- [ ] Live HA update, source parity and full regression suite; if cellular enabled, check public allowlist and deny routes from WAN.
+
+Do not merge until the maintainer accepts the results. Prior release evidence follows for historical context.
+
+---
+
 # 22. Release validation — 0.6.67
 
 December 6, 2026. FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.67. Android development branch: android-context-recovery. The maintainer authorized promotion to master. This is not a production certification.

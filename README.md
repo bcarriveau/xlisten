@@ -2,9 +2,9 @@
 
 Show audio on visitors' phones, synchronized with Falcon Player (FPP) 9.5 and newer. Scan a QR code and listen in a browser — no visitor app, account, cloud audio service or subscription. Local Wi-Fi is the default; optional cellular access uses the Home Assistant add-on, a trusted HTTPS certificate and a restricted port forward.
 
-## Safari Lab research build — 0.6.68
+## 0.7.12 — Stable release candidate (Safari Preview)
 
-FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.68. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
+FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.7.12. This candidate is on `safari-quick-autosync`; master remains 0.6.67 pending real-show acceptance. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
 
 | Feature | Status |
 |---|---|
@@ -13,7 +13,7 @@ FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.6.68. **Install the 
 | Android Chrome | Recommended Android browser; Web Audio default, baseline-free Quick Auto-sync confirmed on the maintainer’s setup. Other Android browsers offer Open in Chrome. |
 | Auto-sync | Android Chrome Quick Auto-sync (no speaker baseline, ~10–15 seconds); optional two-step precision calibration, reversible trials and manual timing. |
 | Cellular | Playback and audible synchronization confirmed in a wired phone-to-PC test. Wireless Android Auto, CarPlay, long-run drift and WAN security acceptance checks remain open. |
-| iPhone/iPad | Standard player by default; physical iPhone testing pending. Microphone fallback may advise rather than auto-apply. |
+| iPhone/iPad | Web Audio by default when available; phone speaker and car/Bluetooth timing modes, manual confirmation, predecoded next-song handoff. Standard Audio fallback supports manual adjustment. Locked-screen CarPlay acceptance pending. |
 | HTTPS | Trusted DuckDNS certificate used in field testing. Local-only needs no WAN port forward; optional public listener is separate. |
 | Diagnostics | Local status page, timing log, per-phone telemetry, calibration Details and optional WAV export. |
 
@@ -41,16 +41,19 @@ Earlier Android tests included a JBL speaker (~294 ms) and Android Auto (~223 ms
 
 On December 6, Android Chrome 0.6.64 measured 310.0/310.3 ms with both signals detected (5/5 each) while the browser reported about 9 ms. Quick automatically applied 310 ms before show playback; the maintainer confirmed synchronization by ear when the show began. A 0.6.66 repeat measured 309.0/309.1 ms with a near-correct browser estimate and offered a reversible trial instead. These are repeatable capture estimates, not independently measured absolute acoustic error.
 
-Safari Lab: HTTPS `/safari-probe.html` links to the new report-only `/safari-flash-beat.html` for quick blind CarPlay A/B comparisons using the saved Web Audio show route, alongside retained microphone and motion experiments.
+Research tools remain available on the local HTTPS listener for troubleshooting, not on the restricted cellular listener. They are not part of visitor setup or release acceptance.
 
 ### Visitor setup
 
-1. Park safely, connect the desired car/speaker output and open the trusted HTTPS show link. On Android, use Chrome.
-2. Tap Listen and choose **Run Quick Auto-sync**. Allow microphone access and keep the phone near the speaker for the short test; the show may be idle.
-3. When music plays, check the lights and tap **Sounds right — confirm synchronization**. If a trial is offered, try it only if timing is off; Undo or manual +/- remain available.
-4. Keep the page open. Stop/Listen retains the Web Audio calibrated total on an unchanged output; refresh, detected output changes or explicit resets clear it. Precision calibration remains available when Quick is unsupported or cannot measure reliably.
+Scan the QR code and choose FM Radio, Phone Speaker or Car Audio / Bluetooth. Park safely before adjusting timing.
 
-iPhone/iPad: use Safari and the existing standard player/manual timing; Quick Auto-sync and CarPlay are not physically validated. The actual Open in Chrome handoff and same-page restart behavior still need device testing.
+- **FM Radio:** tune to the configured station; no phone streaming.
+- **Android Phone Speaker:** tap to listen; automatic timing, optional manual adjustment.
+- **Android Car Audio / Bluetooth:** connect first, tap to listen in Chrome, and run Quick Auto-sync when prompted. Check the lights and confirm; precision calibration or manual adjustment remain available.
+- **iPhone/iPad:** use Safari, choose the output, tap to listen and confirm by ear when music plays. Adjust + if audio is late or − if early. Standard Audio fallback uses manual timing only.
+- **Regular Bluetooth:** additional manual adjustment may be needed. Keep the page open; recheck timing after refreshing or changing output.
+
+If enabled by the host, Start the Show is available after tapping Listen (FM does not require streaming). Code protection is enabled by default. See [release acceptance](docs/22-release-validation.md) before merging or deploying as stable.
 
 ## How it works
 - An FPP C++ plugin registers as a **MultiSyncPlugin**, the same pattern as fpp-LoRa. It gets every media and sequence

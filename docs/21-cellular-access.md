@@ -30,7 +30,7 @@ FPP -> HA:32399 UDP (private LAN only)
 
 ## Restricted listener
 
-Only the player, required scripts/config, eligible flat audio files and timing WebSocket are allowed. The public HTTP routes deny status, debug, QR and standalone microphone test pages. It blocks symlinks and directory listing, restricts WebSocket origins and request methods, rate-limits HTTP requests, caps active connections (32/source IP, 128 overall), limits each audio response to 256 KiB/s and bounds application-level WebSocket messages. The last limit also applies to LAN connections. HTTP range requests remain supported.
+Only the welcome/player, required scripts/config, next-song metadata, optional visitor status/start endpoints, eligible flat audio files and timing WebSocket are allowed. The public HTTP routes deny status, debug, QR and standalone microphone test pages. It blocks symlinks and directory listing, restricts WebSocket origins and request methods, rate-limits HTTP requests, caps active connections (32/source IP, 128 overall), limits each audio response to 256 KiB/s and bounds application-level WebSocket messages. The last limit also applies to LAN connections. HTTP range requests remain supported.
 
 These are **basic protections**, not authentication, DRM, a full security audit or DDoS protection. Anyone who knows a permitted audio URL may download it. Only keep show music in the configured folder, obtain the necessary music rights, monitor upload bandwidth, and disable the WAN rule outside show hours. Shared mobile NAT can make per-IP limits affect multiple visitors. Music is prefetched in bursts, so bitrate × listeners is only an average, not a peak bandwidth estimate.
 
@@ -39,7 +39,7 @@ These are **basic protections**, not authentication, DRM, a full security audit 
 - [ ] Trusted certificate and correct local/public DNS, including Wi-Fi off.
 - [ ] Restricted listener responds locally on 8444, correct WAN forward to 8444 (not 8443).
 - [ ] Player HTML/scripts, audio, Range/206 and WebSocket work.
-- [ ] From the restricted listener and later from cellular: `/status.html`, `/status.json`, `/debug/callbacks.json`, `/qr.html`, `/mic-test.html`, and an unknown path return 404; administration ports are not publicly reachable.
+- [ ] From the restricted listener and later from cellular: `/status.html`, `/status.json`, `/debug/callbacks.json`, `/qr.html`, `/mic-test.html`, `/safari-probe.html`, `/safari-motion.html`, `/safari-video.html`, `/safari-flash-beat.html`, `/safari-video-test.mp4`, and an unknown path return 404; administration ports are not publicly reachable.
 - [ ] Local status and HA setup still work for the host.
 - [ ] Step 2 timing, manual trial/Undo/confirmation, several track changes, screen lock, reconnect, loss/recovery, and 15–20 minutes of playback.
 - [ ] Check upload usage and limits with representative concurrency. Do not infer load capacity from a single phone.
