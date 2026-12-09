@@ -46,6 +46,11 @@ server {
             types { video/mp4 mp4; }
             try_files $uri =404;
         }
+    location = /next-song.json {
+        add_header Cache-Control "no-store" always;
+        try_files $uri =404;
+    }
+    location = /visitor-next.js { try_files $uri =404; }
     # Audio served directly, not through the timing server. Flat audio files only.
     # Never follow symlinks or expose directory listings, admin files, or partial imports.
     location ~* "^/audio/([^./][^/]*\.(mp3|m4a|aac|ogg|wav|flac|oga|opus))$" {

@@ -408,8 +408,9 @@
       }
       this._followCtxTime(sample);                                 // same render-clock read as the returned position
       if (this._claimLat != null) { const t = this.perfNow(), l = this._ring[this._ring.length - 1]; if (!l || t - l.t >= 150) { this._ring.push({ t, ms: this._claimLat * 1000 }); if (this._ring.length > 400) this._ring.shift(); } }
-      this.audibleLatency = this._verified != null ? this._verified : this._claimLat;
+      this.audibleLatency = this._verified != null ? this._verified : this.experimentalZeroLatency ? 0 : this._claimLat;
       if (this._verified != null) this.clockPath += "+verified";
+      else if(this.experimentalZeroLatency)this.clockPath += "+phone-zero";
       return ct - this.audibleLatency;
     }
 
@@ -582,6 +583,12 @@
       const p = this._prefetchProgress;
       return p && p.url !== this._src ? p : null;
     }
+    cancelPrefetch(url) {
+      if (!url || url === this._src || this._ahead !== url) return;
+      this._ahead = null; this._prefetchProgress = null;
+      if (this._next && this._next.url === url) this._next = null;
+      this._discardBytes(url);
+    }
     prefetch(url) {
       if (!url || url === this._src) return;
       const prior = this._prefetchProgress;
@@ -744,7 +751,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.7.05";
+  WebAudioPlayer.build = "0.7.06";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

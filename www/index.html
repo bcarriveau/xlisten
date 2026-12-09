@@ -107,7 +107,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.05</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.06</div>
   <div id="track">Not connected</div>
   <div id="gowrap">
     <button id="go">Tap to<br>listen</button>
@@ -212,7 +212,7 @@
       </details>
     </div>
     </details>
-    <div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone — Live timing</b><p class="hint">Reported latency is the iPhone default. Compare the two estimators while the actual show plays. No microphone or test sounds. Start at manual timing zero; use your FM radio or lights to judge. These are browser estimates, not acoustic measurements.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency (default)</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><label><input type="checkbox" id="iosfast" checked> Fast manual timing (one corrective seek)</label><p class="hint" id="iostotal">Effective compensation: not measured yet.</p><p id="ioslatmsg" class="hint" role="status"></p><div class="row"><button type="button" id="ioscapture">Capture live result</button><button type="button" id="ioscopylive" disabled>Copy comparison</button></div><p class="hint" id="ioslivehint">Listen for at least 6 seconds after changing timing, then capture. Compare both estimators if possible. Nothing is applied by capturing.</p><pre id="ioslivetxt" class="hint" hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>
+    <div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone — Live timing</b><div class="row" style="margin:8px 0"><button type="button" id="iosphone" aria-pressed="false">Phone speaker</button><button type="button" id="ioscar" aria-pressed="false">Car / Bluetooth</button></div><p class="hint" id="iosoutmsg"></p><p class="hint">Reported latency is the iPhone default. Compare the two estimators while the actual show plays. No microphone or test sounds. Start at manual timing zero; use your FM radio or lights to judge. These are browser estimates, not acoustic measurements.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency (default)</option><option value="phone">Phone speaker — zero compensation</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><label><input type="checkbox" id="iosfast" checked> Fast manual timing (one corrective seek)</label><p class="hint" id="iostotal">Effective compensation: not measured yet.</p><p id="ioslatmsg" class="hint" role="status"></p><div class="row"><button type="button" id="ioscapture">Capture live result</button><button type="button" id="ioscopylive" disabled>Copy comparison</button></div><p class="hint" id="ioslivehint">Listen for at least 6 seconds after changing timing, then capture. Compare both estimators if possible. Nothing is applied by capturing.</p><pre id="ioslivetxt" class="hint" hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
     <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The browser estimates output delay, even for the phone speaker. Some audio outputs need manual fine-tuning. When it sounds right, confirm the timing for this listening session. Refresh or change your audio output? Run Auto-sync again.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
@@ -245,11 +245,12 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.05"></script>
-<script src="webaudio-player.js?v=0.7.05"></script>
-<script src="calibrate.js?v=0.7.05"></script>
-<script src="auto-sync.js?v=0.7.05"></script>
-<script src="timing-log.js?v=0.7.05"></script>
+<script src="sync-engine.js?v=0.7.06"></script>
+<script src="webaudio-player.js?v=0.7.06"></script>
+<script src="calibrate.js?v=0.7.06"></script>
+<script src="auto-sync.js?v=0.7.06"></script>
+<script src="timing-log.js?v=0.7.06"></script>
+<script defer src="visitor-next.js?v=0.7.06"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -379,7 +380,11 @@
   const latencyHint = requestedLatencyHint();
   // iPhone live A/B/A/B with FM reference favored the reported estimator.
   function preferIOSReported(isIOS,override){return !!isIOS&&override!=="timestamp";}
-  let iosReported = preferIOSReported(isIOS,qs.get("ioslat"));
+  let iosSavedOutput=null; if(isIOS)try{iosSavedOutput=sessionStorage.getItem("xl.iosOutput");}catch(_){}
+  const iosOverride=qs.get("ioslat")||iosSavedOutput;
+  let iosReported = preferIOSReported(isIOS,iosOverride) && iosOverride!=="phone";
+  let iosSpeaker = isIOS && iosOverride==="phone";
+  const iosEstimator=()=>iosSpeaker?"phone":iosReported?"reported":"timestamp";
   XLAutoSync.AutoSync.storageMode = "";
   function makeWap() {
       let actual = latencyHint;
@@ -393,6 +398,7 @@
         onFatal: (why) => fallbackToElement(why),            // decode / out-of-memory
         onRecover: () => { if (client) client.resync(); },   // context running again after an interruption
       });
+      if(isIOS)wap.experimentalZeroLatency=iosSpeaker;
       audio = wap;
   }
   if (wantWA) {
@@ -735,7 +741,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.05";
+  const build = "0.7.06";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -752,7 +758,7 @@
 }
   let iosRows=[],iosCaptures=[],iosLastKey="",iosKeyAt=0,iosContextRef=null;
   function iosLiveKey(e){
-    return JSON.stringify([iosReported?"reported":"timestamp",wap.route,wap.mode,wap.verifiedMs,curOff(),client.globalOffsetSec,e.file,client.state?.epoch,client.stats.seeks,client.stats.reanchors,client.stats.clockSteps]);
+    return JSON.stringify([iosEstimator(),wap.route,wap.mode,wap.verifiedMs,curOff(),client.globalOffsetSec,e.file,client.state?.epoch,client.stats.seeks,client.stats.reanchors,client.stats.clockSteps]);
   }
   function collectIOSLive(p,e,d){
     if(!isIOS||!wap||!actx||!on||actx.state!=="running"||e.mode!=="playing"||!e.connected||document.hidden||(cal&&cal.busy)){iosRows=[];iosLastKey="";return;}
@@ -773,7 +779,7 @@
     const last=iosRows[ iosRows.length-1 ];
     if(!last||at-last.at>4000){$("ioslivehint").textContent="Live samples are stale. Keep the page visible and playing.";return;}
     const d=client.diagnostics();
-    const entry={estimator:iosReported?"reported":"timestamp",clockPath:last.path,route:wap.route,physicalRoute:"not independently verified",song:lastS.file,mode:wap.mode,manualMs:curOff(),globalMs:Math.round(client.globalOffsetSec*1000),latencyHint:actx._xlLatencyHint,sampleRate:actx.sampleRate,seekCount:d.seeks,reanchors:d.reanchors,clockSteps:d.clockSteps,summary};
+    const entry={estimator:iosEstimator(),clockPath:last.path,route:wap.route,physicalRoute:"not independently verified",song:lastS.file,mode:wap.mode,manualMs:curOff(),globalMs:Math.round(client.globalOffsetSec*1000),latencyHint:actx._xlLatencyHint,sampleRate:actx.sampleRate,seekCount:d.seeks,reanchors:d.reanchors,clockSteps:d.clockSteps,summary};
     iosCaptures.push(entry);if(iosCaptures.length>8)iosCaptures.shift();
     $("ioslivetxt").textContent=JSON.stringify({build,server:client.serverVersion||null,mode:"ios-live-show-comparison",captures:iosCaptures,acousticLatencyVerified:false},null,2);
     $("ioslivetxt").hidden=false;$("ioscopylive").disabled=false;
@@ -823,8 +829,25 @@
   }
   $("tlogresetclock").addEventListener("click", () => resetAudioClock());
   window.__xlResetClock = resetAudioClock;
-  $("iosestimator").hidden=!isIOS; $("ioslatselect").value=iosReported?"reported":"timestamp";
-  $("ioslatselect").addEventListener("change",()=>{const sel=$("ioslatselect"),msg=$("ioslatmsg");if(!wap||(cal&&cal.busy)||wap.mode==="calibrated"||wap._micHold){sel.value=iosReported?"reported":"timestamp";msg.textContent="Stop calibration or reset Bluetooth compensation before comparing estimators.";return;}iosReported=sel.value==="reported";wap.setExperimentalLatencySource(iosReported);tlog.event("iOS estimator selected: "+sel.value+"; manual offset unchanged");client.resync();msg.textContent="Estimator changed. Allow timing to settle; compare sound and copy timing log.";});
+  function paintIOSOutput(){const m=iosEstimator();$("ioslatselect").value=m;$("iosphone").setAttribute("aria-pressed",String(m==="phone"));$("ioscar").setAttribute("aria-pressed",String(m==="reported"));$("iosoutmsg").textContent=m==="phone"?"Phone speaker: zero automatic compensation (manual timing still available).":m==="reported"?"Car / Bluetooth: use Safari reported latency. Choose Phone speaker after disconnecting.":"Timestamp comparison; physical output unknown.";}
+  $("iosestimator").hidden=!isIOS; if(isIOS)paintIOSOutput();
+  function chooseIOSOutput(mode,explicitRoute){
+    const msg=$("ioslatmsg");if(!isIOS||!wap||(cal&&cal.busy)||wap._micHold){if(isIOS)paintIOSOutput();msg.textContent="Web Audio must be available and calibration stopped.";return;}
+    if(mode!=="phone"&&mode!=="reported"&&mode!=="timestamp")return;
+    if(!explicitRoute&&wap.mode==="calibrated"){paintIOSOutput();msg.textContent="Reset Bluetooth compensation before comparing estimators.";return;}
+    if(explicitRoute&&(wap.mode==="calibrated"||curOff()!==0))invalidateSessionCalibration("user selected audio output");
+    iosSpeaker=mode==="phone";iosReported=mode==="reported";
+    wap.experimentalZeroLatency=iosSpeaker;wap.setExperimentalLatencySource(iosReported);
+    if(explicitRoute){try{sessionStorage.setItem("xl.iosOutput",mode);}catch(_){}}
+    paintIOSOutput();tlog.event("iOS estimator selected: "+mode+"; "+(explicitRoute?"explicit output; manual timing reset":"manual offset unchanged"));client.resync();msg.textContent="Timing changed; check against the lights.";
+  }
+  $("ioslatselect").addEventListener("change",()=>chooseIOSOutput($("ioslatselect").value,false));
+  $("iosphone").addEventListener("click",()=>chooseIOSOutput("phone",true));
+  $("ioscar").addEventListener("click",()=>chooseIOSOutput("reported",true));
+  if(isIOS){
+    try{if(navigator.audioSession&&navigator.audioSession.addEventListener)navigator.audioSession.addEventListener("statechange",()=>tlog.event("iOS audio session state: "+navigator.audioSession.state+" (not physical route proof)"));}catch(_){}
+    try{el.addEventListener("webkitcurrentplaybacktargetiswirelesschanged",()=>tlog.event("iOS wireless target event: "+el.webkitCurrentPlaybackTargetIsWireless+" (not CarPlay proof)"));if(el.remote&&el.remote.addEventListener)for(const ev of ["connect","disconnect","connecting"])el.remote.addEventListener(ev,()=>tlog.event("iOS remote playback "+ev+" (not CarPlay proof)"));}catch(_){}
+  }
   $("iosfresh").addEventListener("click",()=>{resetAudioClock();$("ioslatmsg").textContent="Requested fresh context; check timing log. Clock reset clears session calibration.";});
   $("tlogclear").addEventListener("click", () => { tlog.rows.length = 0; tlog.events.length = 0; $("tlogtxt").textContent = tlog.text(tlogHeader()); $("tlogmsg").textContent = "Cleared."; });
   $("calcopy").addEventListener("click",()=>{const node=$("caldbg"),msg=$("calcopymsg");const done=ok=>{msg.textContent=ok?"Calibration log copied.":"Select and copy the details above.";};const fallback=()=>{try{const r=document.createRange();r.selectNodeContents(node);const s=getSelection();s.removeAllRanges();s.addRange(r);done(document.execCommand("copy"));}catch(e){done(false);}};try{if(navigator.clipboard&&navigator.clipboard.writeText&&window.isSecureContext)navigator.clipboard.writeText(node.textContent).then(()=>done(true),fallback);else fallback();}catch(e){fallback();}});

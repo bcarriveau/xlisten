@@ -1,3 +1,7 @@
+## 0.7.06 — iPhone explicit output and playlist lookahead (experimental branch)
+
+- Explicit Phone speaker (zero automatic compensation) and Car/Bluetooth (reported latency) controls, with output selection retained in this tab; Timestamp comparison remains available. No automatic CarPlay inference. Passively log audio-session and remote-playback events. Port the existing 0.6.69 read-only FPP lookahead from Android Preview to iOS Web Audio only; use configured private LAN FPP address or imported host, preload one validated next song 30 seconds ahead, retain FPP prepare as authority, and allow confirmed unlimited fixed-order repeat wrapping to first main item. Reshuffle-at-wrap and ambiguous entries remain fallback cases. No new Android playback behavior, FPP plugin changes or stable merge. Physical and integration testing pending.
+
 ## 0.7.05 — iPhone reported latency default (experimental branch)
 
 - Prefer reported output latency + base latency for iOS Web Audio live playback. Bill's live CarPlay A/B/A/B comparison found a repeatable ~65.6 ms estimator difference and favored the reported option by ear against FM. Keep Timestamp available in the existing selector and via `?ioslat=timestamp`; no fixed delay or stored calibration is added. Existing fallback for unavailable reported latency, Android/desktop defaults and synchronization algorithms remain unchanged. Synthetic preference checks passed; field verification after reload and on other routes still needed.
