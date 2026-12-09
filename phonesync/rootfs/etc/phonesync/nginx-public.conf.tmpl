@@ -28,14 +28,23 @@ server {
     client_max_body_size 1k;
     keepalive_timeout 15s;
     send_timeout 30s;
-    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    if ($request_method !~ ^(GET|HEAD|POST)$) { return 405; }
     # No general fallback proxy: explicitly allow only listener resources.
     location = / {
-        try_files /index.html =404;
+        if ($args != "") { rewrite ^ /index.html last; }
+        try_files /welcome.html =404;
     }
     location ~ ^/(index\.html|sync-engine\.js|webaudio-player\.js|calibrate\.js|auto-sync\.js|timing-log\.js|config\.json)$ {
         try_files $uri =404;
     }
+    # Standalone research labs remain local-only; no public diagnostic routes.
+    location = /next-song.json {
+        add_header Cache-Control "no-store" always;
+        try_files $uri =404;
+    }
+    location = /visitor-next.js { try_files $uri =404; }
+    location = /welcome.html { try_files $uri =404; }
+    location = /visitor-control.js { try_files $uri =404; }
     # Audio served directly, not through the timing server. Flat audio files only.
     # Never follow symlinks or expose directory listings, admin files, or partial imports.
     location ~* "^/audio/([^./][^/]*\.(mp3|m4a|aac|ogg|wav|flac|oga|opus))$" {
@@ -56,6 +65,22 @@ server {
         proxy_buffering off;
         proxy_read_timeout 1h;
         proxy_send_timeout 30s;
+    }
+    location = /visitor/status {
+        if ($request_method != GET) { return 405; }
+        proxy_pass http://127.0.0.1:18098;
+        proxy_connect_timeout 1s;
+        proxy_read_timeout 5s;
+        proxy_set_header Connection "";
+    }
+    location = /visitor/start {
+        if ($request_method != POST) { return 405; }
+        if ($http_origin != "https://$http_host") { return 403; }
+        client_max_body_size 256;
+        proxy_pass http://127.0.0.1:18098;
+        proxy_connect_timeout 1s;
+        proxy_read_timeout 8s;
+        proxy_set_header Connection "";
     }
     location / { return 404; }
 }

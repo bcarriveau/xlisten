@@ -470,7 +470,7 @@ void MiniServer::handleHttp(Conn& c, const HttpRequest& r) {
     }
     // --- files
     bool audio = r.path.rfind("/audio/", 0) == 0;
-    std::string rel = audio ? r.path.substr(7) : (r.path == "/" ? "index.html" : r.path.substr(1));
+    std::string rel = audio ? r.path.substr(7) : (r.path == "/" ? (r.query.empty() ? "welcome.html" : "index.html") : r.path.substr(1));
     const char* mime = mimeFor(ext(rel), audio);
     std::string full = (audio ? m_cfg.musicDir : m_cfg.wwwDir) + "/" + rel;
     struct stat st;

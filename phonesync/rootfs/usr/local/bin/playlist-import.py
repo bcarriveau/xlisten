@@ -216,6 +216,7 @@ class App:
         self.music = Path(music).resolve()
         self.path = Path(state)
         self.lock = threading.Lock()
+        self.visitor = None
         self.token = secrets.token_urlsafe(32)
         self.state = {"host": "", "playlists": [], "files": {}}
         if self.path.exists():
@@ -306,7 +307,20 @@ def handler(app):
                 playlist_section = '<p class="hint">No playlists found on this FPP player.</p>'
             else:
                 playlist_section = '<p class="hint">' + ("Saved selection: " + esc(", ".join(selected)) + ". Load playlists to sync again." if selected else "Load playlists above to get started.") + '</p>'
-            body = template.substitute(csrf=form, host=esc(host), error='<p class="error" role="alert">' + esc(error) + '</p>' if error else "", playlist_section=playlist_section, state_text="Working…" if busy else "Ready", message=esc(message), music_dir=esc(app.music))
+            visitor_section = ""
+            if app.visitor is not None:
+                visitor_section = '<section class="card"><h2>Visitor Start Show</h2><p class="hint">' + esc(app.visitor.admin_status()) + '</p>'
+                if app.visitor.options.get("visitor_start_enabled") is True and not app.visitor.requires_code():
+                    visitor_section += '<p class="hint" style="color:#e8cf6b"><strong>Warning: code protection is OFF.</strong> Anyone reaching the visitor HTTPS site can request a show start when allowed.</p>'
+                codes = app.visitor.admin_codes()
+                for r in codes:
+                    display = esc(r["code"]) if r["code"] else "Legacy PIN (not recoverable)"
+                    visitor_section += '<div class="code-row"><div><strong>' + esc(r["label"]) + '</strong><div class="visitor-pin">' + display + '</div><small>Expires ' + esc(r["expires"]) + '</small></div><form method="post" action="./">' + form + '<input type="hidden" name="code_id" value="' + esc(r["id"]) + '"><button name="action" value="visitor-revoke">Revoke</button></form></div>'
+                visitor_section += '<form method="post" action="./">' + form + '<label class="field" for="visitor-label">Name / label (optional)</label><div class="row"><input id="visitor-label" name="visitor_label" type="text" maxlength="80" placeholder="e.g. Family or neighbor" autocomplete="off"><button class="primary" name="action" value="visitor-generate">Generate 8-hour code</button></div></form>'
+                if codes:
+                    visitor_section += '<form method="post" action="./">' + form + '<button class="wide" name="action" value="visitor-revoke-all">Revoke all codes</button></form>'
+                visitor_section += '<p class="hint">Codes remain visible here until expiry or revocation. Share only with people you authorize to start the show. Reload this page to update the expiry list.</p></section>'
+            body = template.substitute(visitor_section=visitor_section, csrf=form, host=esc(host), error='<p class="error" role="alert">' + esc(error) + '</p>' if error else "", playlist_section=playlist_section, state_text="Working…" if busy else "Ready", message=esc(message), music_dir=esc(app.music))
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -338,8 +352,27 @@ def handler(app):
                 if not secrets.compare_digest(data.get("csrf", [""])[0], app.token):
                     self.send_error(403)
                     return
-                host = host_ip(data.get("host", [""])[0])
                 action = data.get("action", [""])[0]
+                if action in ("visitor-generate", "visitor-revoke", "visitor-revoke-all"):
+                    if app.visitor is None:
+                        raise ValueError("Visitor control is unavailable.")
+                    if action == "visitor-generate":
+                        app.visitor.generate(data.get("visitor_label", [""])[0])
+                    elif action == "visitor-revoke":
+                        code_id = data.get("code_id", [""])[0]
+                        if not code_id:
+                            raise ValueError("Select a code to revoke.")
+                        app.visitor.revoke(code_id)
+                    else:
+                        app.visitor.revoke()
+                    # POST/redirect/GET: refreshing the admin page must not create another code.
+                    self.send_response(303)
+                    self.send_header("Location", "./")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                host = host_ip(data.get("host", [""])[0])
                 if action == "list":
                     self.page(host, FPP(host).playlists())
                 elif action == "sync":
@@ -364,4 +397,11 @@ def handler(app):
 if __name__ == "__main__":
     options = json.loads(Path("/data/options.json").read_text())
     app = App(options["music_dir"], "/data/playlist-import.json")
+    from visitor_control import VisitorControl, launch
+    try:
+        app.visitor = VisitorControl(options)
+        visitor_server = launch(app.visitor)
+    except OSError:
+        app.visitor = None
+        print("Visitor control unavailable: loopback service could not bind.", flush=True)
     ThreadingHTTPServer(("0.0.0.0", 8098), handler(app)).serve_forever()

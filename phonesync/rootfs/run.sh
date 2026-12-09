@@ -77,8 +77,8 @@ write_config() {
     if ! openssl x509 -in "$CERT" -noout -checkend 0 >/dev/null 2>&1; then okc=false; msg="the certificate has expired"
     elif ! openssl x509 -in "$CERT" -noout -checkend 1209600 >/dev/null 2>&1; then msg="${msg:+$msg; }the certificate expires in under 14 days (is the DuckDNS app running and online?)"; fi
   fi
-  jq -n --arg v "0.6.0" --argjson tls "$TLS" --arg url "$url" --arg dom "$dom" --arg names "$names" --arg na "$notafter" --arg days "$days" --argjson ok "$okc" --arg msg "$msg" --argjson port "${HTTPS_PORT:-0}" \
-    '{version:$v, tls:$tls, httpsUrl:$url, domain:$dom, httpsPort:$port, certNames:($names|split(",")|map(select(.!=""))), certNotAfter:$na, certDaysLeft:(if $days=="" then null else ($days|tonumber) end), certOk:$ok, certMessage:$msg}' \
+  jq -n --arg v "0.6.0" --arg fm "$(cfg fm_frequency)" --argjson next "$(jq -r 'if .next_song_preload == false then false else true end' "$OPTS")" --argjson tls "$TLS" --arg url "$url" --arg dom "$dom" --arg names "$names" --arg na "$notafter" --arg days "$days" --argjson ok "$okc" --arg msg "$msg" --argjson port "${HTTPS_PORT:-0}" \
+    '{version:$v, fmFrequency:$fm, nextSongEnabled:$next, tls:$tls, httpsUrl:$url, domain:$dom, httpsPort:$port, certNames:($names|split(",")|map(select(.!=""))), certNotAfter:$na, certDaysLeft:(if $days=="" then null else ($days|tonumber) end), certOk:$ok, certMessage:$msg}' \
     > "${CFG_JSON}.tmp" && mv "${CFG_JSON}.tmp" "$CFG_JSON" || true
   if [ -n "$msg" ] && [ "${1:-}" != quiet ]; then bashio::log.warning "HTTPS: $msg"; fi
 }
@@ -117,4 +117,5 @@ fi
 [ "$BIND" = 0.0.0.0 ] && bashio::log.info "HTTP on :${BACKEND_PORT}"
 
 [ -n "${SUPERVISOR_TOKEN:-}" ] && XL_BACKEND_PORT="$BACKEND_PORT" python3 /usr/local/bin/playlist-import.py &
+python3 /usr/local/bin/next-song.py &
 exec /usr/local/bin/phonesync-server "${ARGS[@]}"

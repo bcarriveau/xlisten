@@ -185,9 +185,9 @@ Test signals: the short sweep Auto-sync uses today, a longer low sweep and a cod
 3. When the show plays, compare audio to the lights, fine-tune with +/- if needed and tap **Sounds right — confirm synchronization**.
 4. Keep the page open. Stop/Listen retains the Web Audio calibrated value on an unchanged output. Refresh, detected audio output changes or explicit timing resets clear it.
 
-Other Android browsers offer Open in Chrome or Continue. Safari/iPhone defaults to the standard player; manual timing remains available. The optional **Precision calibration (two steps)** measures the disconnected phone speaker first (saved per configuration), then the connected output. It remains a fallback; Quick does not require it.
+Other Android browsers offer Open in Chrome or Continue. Safari/iPhone defaults to Web Audio when available; select Phone Speaker or Car Audio / Bluetooth and confirm against the lights. Standard Audio fallback supports manual timing. The optional **Precision calibration (two steps)** measures the disconnected phone speaker first (saved per configuration), then the connected output. It remains a fallback; Quick does not require it.
 
-Safari/iPhone uses the standard player by default; it may only advise. Real iPhone and CarPlay verification is pending. See [calibration guide](../docs/20-chirp-calibration.md).
+Safari/iPhone uses Web Audio by default when available. Manual confirmation is by ear; it is not an independent acoustic measurement. Locked-screen CarPlay release acceptance is pending. See [calibration guide](../docs/20-chirp-calibration.md).
 
 ## Options
 | Option | Default | Meaning |
@@ -215,3 +215,7 @@ above don't clash with other add-ons.
 ## 0.6.14 diagnostic: AudioContext latency hint A/B/C
 
 Use the secure player URL with `?engine=webaudio&latency=interactive&debug=1`, then repeat with `balanced` and `playback`. Each reload creates a new context. Switch Bluetooth off, keep the same volume/position, start the player and run Step 1. Copy Details and the timing log; repeat three times per mode. Run the matching standalone mic-test page with `?latency=interactive`, `balanced`, and `playback` (self-test), without running the player in another tab. Compare base/output latency, capture-loop and graph-loop times, and audible show sync at zero. The hint is requested, not a guaranteed hardware buffer setting. A different round trip alone cannot distinguish output buffering from capture/timestamp bias. Baselines are isolated by hint; vehicle timing is session-only. Use `?latency=default` to return to playback.
+
+### 0.7.13 visitor flow
+
+The QR welcome page offers FM, Phone Speaker and Car Audio / Bluetooth. Android phone-speaker visitors need no mandatory Auto-sync; car audio retains Quick Auto-sync. Optional visitor show start and code management are configured in the authenticated HA setup UI. Standalone Safari research labs are local-only. Non-Safari iOS browsers receive a Safari recommendation with copy-link and Continue options. See the release acceptance checklist for outstanding physical tests.

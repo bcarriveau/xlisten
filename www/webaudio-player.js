@@ -60,6 +60,7 @@
       this.startLeadSec = opts.startLeadSec == null ? 0.03 : opts.startLeadSec; // schedule this far ahead of the render clock
       this.fadeSec = opts.fadeSec == null ? 0.006 : opts.fadeSec;               // crossfade on seeks (no clicks)
       this.predecodeLeadSec = opts.predecodeLeadSec == null ? 25 : opts.predecodeLeadSec;
+      this.immediatePredecodedHandoff = opts.immediatePredecodedHandoff === true;
       this.engineName = "webaudio";
       this.exactSeek = true;                     // seeks land where asked: the engine needs no seek lead
       this.preservesPitch = false;               // resampling: rate changes are exact and linear
@@ -408,11 +409,16 @@
       }
       this._followCtxTime(sample);                                 // same render-clock read as the returned position
       if (this._claimLat != null) { const t = this.perfNow(), l = this._ring[this._ring.length - 1]; if (!l || t - l.t >= 150) { this._ring.push({ t, ms: this._claimLat * 1000 }); if (this._ring.length > 400) this._ring.shift(); } }
-      this.audibleLatency = this._verified != null ? this._verified : this._claimLat;
+      this.audibleLatency = this._verified != null ? this._verified : this.experimentalZeroLatency ? 0 : this._claimLat;
       if (this._verified != null) this.clockPath += "+verified";
+      else if(this.experimentalZeroLatency)this.clockPath += "+phone-zero";
       return ct - this.audibleLatency;
     }
 
+    setExperimentalLatencySource(reported) {
+      this.preferReportedLatency=!!reported; this.releaseLock(null); this._rc=null; this._ring.length=0; this._lastTs=null; this._srcActive=null; this._switchSince=0; this._storedTried=true;
+      this._latEvent("experimental Safari estimator: "+(reported?"outputLatency + baseLatency":"outputTimestamp (original)"));
+    }
     _followCtxTime(sample = this._clockSample()) {
       const ct = sample.ct, nowP = sample.at; this.claimAt = nowP; this._latSample = sample;
       let lat = null, src = "ts";
@@ -547,18 +553,25 @@
     }
     load() {}
     _load(url, gen, attempt) {
-      const pre = this._next && this._next.url === url ? this._next.p : null;
+      const next = this._next && this._next.url === url ? this._next : null;
+      const pre = next ? next.p : null;
       this._next = null;
       this._loadStage = pre ? "predecoded/pending" : "loading";
       this._latEvent("audio load " + (attempt + 1) + ": " + url + (pre ? " (using predecode)" : ""));
-      (pre || this._decode(url)).then((buf) => {
+      const ready = (buf) => {
         if (gen !== this._gen) return;
         this._buf = buf; this.duration = buf.duration; this.readyState = 4; this.decodeFails = 0;
         this._loadStage = "ready"; this.error = null;
         this._latEvent("audio decoded and ready: " + url + " (" + Math.round(buf.duration) + " s)");
         this._discardBytes(url);
         if (this.onReady) { try { this.onReady(); } catch (e2) {} }
-      }, (e) => {
+      };
+      // Only an already-resolved matching buffer can take the synchronous path.
+      if (this.immediatePredecodedHandoff && next && next.buf) {
+        this._latEvent("predecoded buffer promoted immediately: " + url);
+        ready(next.buf); return;
+      }
+      (pre || this._decode(url)).then(ready, (e) => {
         if (gen !== this._gen) return;
         this._discardBytes(url);
         this._loadStage = "failed";
@@ -578,6 +591,12 @@
       const p = this._prefetchProgress;
       return p && p.url !== this._src ? p : null;
     }
+    cancelPrefetch(url) {
+      if (!url || url === this._src || this._ahead !== url) return;
+      this._ahead = null; this._prefetchProgress = null;
+      if (this._next && this._next.url === url) this._next = null;
+      this._discardBytes(url);
+    }
     prefetch(url) {
       if (!url || url === this._src) return;
       const prior = this._prefetchProgress;
@@ -594,7 +613,10 @@
     }
     _startPredecode(url) {
       const p = this._decode(url);
-      this._next = { url, p };
+      const next = this._next = { url, p };
+      if (this.immediatePredecodedHandoff) p.then(buf => {
+        if (this._next === next) { next.buf = buf; this._latEvent("next song predecode complete: " + url); }
+      }, () => {});
       p.catch(() => {
         if (this._next && this._next.p === p) {
           this._next = null; this._discardBytes(url);
@@ -740,7 +762,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.6.67";
+  WebAudioPlayer.build = "0.7.13";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

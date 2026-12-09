@@ -1,3 +1,190 @@
+## 0.7.13 — Safari browser recommendation and stable promotion
+
+- Recommend Safari before starting playback in identifiable alternate/in-app iOS browsers, matching Android's Chrome recommendation. Copy the full show URL or continue in the current browser; no unsupported automatic Safari launch. No prompt in detected Safari. Preserve timing and song handoff. Stable promotion authorized by maintainer; physical acceptance still pending.
+
+## 0.7.12 — Stable release candidate preparation (Safari Preview)
+
+- Preserve Stable HA identity for eventual promotion; master remains unchanged. Android phone-speaker show-start guidance no longer asks for Auto-sync. Restrict public routes to visitor resources; standalone Safari research labs remain local-only. Reserve visitor-control port in public listener configuration. Update iPhone engine-default test and current release documentation. No change to playback/handoff or calibration algorithms; Android Preview quiet-car changes deferred. Real-show acceptance and full regression suite pending.
+
+## 0.7.11 — Visitor controls and source parity (Safari preview)
+
+- Re-selecting the active iPhone output is a no-op; actual output-mode changes retain existing timing invalidation. Standard Audio exposes manual timing and audible confirmation without claiming an output-latency lock; hides unavailable Web Audio controls. Restore root/add-on source parity and run visitor regressions against packaged HTML. Preserve the predecoded handoff and audio algorithms. Physical and live HA testing pending.
+
+## 0.7.10 — Platform-aware visitor controls (Safari preview)
+
+- Collapse synchronization controls for phone-speaker visitors; suppress the Android Bluetooth prompt for explicit phone-speaker selection. Keep Android Quick Auto-sync available and move iOS microphone calibration and estimator experiments under Advanced / debug. Add regular Bluetooth timing guidance and align welcome heading with player. Preserve playback and predecode algorithms. HA add-on only; physical testing pending.
+
+## 0.7.09 — Immediate iPhone predecoded song handoff (experimental)
+
+- Keep the completed next-song AudioBuffer alongside its promise. When FPP authorizes a matching new song, promote it synchronously and schedule playback in the same controller tick, avoiding unconditional loading/buffering states and an extra timer wake. Incomplete/mismatched buffers retain the normal path. Log predecode completion and same-tick scheduling; this is processing time, not acoustic latency. iOS Web Audio only, no change to output compensation, FPP authority, Android playback or stable branch. A real FPP stop/start interval and the existing graph scheduling lead remain. Physical and integration tests pending.
+
+## 0.7.08 — Visitor start and code parity (Safari preview)
+
+- Port the Android Preview optional visitor start and HA admin code manager (persistent labeled, revocable 8-hour codes). Keep start disabled and code protection enabled by default; same-origin TLS POST protection and fixed FPP target retained. iOS timing prompt uses selected output and audible confirmation rather than requiring a microphone test. Android/stable branches and sync algorithms remain untouched. No live deployment or integration test performed.
+
+## 0.7.07 — Shared visitor welcome flow (Safari preview)
+
+- Restore Android Preview welcome page, FM frequency/status, listening choice, and timing confirmation prompt. iOS Web Audio selects zero automatic compensation for phone speaker and reported latency for car/Bluetooth from the visitor selection; explicit diagnostic query overrides remain. Visible output buttons switch in place. Android timing logic and separate Android/stable branches untouched. No physical audio-route detection claimed. Visitor show-start backend still to be ported. Integration and field testing pending.
+
+## 0.7.06 — iPhone explicit output and playlist lookahead (experimental branch)
+
+- Explicit Phone speaker (zero automatic compensation) and Car/Bluetooth (reported latency) controls, with output selection retained in this tab; Timestamp comparison remains available. No automatic CarPlay inference. Passively log audio-session and remote-playback events. Port the existing 0.6.69 read-only FPP lookahead from Android Preview to iOS Web Audio only; use configured private LAN FPP address or imported host, preload one validated next song 30 seconds ahead, retain FPP prepare as authority, and allow confirmed unlimited fixed-order repeat wrapping to first main item. Reshuffle-at-wrap and ambiguous entries remain fallback cases. No new Android playback behavior, FPP plugin changes or stable merge. Physical and integration testing pending.
+
+## 0.7.05 — iPhone reported latency default (experimental branch)
+
+- Prefer reported output latency + base latency for iOS Web Audio live playback. Bill's live CarPlay A/B/A/B comparison found a repeatable ~65.6 ms estimator difference and favored the reported option by ear against FM. Keep Timestamp available in the existing selector and via `?ioslat=timestamp`; no fixed delay or stored calibration is added. Existing fallback for unavailable reported latency, Android/desktop defaults and synchronization algorithms remain unchanged. Synthetic preference checks passed; field verification after reload and on other routes still needed.
+
+## 0.7.04 — iPhone live Web Audio focus (experimental branch)
+
+- Auto-mode iPhone/iPad now prefers Web Audio; explicit standard selection and existing failure fallback remain. Android and desktop engine-selection truth table unchanged. Safari Lab default follows the iOS auto choice. Actual show player offers a short copyable comparison of timestamp, reported output+base, applied compensation, user/global offset, internal error, clock uncertainty/RTT, heartbeat age and correction counters. Samples are collected only during visible, connected, stable live playback; capturing never changes offsets or estimators. Existing estimator behavior and sync controller are unchanged. Synthetic default/fallback and summary checks passed; physical playback and screen lock not verified.
+
+## 0.7.03 — Mini Light Show (Safari Lab)
+
+- Default to an original 5.6-second musical phrase with eight matched Christmas prop cues (tree, arches, windows, candy canes, stars, finale). Start directly in unrestricted fine tuning at 0 ms, without A/B; retain the original Flash + Beat as a selectable test. Both native HTML audio and Web Audio use identical generated 24 kHz PCM. Changes latch at phrase boundaries; confirm after two complete unchanged phrases. Record cue frame lateness, phrase count and adjustment history. No offset applied, no sensors or production playback changes. Synthetic cue/PCM/phase tests passed; physical Safari/CarPlay test pending.
+
+## 0.7.02 — Flash + Beat unrestricted fine adjustment (Safari Lab)
+
+- A/B votes now choose the initial fine-tuning midpoint only. Both engines permit the full -200 to +1400 ms phase range; former coarse boundaries no longer reject results. Preserve ±10 ms controls, true range-edge rejection, continuous beat, report-only behavior and both-pulse confirmation. Schedule using the full negative-advance bound; regression covers 180 ms after a 200–600 ms coarse bracket. No production playback changes.
+
+## 0.7.01 — Compare standard audio and Web Audio (Safari Lab)
+
+- Default to the saved show engine, permit explicit Standard Audio or Web Audio without changing show settings, and label the user-confirmed output. Native HTML audio plays a local PCM beat file and uses its media timeline for the screen phase, with the normal iOS keepalive preference. Web Audio retains the existing player path. Native WAV grid/sign checks passed; media-clock precision, CarPlay routing and equivalence to show MP3 remain unverified. Report only, no show or Android playback changes.
+
+## 0.7.00 — Flash + Beat live fine tuning (Safari Lab only)
+
+- Two coarse blind A/B choices, or Both close, open a continuous fixed-cadence beat and live phase slider with ±10 ms buttons. Keep audio scheduling on the existing WebAudioPlayer output, shift the visual reference equivalently, and latch changes per beat. Confirm only after two unchanged pulses; reject edge and inconclusive results. Report only; no show calibration, sensor capture or Android playback changes. Synthetic core checks passed; physical CarPlay verification pending.
+
+## 0.6.99 — Flash + Beat startup repair
+
+- Remove the saved-engine and user-agent startup gates for the explicit Safari Lab Web Audio test; log whether the normal player's saved engine matches, without writing any settings. Show script-load errors, bound audio startup to five seconds and retain failure details for copying. Existing show playback and motion experiments are unchanged. Mocked startup checks; real CarPlay not verified.
+
+## 0.6.98 — Safari Lab Flash + Beat (report only)
+
+- Add six blind A/B votes with replay and inconclusive exit, using the existing WebAudioPlayer and its saved show route (keepalive or stream). No mic, camera, motion sensors, FPP calls, timing writes or calibration application. Positive candidate advances graph audio relative to the screen marker; subjective estimate, not independently measured physical latency. Preserve previous motion experiments. Synthetic search/sign checks passed; iPhone/CarPlay validation pending.
+
+## 0.6.97 — Continuous motion timing research
+
+- Add experimental continuous coded-buffer timing mode with independent normal, silent, +100 ms and return windows; finer smoothed-envelope correlation and explicit precision diagnostics. Preserve 0.6.96 quick and long fallback protocols. Log browser output/base latency and output timestamps as claims, not physical measurements. Save strictly passing continuous phone references locally for 24 hours, compare matching method/channel/browser/sample-rate references by frequency, and allow clearing. Different frequencies and mechanical coupling remain unverified sources of bias; no production calibration or offsets applied. Synthetic checks passed; physical validation pending. Target ~23 seconds excluding permission/audio initialization.
+
+## 0.6.96 — Enhanced multi-channel motion research
+
+- Add selectable enhanced quick diagnostic: analyze individual and combined axes of linear acceleration, gravity-inclusive acceleration and rotation simultaneously; rank candidate frequency/channel pairs and hold the chosen channel fixed during independent timing controls. Phone-only enhanced single-tone amplitude 0.35 (previous 0.12), CarPlay amplitude unchanged. Exploratory 3 dB discovery and separately labeled weak evidence; original strict 6 dB timing gate remains. Log DOM event/handler/graph timestamp statistics without treating DOM timestamps as native measurement timestamps. Preserve legacy quick and long fallback modes; no applied offsets or production calibration changes. Hardware validation pending.
+
+## 0.6.95 — Short motion diagnostics (experimental)
+
+- Add quick eight-band frequency discovery and independent four-stage motion timing validation, early rejection, and a brief gross-motion check. Keep original long CarPlay and A/B/A modes; no microphone, production calibration, Android behavior, or applied offsets. Targets ~19 and ~27 seconds excluding setup; hardware validation pending.
+
+## 0.6.94 — Motion route comparison
+
+- Add selectable iPhone speaker → CarPlay → iPhone speaker comparison, reusing the unchanged five-stage automatic motion detector for each route. Confirm the output after each user-controlled handoff; fresh audio context per group, no routing changes during measurement. Record per-route controls, corrected candidate medians, spread and repeatability; report relative route difference only when all groups pass and phone baseline repeats. Retain original CarPlay-only mode, no microphone or absolute latency inference, no production calibration changes. Synthetic comparison checks passed; physical baseline pending.
+
+## 0.6.93 — Automatic motion lab sequence
+
+- Run all five motion stages automatically after one audio-start confirmation and eight-second placement countdown. Silent control uses zero gain on the test source; keepalive and AudioContext remain active. No stereo volume changes or per-stage taps. Optional screen wake lock; reject interruptions. Preserve 0.6.92 detector, timing controls, thresholds, and raw export. No production calibration changes; absolute latency remains unset.
+
+## 0.6.92 — Mic-free Safari motion timing lab
+
+- Add an isolated DeviceMotion bass-envelope experiment: normal, muted, restored, +100 ms scheduled control and return, using the same coded 47/73/91 Hz pattern and WebAudio keepalive output. Logs raw axes, event/graph times, sample coverage and envelope lag, requires mute rejection, volume recovery and reversible added delay; no absolute latency or applied offset. Adds exact research-page/script public allowlist entries; no other routing or production calibration changes. Synthetic controls tested; physical Safari validation pending.
+
+## 0.6.91 — Mic-free Safari Video Timing Lab
+
+- Isolated native MP4 route A/B/A experiment: preloaded H.264/AAC clip, iPhone speaker → CarPlay → iPhone speaker, four-second settling then twelve-second foreground frame timestamp capture per route. Logs actual route confirmations, handoffs, frame/currentTime clock relationships, dropped callbacks and interruptions; no microphone, camera, WebAudio or applied latency. Generates synthetic clip at add-on build time using temporary ffmpeg dependency. Static lab page, script and exact MP4 allowed on research HTTPS listeners; admin/status restrictions retained. No production playback or calibration changes. On-device validation pending.
+
+## 0.6.90 — Safari Lab accept automatic microphone selection
+
+- WAV capture accepts any automatically selected microphone (including CarPlay) for comparison, logs the actual label and tags all exported WAV filenames with the microphone name. Playback initialization, continuous capture, fixed-gain listening copy and vehicle-output confirmations remain unchanged. No forced microphone selection, timing measurement or calibration changes. Cellular allowlist from 0.6.89 retained. Hardware validation pending.
+
+## 0.6.89 — Safari Lab cellular access
+
+- On this experimental branch only, allow the exact Safari Lab page and its three diagnostic JavaScript files on the existing public HTTPS listener. Retain all other public restrictions, request limits, and the default-deny fallback. No status, admin, debug, microphone upload, or additional backend proxy endpoints. WAV diagnostics unchanged except build label. Live cellular validation pending.
+
+## 0.6.88 — Safari Lab continuous microphone WAV capture
+
+- Add a dedicated automatic-microphone CarPlay diagnostic preserving the 0.6.86 startup and keepalive. One continuous recording spans spoken cues and normal/muted/restored volume stages. Local export of unscaled float32 microphone WAV, fixed-gain PCM16 listening WAV and original playback reference; stage sample positions, capture integrity, volume comparisons and route confirmations in report. No sweep changes or latency estimate. No audio upload. Physical Safari validation pending.
+
+## 0.6.87 — Safari Lab embedded sweep controls
+
+- Preserve 0.6.86 music mode; add automatic and exact built-in iPhone input modes with the same playback initialization, repeated music and embedded unmodified sweep400 train. Confirm car output, record per-stage and continuous frequency-band energy, require mute/recovery and 0/+100/0 delay controls, and keep playing after mic closure for route confirmation. CarPlay mic runs are reported as inconclusive. No applied timing, production algorithm, Android, FPP or FM changes. Hardware validation pending.
+
+## 0.6.86 — Safari Lab continuous music correlation
+
+- Add an isolated CarPlay music experiment using the existing WebAudioPlayer keepalive route and original generated music WAV through its normal decode path. Test normal/muted/restored car stereo volume and a real +100 ms DelayNode control, then remove the delay. Report graph capture candidates only; no saved offset, FM/FPP changes, live markers or production calibration changes. Physical validation pending.
+
+## 0.6.85 — Safari Lab CarPlay residual diagnostics
+
+- Add CarPlay residual test with extended capture, quiet/active energy and frequency samples, strict and exploratory correlation, plus a longer irregular coded-noise train. Diagnostic only.
+- Add one continuous low-level playback routing check with verified built-in input. No calibration applied; physical validation pending.
+
+## 0.6.84 — Safari Lab CarPlay route experiments
+
+- Test verified built-in microphone with auto, playback, or HTML audio output. HTML audio requires a separate play gesture and reports detection only, not latency. No automatic correction; existing sweep and production defaults unchanged. Physical validation pending.
+
+## 0.6.83 — Safari Lab spoken TAP experiment
+
+- Optional simultaneous spoken TAP and screen touch, five attempts per phase, with acoustic peak diagnostics. Diagnostic only; no automatic adjustment. Existing sweep and Android behavior unchanged.
+- Physical iPhone validation pending.
+
+## 0.6.82 — Shorter Safari tap control experiment
+
+- Interleave three quiet tap groups with normal, +100 ms and repeated normal sweep trains. Remove deliberate main-thread load and the unreliable noise train from this diagnostic. Report raw underlying delay and tap drift; reject unstable controls or sweep skew. No automatic correction or production timing changes. Hardware validation pending.
+
+## 0.6.81 — Safari tap timing diagnostics
+
+- Separate sweep and noise trains, use an explicit scheduled +100 ms control, compare local clock fits with bracket and event-handler mappings, and report per-burst diagnostics. Still report-only; unknown touch bias and playback-route equivalence remain unresolved. Hardware validation pending.
+
+## 0.6.80 — Safari tap timing experiment
+
+- Add an isolated report-only touch/acoustic timing experiment with continuous AudioWorklet capture, quiet and loaded touch events, normal and +100 ms test trains, clock and capture checks. Unknown physical touch-to-DOM latency and playback-route equivalence remain unresolved; never apply a correction. Hardware validation pending.
+
+## 0.6.79 — Safari sink assignment gesture
+
+- Add a fresh assignment tap after output discovery; assign four fixed media elements before recording rather than switching sinks mid-test. Log each assignment and playback result, preserve partial measurements, and remove teardown context events. Diagnostic only; hardware routing and absolute latency remain unverified.
+
+## 0.6.78 — Recognize iOS output labels
+
+- Safari Lab now recognizes the plain Speaker label and excludes Receiver when identifying the handset and external output. The 0.6.77 hardware report exposed three distinct output IDs after microphone permission; physical routing remains unverified. No production timing changes.
+
+## 0.6.77 — Safari differential output routing lab
+
+- Add a diagnostic-only dual-output experiment with continuous microphone recording, fail-fast output enumeration, reversed element assignments, same-sink and +100 ms controls, and a direct Web Audio comparison. Reject interrupted capture or failed controls; never apply timing or infer absolute latency. Hardware validation pending. Production calibration behavior unchanged.
+
+## 0.6.76 — Safari system-selected input and route validation
+
+- Restore unforced system microphone selection to avoid the confirmed handset reroute. Flag Safari physical routes as unverified, reject device-change events and graph-rate changes, and prevent automatic application of own-chirp estimates with unknown capture/profile latency. Add isolated auto-session strategy to Safari Lab. Hardware and regression verification pending.
+
+## 0.6.75 — Safari microphone selection and cancellation hardware test
+
+- Protect microphone selection from Media Session pause/stop events while retaining explicit in-page cancellation; record cancellation source and early failure details. Avoid redundant audio-session transition before the Safari-specific microphone request.
+- Preserve the Stop handler regression contract and add mocked microphone selection/refusal/cleanup tests. Configured Sync controller regressions passed on the candidate before this version bump. Physical microphone/output routing and automatic acoustic latency remain unverified. No Android branch or main changes.
+
+## 0.6.74 — Safari built-in microphone selection experiment
+
+- Request the built-in input by exact device ID when available; otherwise request under auto audio session, inspect the granted input, and retry once if needed. Restore playback and reject calibration if built-in input is not identified. Safari Lab exposes the same strategy and logs the granted microphone. Physical output routing and capture latency remain unverified. Android paths unchanged.
+
+## 0.6.73 — Simplified reference test and Safari microphone routing (hardware verification pending)
+
+- Reference lab automatically fetches the current song and position, uses longer correlation windows, checks show epoch, and reports setup errors. iOS Web Audio calibration uses the Safari Lab plain microphone request and checks raw outputLatency before/open/after; no new auto-apply rules. Closed context probe readings are not marked valid.
+
+## 0.6.72 — Independent acoustic reference lab (hardware verification pending)
+
+- Add second-device acoustic recorder with reference-only and Bluetooth-only windows, local song correlation, repeatability and gap checks, and copyable report. No timing changes are applied. Production calibration unchanged.
+
+## 0.6.71 — iOS fast manual timing experiment (hardware verification pending)
+
+- Add iOS-only optional immediate resync on manual offset changes and live effective compensation display. Original gradual correction remains available by unchecking Fast manual timing. No calibration or Android algorithm changes.
+
+## 0.6.70 — Experimental iOS estimator comparison (hardware verification pending)
+
+- Add iOS-only opt-in reported output plus base latency estimator, original timestamp comparison, explicit fresh context button, and compact Safari Lab report. Default estimator and Android behavior unchanged. No automatic context replacement or microphone calibration changes.
+
+## 0.6.69 — Safari Lab expanded diagnostics (hardware verification pending)
+
+- Add playback-only probe, context latency hint and microphone rate options, continuous latency/clock snapshots, microphone track events, graph-loop calculations, JSON export and last-report recovery. Add Copy log to calibration details. Production timing algorithms unchanged.
+
+## 0.6.68 — Safari Lab diagnostic only
+
+- Add local Safari route/clock probe with two audio-session strategies, before/during/after audible checks, worker and main-thread capture capability, actual granted microphone settings, and graph-clock diagnostics. Never applies timing. No production playback changes; physical modern iPhone verification pending.
+
 ## 0.6.67 — recommend Chrome on other Android browsers
 
 - Before starting audio, recognized non-Chrome Android browsers and Android WebViews offer Open in Chrome or Continue in this browser. Use a user-initiated Android intent targeting Chrome with the current show URL, including scheme and port. Manual copy/paste and Play Store instructions remain available if the browser blocks the handoff or Chrome is missing. No automatic redirect, no double playback. Offer once per page; iOS, desktop and tested Android Chrome behavior unchanged. UA-spoofing browsers may be indistinguishable from Chrome.

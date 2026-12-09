@@ -10,7 +10,7 @@ function store(vals={}){const m=new Map(Object.entries(vals));return {getItem:k=
 const old=store({"phonesync.engine":"element","phonesync.waFail":"old"});
 const run=(ua,q="",s=store())=>choose(ua,{},new URLSearchParams(q),s,function(){});
 assert(run(ff,"",old).wantWA);assert(!run(ff,"engine=element",old).wantWA);assert(!run(ff,"",old).wantWA);assert(run(ff,"engine=auto",old).wantWA);
-assert(run(ch).wantWA);assert(!run(ios).wantWA);
+assert(run(ch).wantWA);assert(run(ios).wantWA);assert(!run(ios,"engine=element").wantWA);assert(!run(ios,"",store({"phonesync.waFail":"decode failed"})).wantWA);
 const c={currentTime:10,outputLatency:.2859,baseLatency:0,getOutputTimestamp(){return {contextTime:10,performanceTime:performance.now()};}};
 const a=new AutoSync({preferReportedLatency:true});a.ctx=c;assert.equal(a._rawOutLatencySec(),.2859);
 c.outputLatency=undefined;assert(Math.abs(a._rawOutLatencySec())<.02);

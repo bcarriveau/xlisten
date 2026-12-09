@@ -308,6 +308,7 @@
       } catch (e) { this._worker = null; }
     }
     stop() {
+      if(this.o.platform==="ios"){this._lookaheadFile=null;this._preparedFile=null;}
       this.running = false; this._audioProbe = null; this._cancelNextFetch(); this.prefetched.clear(); this.lastErr = null; this.playMode = "idle";
       if (this._worker) { try { this._worker.postMessage(0); this._worker.terminate(); } catch (e) {} try { root.URL.revokeObjectURL(this._workerUrl); } catch (e) {} this._worker = null; }
       clearInterval(this._tickTimer);
@@ -360,6 +361,7 @@
       this.resyncPending = false; this.reanchorPending = false; this.pendingSeekCheck = null; this.seekResiduals = [];
       this._wdClear(); this.wd.loadingSince = now;
       if (Math.abs(this.driftComp) > this.o.songDriftResetComp) { this.driftComp = 0; this.stats.driftResets++; }
+      if(this.o.platform==="ios"){this._lookaheadFile=null;this._preparedFile=null;}
       if (this.prefetched) this.prefetched.delete(this.loadedFile); // it is playing now: a later announcement must prefetch again
       if (this._nextFetch && this._nextFetch.file === this.loadedFile) this._cancelNextFetch();
     }
@@ -480,6 +482,7 @@
         }
         if (changed || repeat) this._wake("state");   // a song change must not wait for a (throttled) timer
       } else if (m.t === "prepare" && m.file) {
+        if(this.o.platform==="ios"){this.log("FPP prepare: "+m.file);if(m.file!==this.loadedFile&&(!this.state||m.file!==this.state.file)){this._lookaheadFile=null;this._preparedFile=m.file;}}
         this._prefetch(m.file);
       } else if (m.t === "hello") {
         this.serverVersion = typeof m.version === "string" ? m.version : null;
@@ -540,6 +543,19 @@
     _cancelNextFetch() {
       const n = this._nextFetch; this._nextFetch = null;
       if (n) { clearTimeout(n.timer); if (n.controller) try { n.controller.abort(); } catch (_) {} }
+    }
+    // iOS Preview ports 0.6.69 advisory lookahead; FPP prepare takes precedence.
+    prefetchLookahead(file) {
+      if(this.o.platform!=="ios"||!this.running||!file||this._preparedFile)return;
+      this._lookaheadFile=file;this.log("playlist lookahead: "+file);this._prefetch(file);
+    }
+    cancelLookahead(file) {
+      if(this.o.platform!=="ios"||this._lookaheadFile!==file||!file||file===this.loadedFile||(this.state&&file===this.state.file))return;
+      this._lookaheadFile=null;
+      const url=this.audioBase+encodePath(file);
+      if(this.audio&&typeof this.audio.cancelPrefetch==="function")this.audio.cancelPrefetch(url);
+      if(this._nextFetch&&this._nextFetch.file===file)this._cancelNextFetch();
+      this.prefetched.delete(file);this.log("playlist lookahead canceled: "+file);
     }
     _prefetch(file) {
       // An open for the current song isn't background loading.
@@ -661,6 +677,7 @@
       const pos = this.showPosition(now);
       const st = this.state;
       const a = this.audio;
+      let immediateHandoff = false;
 
       // Web Audio player: the browser suspended/interrupted the context (screen off, call, focus loss).
       if (a.stalled) {
@@ -688,8 +705,10 @@
         try { a.load && a.load(); } catch (e) {}
         this.errs = [];
         this.lastSeekAt = -1e9;
-        this._status("loading", null);
-        return;
+        immediateHandoff = this.o.platform === "ios" && a.exactSeek && a.immediatePredecodedHandoff && a.readyState >= 4;
+        if (!immediateHandoff) { this._status("loading", null); return; }
+        // A completed predecode is available NOW. Use the same authoritative
+        // FPP target in this tick rather than waiting for onReady or a timer.
       }
       if (a.readyState < 1) {   // no metadata yet
         // Web Audio owns bounded fetch/decode attempts; don't reset an active
@@ -722,8 +741,12 @@
       if (a.paused) {
         this.reanchorPending = false;
         this._seek(target, now, "start");
-        this._status("buffering", null);
+        if (!immediateHandoff) this._status("buffering", null);
         const p = a.play();
+        if (immediateHandoff) {
+          this.log("predecoded handoff scheduled: " + st.file + " (same tick, " + (this.now()-now).toFixed(1) + " ms processing; graph lead " + Math.round(a.startLeadSec*1000) + " ms)");
+          this._status("playing", null);
+        }
         if (p && p.catch) p.catch((e) => { if (this.audio === a && this.running) this._status("blocked", null, String(e)); });
         return;
       }
@@ -909,7 +932,7 @@
     },
   };
 
-  const api = { build: "0.6.67", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
+  const api = { build: "0.7.13", PhoneSyncClient, ClockSync, DEFAULTS, PROFILES, median, encodePath, readAudioBytes };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PhoneSync = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
