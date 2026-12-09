@@ -1,8 +1,8 @@
-name: FPP Phone Sync - Stable
+name: FPP Phone Sync - Safari Lab
 version: "0.7.13"
 slug: phonesync
 description: >-
-  Stable release. Local phone audio synchronized with Falcon Player shows.
+  Safari development preview. Local phone audio synchronized with Falcon Player shows.
 url: https://github.com/bcarriveau/xlisten
 arch:
   - aarch64
@@ -17,7 +17,7 @@ host_network: true
 # Admin UI is separate from the public visitor server.
 ingress: true
 ingress_port: 8098
-panel_title: xListen setup
+panel_title: xListen Safari Lab
 panel_icon: mdi:playlist-music
 panel_admin: true
 map:
