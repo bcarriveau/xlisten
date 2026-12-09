@@ -107,10 +107,10 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.09</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.10</div>
   <a href="/welcome.html" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
-  <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone speaker</button><button type="button" id="ioscar" aria-pressed="false">Car / Bluetooth</button></div>
+  <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone Speaker</button><button type="button" id="ioscar" aria-pressed="false">Car Audio / Bluetooth</button></div>
   <p class="hint" id="iosoutmsg" hidden></p>
   <div id="track">Not connected</div>
   <div id="gowrap">
@@ -188,7 +188,8 @@
   <p id="visitorguidance" hidden class="hint" style="font-size:.9rem;margin:8px 0"></p>
   <p id="visitormessage" role="status" aria-live="polite" style="font-size:.9rem"></p>
 </section>
-  <div class="card" id="timing">
+  <p class="hint" id="bluetoothhint" hidden>Using regular Bluetooth instead of CarPlay or Android Auto? You may need to adjust your audio timing manually.</p>
+  <div class="card" id="timing"><details id="visitoradjust" open><summary style="cursor:pointer;font-weight:700">Adjust synchronization</summary>
     <details id="calbeta" open style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Auto-sync</summary>
     <div id="cal">
       
@@ -233,7 +234,8 @@
       </details>
     </div>
     </details>
-    <div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone — Live timing (diagnostics)</b><p class="hint">Reported latency is the iPhone default. Compare the two estimators while the actual show plays. No microphone or test sounds. Start at manual timing zero; use your FM radio or lights to judge. These are browser estimates, not acoustic measurements.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency (default)</option><option value="phone">Phone speaker — zero compensation</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><label><input type="checkbox" id="iosfast" checked> Fast manual timing (one corrective seek)</label><p class="hint" id="iostotal">Effective compensation: not measured yet.</p><p id="ioslatmsg" class="hint" role="status"></p><div class="row"><button type="button" id="ioscapture">Capture live result</button><button type="button" id="ioscopylive" disabled>Copy comparison</button></div><p class="hint" id="ioslivehint">Listen for at least 6 seconds after changing timing, then capture. Compare both estimators if possible. Nothing is applied by capturing.</p><pre id="ioslivetxt" class="hint" hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>
+    <details id="iosadvanced" hidden><summary>Advanced / debug</summary><div id="iosestimator" hidden class="card" style="margin:10px 0"><b>iPhone — Live timing (diagnostics)</b><p class="hint">Reported latency is the iPhone default. Compare the two estimators while the actual show plays. No microphone or test sounds. Start at manual timing zero; use your FM radio or lights to judge. These are browser estimates, not acoustic measurements.</p><label>Estimator <select id="ioslatselect"><option value="timestamp">Timestamp (original)</option><option value="reported">Reported latency (default)</option><option value="phone">Phone speaker — zero compensation</option></select></label><button type="button" id="iosfresh">Recreate audio context</button><label><input type="checkbox" id="iosfast" checked> Fast manual timing (one corrective seek)</label><p class="hint" id="iostotal">Effective compensation: not measured yet.</p><p id="ioslatmsg" class="hint" role="status"></p><div class="row"><button type="button" id="ioscapture">Capture live result</button><button type="button" id="ioscopylive" disabled>Copy comparison</button></div><p class="hint" id="ioslivehint">Listen for at least 6 seconds after changing timing, then capture. Compare both estimators if possible. Nothing is applied by capturing.</p><pre id="ioslivetxt" class="hint" hidden style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></div>
+    </details>
     <div style="font-size:1.1rem">Timing: <b id="offv">0 ms</b><span id="offdef"> · default</span></div>
     <p class="hint" id="offhelp" style="margin:6px 0 10px">Start at <b>0</b>, then listen to the drum hits: <b>one hit = in sync</b>, a double hit = still off. Sound <b>late</b> (behind the lights)? Tap <b>+</b>. Sound early? Tap <b>&minus;</b>. The browser estimates output delay, even for the phone speaker. Some audio outputs need manual fine-tuning. When it sounds right, confirm the timing for this listening session. Refresh or change your audio output? Run Auto-sync again.</p>
     <p id="routemsg" class="hint" style="min-height:1.1em;margin:6px 0 0"></p>
@@ -248,15 +250,15 @@
       <p id="offresethelp" class="hint" style="margin:6px 0 0">No manual timing adjustment to undo.</p>
     </div>
 
-  </div>
-  <div class="card">
+  </details></div>
+  <details class="card" id="advancedtiming"><summary>Advanced / debug — timing logs</summary>
     <details id="tlogd"><summary style="cursor:pointer;opacity:.8">Timing log (for drift)</summary>
       <p class="hint" style="margin:8px 0">If the sound drifts during a session, let it run, then tap <b>Copy log</b> right after it drifts and paste it to the show owner. It keeps the last 10 minutes and never leaves this phone unless you paste it.<br>CLAIM = the output delay this page applies. If CLAIM moves while the sound did not, that is the cause.</p>
       <div class="row"><button type="button" id="tlogcopy">Copy log</button><button type="button" id="tlogclear">Clear</button></div><div class="row" style="margin-top:6px"><button type="button" id="tlogresetsync">Reset sync</button><button type="button" id="tlogresetclock">Reset audio clock</button><button type="button" id="tlogresetbt">Reset Bluetooth compensation</button><button type="button" id="tlogresetall">Reset all</button></div>
       <p class="hint" id="tlogmsg" style="min-height:1.1em;margin:6px 0 0"></p>
       <pre id="tlogtxt" class="hint" style="white-space:pre;overflow-x:auto;max-height:260px;overflow-y:auto;font-size:.65rem;margin:6px 0 0">No data yet: tap to listen first.</pre>
     </details>
-  </div>
+  </details>
   <p class="hint">Keep this page open. Locking the screen is OK on most phones, but if the sound drifts, open this page again and it will snap back in sync.</p>
   <div class="card">
     <div id="errbig">sync –</div>
@@ -266,13 +268,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.09"></script>
-<script src="webaudio-player.js?v=0.7.09"></script>
-<script src="calibrate.js?v=0.7.09"></script>
-<script src="auto-sync.js?v=0.7.09"></script>
-<script src="timing-log.js?v=0.7.09"></script>
-<script defer src="visitor-next.js?v=0.7.09"></script>
-<script defer src="visitor-control.js?v=0.7.09"></script>
+<script src="sync-engine.js?v=0.7.10"></script>
+<script src="webaudio-player.js?v=0.7.10"></script>
+<script src="calibrate.js?v=0.7.10"></script>
+<script src="auto-sync.js?v=0.7.10"></script>
+<script src="timing-log.js?v=0.7.10"></script>
+<script defer src="visitor-next.js?v=0.7.10"></script>
+<script defer src="visitor-control.js?v=0.7.10"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -560,7 +562,7 @@
   });
   let btNoticeShown = false;
   function maybeShowBluetoothNotice() {
-    if (!on || btNoticeShown || !isAndroidChrome || window.__xlSimRoom || (wap && wap.mode === "calibrated")) return;
+    if (qs.get("listen")==="phone" || !on || btNoticeShown || !isAndroidChrome || window.__xlSimRoom || (wap && wap.mode === "calibrated")) return;
     const d = $("btdialog");
     if (!d) { tlog.event("Android Bluetooth notice: dialog missing"); return; }
     const quick = quickSupported() && secureOk();
@@ -774,7 +776,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.09";
+  const build = "0.7.10";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -862,7 +864,7 @@
   }
   $("tlogresetclock").addEventListener("click", () => resetAudioClock());
   window.__xlResetClock = resetAudioClock;
-  function paintIOSOutput(){const m=iosEstimator();$("ioslatselect").value=m;$("iosphone").setAttribute("aria-pressed",String(m==="phone"));$("ioscar").setAttribute("aria-pressed",String(m==="reported"));$("iosoutmsg").textContent=m==="phone"?"Phone speaker: zero automatic compensation (manual timing still available).":m==="reported"?"Car / Bluetooth: use Safari reported latency. Choose Phone speaker after disconnecting.":"Timestamp comparison; physical output unknown.";}
+  function paintIOSOutput(){const m=iosEstimator();$("ioslatselect").value=m;$("iosphone").setAttribute("aria-pressed",String(m==="phone"));$("ioscar").setAttribute("aria-pressed",String(m==="reported"));$("iosoutmsg").textContent=m==="phone"?"Phone Speaker — adjust timing only if needed.":m==="reported"?"Car Audio / Bluetooth — check timing against the lights and confirm.":"Timestamp comparison; physical output unknown.";}
   $("iosestimator").hidden=!isIOS; $("iosoutput").hidden=!isIOS; $("iosoutmsg").hidden=!isIOS; if(isIOS)paintIOSOutput();
   else {const method=qs.get("listen");if(method==="phone"||["car","carplay","androidauto","bluetooth"].includes(method)){$("listeningmethod").hidden=false;$("listeningmethod").textContent=method==="phone"?"Phone speaker — tap to listen.":"Car / Bluetooth — connect your audio output, then tap to listen.";}}
   function chooseIOSOutput(mode,explicitRoute){
@@ -1232,6 +1234,13 @@
   }
   // "auto" = the one button: show-relative first when the show is audibly playing on this phone, beeps as the fallback.
   const DEBUG = /[?&]debug=1/.test(location.search); $("calmore").hidden = !DEBUG;
+  const phoneChoice = qs.get("listen")==="phone";
+  $("bluetoothhint").hidden = !(isIOS || platform==="android");
+  $("visitoradjust").open = DEBUG || !phoneChoice;
+  $("calbeta").open = !phoneChoice && !isIOS;
+  $("iosadvanced").hidden = !isIOS;
+  if(isIOS){$("iosadvanced").prepend($("calbeta")); $("iosadvanced").open=DEBUG; $("offhelp").textContent="If the music is behind the lights, tap +. If it is early, tap −. When it matches, confirm synchronization. Check timing again after changing audio output or refreshing.";}
+  $("advancedtiming").open=DEBUG;
   const capSupported = () => !!(wap && typeof window.MediaStreamTrackProcessor === "function") || !!(window.__xlSimRoom && window.__xlSimRoom.capTs && wap);
   const quickSupported = () => !!(isAndroidChrome && capSupported() && !/[?&]capflow=0/.test(location.search));
   function capBaseReady() { try { const b = JSON.parse(localStorage.getItem(XLAutoSync.AutoSync.capKey()) || "null"); return !!(b && typeof b.loopMs === "number" && b.loopMs < 400); } catch (e) { return false; } }

@@ -1,3 +1,7 @@
+## 0.7.10 — Platform-aware visitor controls (Safari preview)
+
+- Collapse synchronization controls for phone-speaker visitors; suppress the Android Bluetooth prompt for explicit phone-speaker selection. Keep Android Quick Auto-sync available and move iOS microphone calibration and estimator experiments under Advanced / debug. Add regular Bluetooth timing guidance and align welcome heading with player. Preserve playback and predecode algorithms. HA add-on only; physical testing pending.
+
 ## 0.7.09 — Immediate iPhone predecoded song handoff (experimental)
 
 - Keep the completed next-song AudioBuffer alongside its promise. When FPP authorizes a matching new song, promote it synchronously and schedule playback in the same controller tick, avoiding unconditional loading/buffering states and an extra timer wake. Incomplete/mismatched buffers retain the normal path. Log predecode completion and same-tick scheduling; this is processing time, not acoustic latency. iOS Web Audio only, no change to output compensation, FPP authority, Android playback or stable branch. A real FPP stop/start interval and the existing graph scheduling lead remain. Physical and integration tests pending.
