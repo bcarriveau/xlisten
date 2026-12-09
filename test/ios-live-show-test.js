@@ -19,3 +19,7 @@ function tests(select,summary){
  return "iOS default/fallback, all non-iOS combinations, diagnostic filtering and zero-value handling passed";
 }
 console.log(tests(new Function(choose+";return selectWebAudio")(),new Function(summary+";return liveSummary")()));
+
+function testPreference(fn){for(const override of [null,"","reported","timestamp","unknown"]){if(fn(true,override)!==(override!=="timestamp"))throw Error("iOS default/override");if(fn(false,override)!==false)throw Error("non-iOS changed");}return "PASS: iOS reported default, timestamp override, non-iOS unchanged";}
+const preference=page.match(/function preferIOSReported\([^\n]*\}/)[0];
+console.log(testPreference(new Function(preference+";return preferIOSReported")()));

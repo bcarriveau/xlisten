@@ -1,3 +1,7 @@
+## 0.7.05 — iPhone reported latency default (experimental branch)
+
+- Prefer reported output latency + base latency for iOS Web Audio live playback. Bill's live CarPlay A/B/A/B comparison found a repeatable ~65.6 ms estimator difference and favored the reported option by ear against FM. Keep Timestamp available in the existing selector and via `?ioslat=timestamp`; no fixed delay or stored calibration is added. Existing fallback for unavailable reported latency, Android/desktop defaults and synchronization algorithms remain unchanged. Synthetic preference checks passed; field verification after reload and on other routes still needed.
+
 ## 0.7.04 — iPhone live Web Audio focus (experimental branch)
 
 - Auto-mode iPhone/iPad now prefers Web Audio; explicit standard selection and existing failure fallback remain. Android and desktop engine-selection truth table unchanged. Safari Lab default follows the iOS auto choice. Actual show player offers a short copyable comparison of timestamp, reported output+base, applied compensation, user/global offset, internal error, clock uncertainty/RTT, heartbeat age and correction counters. Samples are collected only during visible, connected, stable live playback; capturing never changes offsets or estimators. Existing estimator behavior and sync controller are unchanged. Synthetic default/fallback and summary checks passed; physical playback and screen lock not verified.
