@@ -107,7 +107,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.12</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.13</div>
   <a href="/welcome.html" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
   <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone Speaker</button><button type="button" id="ioscar" aria-pressed="false">Car Audio / Bluetooth</button></div>
@@ -131,12 +131,12 @@
     <p id="chromeintro">For the best audio synchronization on Android, use Google Chrome. Quick Auto-sync is currently tested on Chrome; other browsers may need manual timing adjustments.</p>
     <a id="chromeopen" href="#" hidden>Open in Chrome</a>
     <button id="chromecontinue" type="button">Continue in this browser</button>
-    <details><summary>Chrome didn't open?</summary>
-      <p>Copy this show link and paste it into the Chrome address bar. If Chrome is not installed or is disabled, install or enable it first.</p>
+    <details id="browserhelp"><summary id="browserhelpsummary">Chrome didn't open?</summary>
+      <p id="browserhelptext">Copy this show link and paste it into the Chrome address bar. If Chrome is not installed or is disabled, install or enable it first.</p>
       <input id="chromeurl" type="text" readonly aria-label="Show link">
       <button id="chromecopy" type="button">Copy show link</button>
       <p id="chromecopystatus" role="status"></p>
-      <p><a style="color:#8ab4ff" href="https://play.google.com/store/apps/details?id=com.android.chrome" target="_blank" rel="noopener noreferrer">Google Chrome in the Play Store</a></p>
+      <p id="chromestore"><a style="color:#8ab4ff" href="https://play.google.com/store/apps/details?id=com.android.chrome" target="_blank" rel="noopener noreferrer">Google Chrome in the Play Store</a></p>
     </details>
   </dialog>
   <dialog id="btdialog" aria-labelledby="bttitle" aria-describedby="btinstructions">
@@ -268,13 +268,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.12"></script>
-<script src="webaudio-player.js?v=0.7.12"></script>
-<script src="calibrate.js?v=0.7.12"></script>
-<script src="auto-sync.js?v=0.7.12"></script>
-<script src="timing-log.js?v=0.7.12"></script>
-<script defer src="visitor-next.js?v=0.7.12"></script>
-<script defer src="visitor-control.js?v=0.7.12"></script>
+<script src="sync-engine.js?v=0.7.13"></script>
+<script src="webaudio-player.js?v=0.7.13"></script>
+<script src="calibrate.js?v=0.7.13"></script>
+<script src="auto-sync.js?v=0.7.13"></script>
+<script src="timing-log.js?v=0.7.13"></script>
+<script defer src="visitor-next.js?v=0.7.13"></script>
+<script defer src="visitor-control.js?v=0.7.13"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -551,6 +551,24 @@
     chromeRecommendationSeen=true;
     return true;
   }
+  function maybeRecommendSafari() {
+    if (chromeRecommendationSeen || !isIOS || window.__xlSimRoom) return false;
+    // iPad desktop UA and iPhone Safari both have Version + Safari; exclude identifiable alternative/in-app browsers.
+    const safari = /Version\/[\d.]+/.test(ua) && /Safari\//.test(ua) &&
+      !/(CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|Ddg|GSA|FBAN|FBAV|Instagram|Line\/|YaBrowser|Brave|Snapchat|TikTok|MicroMessenger|LinkedInApp)/i.test(ua);
+    if (safari) return false;
+    const d=$("chromedialog");
+    $("chrometitle").textContent="Use Safari for the best experience";
+    $("chromeintro").textContent="xListen is tested with Safari on iPhone and iPad. Other browsers or in-app browsers may need extra timing adjustments.";
+    $("chromeopen").hidden=true; $("chromestore").hidden=true;
+    $("browserhelpsummary").textContent="Open the show in Safari";
+    $("browserhelptext").textContent="Copy the show link, open Safari, and paste it into the address bar. You can also use your current app’s Open in Safari option if available.";
+    $("browserhelp").open=true; $("chromeurl").value=location.href; $("chromecopystatus").textContent="";
+    try { if(typeof d.showModal==="function")d.showModal(); else d.setAttribute("open",""); }
+    catch(e){d.setAttribute("open","");}
+    chromeRecommendationSeen=true;
+    return true;
+  }
   function closeChromeRecommendation() {
     const d=$("chromedialog"); if(d.open&&typeof d.close==="function")d.close();else d.removeAttribute("open");
   }
@@ -784,7 +802,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.12";
+  const build = "0.7.13";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -1015,7 +1033,7 @@
     if (wakeLock) wakeLock.release().catch(() => {});
     if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "none"; } catch (e) {} }
   }
-  $("go").addEventListener("click", () => { if(on)stopListening();else if(!maybeRecommendChrome())startListening(); });
+  $("go").addEventListener("click", () => { if(on)stopListening();else if(!maybeRecommendChrome()&&!maybeRecommendSafari())startListening(); });
   for (const ev of ["progress","loadedmetadata","canplay","playing","waiting","seeking","seeked","pause","emptied","timeupdate"]) {
     el.addEventListener(ev, () => { if (!wap && on) renderPlayback(lastS); });
   }

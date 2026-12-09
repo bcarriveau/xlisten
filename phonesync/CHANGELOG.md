@@ -1,3 +1,7 @@
+## 0.7.13 — Safari browser recommendation and stable promotion
+
+- Recommend Safari before starting playback in identifiable alternate/in-app iOS browsers, matching Android's Chrome recommendation. Copy the full show URL or continue in the current browser; no unsupported automatic Safari launch. No prompt in detected Safari. Preserve timing and song handoff. Stable promotion authorized by maintainer; physical acceptance still pending.
+
 ## 0.7.12 — Stable release candidate preparation (Safari Preview)
 
 - Preserve Stable HA identity for eventual promotion; master remains unchanged. Android phone-speaker show-start guidance no longer asks for Auto-sync. Restrict public routes to visitor resources; standalone Safari research labs remain local-only. Reserve visitor-control port in public listener configuration. Update iPhone engine-default test and current release documentation. No change to playback/handoff or calibration algorithms; Android Preview quiet-car changes deferred. Real-show acceptance and full regression suite pending.

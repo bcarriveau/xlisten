@@ -2,9 +2,9 @@
 
 Show audio on visitors' phones, synchronized with Falcon Player (FPP) 9.5 and newer. Scan a QR code and listen in a browser — no visitor app, account, cloud audio service or subscription. Local Wi-Fi is the default; optional cellular access uses the Home Assistant add-on, a trusted HTTPS certificate and a restricted port forward.
 
-## 0.7.12 — Stable release candidate (Safari Preview)
+## 0.7.13 — Stable release
 
-FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.7.12. This candidate is on `safari-quick-autosync`; master remains 0.6.67 pending real-show acceptance. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
+FPP plugin 0.5.0; Home Assistant add-on/standalone server 0.7.13. Stable promotion authorized by the maintainer; real-show acceptance remains outstanding. **Install the FPP plugin first.** HA is optional. Plugin-only mode serves audio and timing locally over HTTP; microphone calibration needs a separate trusted HTTPS front end in that mode.
 
 | Feature | Status |
 |---|---|
@@ -50,10 +50,10 @@ Scan the QR code and choose FM Radio, Phone Speaker or Car Audio / Bluetooth. Pa
 - **FM Radio:** tune to the configured station; no phone streaming.
 - **Android Phone Speaker:** tap to listen; automatic timing, optional manual adjustment.
 - **Android Car Audio / Bluetooth:** connect first, tap to listen in Chrome, and run Quick Auto-sync when prompted. Check the lights and confirm; precision calibration or manual adjustment remain available.
-- **iPhone/iPad:** use Safari, choose the output, tap to listen and confirm by ear when music plays. Adjust + if audio is late or − if early. Standard Audio fallback uses manual timing only.
+- **iPhone/iPad:** use Safari (other identifiable browsers offer a copy-link recommendation or Continue), choose the output, tap to listen and confirm by ear when music plays. Adjust + if audio is late or − if early. Standard Audio fallback uses manual timing only.
 - **Regular Bluetooth:** additional manual adjustment may be needed. Keep the page open; recheck timing after refreshing or changing output.
 
-If enabled by the host, Start the Show is available after tapping Listen (FM does not require streaming). Code protection is enabled by default. See [release acceptance](docs/22-release-validation.md) before merging or deploying as stable.
+If enabled by the host, Start the Show is available after tapping Listen (FM does not require streaming). Code protection is enabled by default. See [release acceptance](docs/22-release-validation.md) for real-show validation.
 
 ## How it works
 - An FPP C++ plugin registers as a **MultiSyncPlugin**, the same pattern as fpp-LoRa. It gets every media and sequence
