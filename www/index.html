@@ -107,7 +107,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.07</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.08</div>
   <a href="/welcome.html" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
   <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone speaker</button><button type="button" id="ioscar" aria-pressed="false">Car / Bluetooth</button></div>
@@ -178,6 +178,16 @@
   <p style="font-size:.88rem;line-height:1.4;margin-bottom:2px">Keep this page open. Check timing again after refreshing or changing audio output.</p>
 </section>
 <style>#timingreadyconfirm:disabled{background:#4b5563;color:#e5e7eb;cursor:wait}</style>
+<section id="visitorcontrol" hidden class="card" style="text-align:center">
+  <h2 style="font-size:1.15rem;margin:0 0 8px">Start the Show</h2>
+  <p id="visitorhint" class="hint">Enter the temporary code from the show owner.</p>
+  <form id="visitorform">
+    <input id="visitorcode" disabled type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" aria-label="Six-digit access code" placeholder="Access code" style="box-sizing:border-box;width:100%;padding:12px;border:1px solid #33406e;border-radius:10px;background:#0b1020;color:#eef;font:inherit;margin:8px 0">
+    <button id="visitorstart" disabled type="submit" style="width:100%;min-height:50px;background:#087b3d;color:white;border:0;border-radius:12px;font:inherit;font-weight:750">Start the Show</button>
+  </form>
+  <p id="visitorguidance" hidden class="hint" style="font-size:.9rem;margin:8px 0"></p>
+  <p id="visitormessage" role="status" aria-live="polite" style="font-size:.9rem"></p>
+</section>
   <div class="card" id="timing">
     <details id="calbeta" open style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Auto-sync</summary>
     <div id="cal">
@@ -256,12 +266,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.07"></script>
-<script src="webaudio-player.js?v=0.7.07"></script>
-<script src="calibrate.js?v=0.7.07"></script>
-<script src="auto-sync.js?v=0.7.07"></script>
-<script src="timing-log.js?v=0.7.07"></script>
-<script defer src="visitor-next.js?v=0.7.07"></script>
+<script src="sync-engine.js?v=0.7.08"></script>
+<script src="webaudio-player.js?v=0.7.08"></script>
+<script src="calibrate.js?v=0.7.08"></script>
+<script src="auto-sync.js?v=0.7.08"></script>
+<script src="timing-log.js?v=0.7.08"></script>
+<script defer src="visitor-next.js?v=0.7.08"></script>
+<script defer src="visitor-control.js?v=0.7.08"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -763,7 +774,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.07";
+  const build = "0.7.08";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -883,7 +894,7 @@
   });
   window.__xlTlog = tlog;
 
-  window.phonesync = { client, get audio() { return audio; }, get wap() { return wap; } };   // debug/measurement hook (used by demo/measure.js)
+  window.phonesync = { client, get audio() { return audio; }, get wap() { return wap; }, get listening() { return on && !!client && client.running; }, get calibrating() { return !!(cal && cal.busy); } };   // debug/measurement hook (used by demo/measure.js)
 
   // ---- lock-screen controls / media notification ------------------------------------
   function setSession(title) {

@@ -1,3 +1,7 @@
+## 0.7.08 — Visitor start and code parity (Safari preview)
+
+- Port the Android Preview optional visitor start and HA admin code manager (persistent labeled, revocable 8-hour codes). Keep start disabled and code protection enabled by default; same-origin TLS POST protection and fixed FPP target retained. iOS timing prompt uses selected output and audible confirmation rather than requiring a microphone test. Android/stable branches and sync algorithms remain untouched. No live deployment or integration test performed.
+
 ## 0.7.07 — Shared visitor welcome flow (Safari preview)
 
 - Restore Android Preview welcome page, FM frequency/status, listening choice, and timing confirmation prompt. iOS Web Audio selects zero automatic compensation for phone speaker and reported latency for car/Bluetooth from the visitor selection; explicit diagnostic query overrides remain. Visible output buttons switch in place. Android timing logic and separate Android/stable branches untouched. No physical audio-route detection claimed. Visitor show-start backend still to be ported. Integration and field testing pending.
