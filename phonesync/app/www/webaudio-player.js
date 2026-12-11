@@ -242,7 +242,7 @@
       this._out = null; this._dest = null;
       this._chk = null; this._lastTs = null; this._latSample = null; this._lastRecover = 0; this._wasStalled = false;
       this._lastRead = { ts: -1e9, fb: -1e9 }; this._srcActive = null; this._switchSince = 0;
-      this._ring.length = 0; this._rc = null; this._micHold = null; this._latStep = false;
+      this._ring.length = 0; this._rc = null; this._micHold = null; this._latStep = false; this._latRecheck = null;
       this._claimLat = null; this.audibleLatency = this._verified;
       this.releaseLock(null); this._storedTried = true;
       this.clockPath = "none";
@@ -321,7 +321,7 @@
       }
       if (!this._micHold) return null;
       this._latEvent("microphone closed: claim history restarted, applied latency follows the browser again" + (this._verified != null ? " (verified total " + Math.round(this._verified * 1000) + " ms was held throughout)" : ""));
-      this._micHold = null; this._ring.length = 0; this._resetLat(); this.noteDisturbance("microphone closed (the link may still be switching back from call mode)"); return null;
+      this._micHold = null; this._latRecheck = null; this._ring.length = 0; this._resetLat(); this.noteDisturbance("microphone closed (the link may still be switching back from call mode)"); return null;
     }
 
     // 0.6.11: a ROBUST claim for automatic mode.  Bill's Bluetooth log (Android 10 / Chrome 158): outputLatency flickers 281 <-> 310 ms every ~2 s (median ~309),
@@ -335,7 +335,7 @@
     // Bill's 0.6.12 Step 1 failed after he turned Bluetooth off and tapped, because preMicClaim was still the Bluetooth median.
     noteRouteChange(why) {
       const now = this.perfNow();
-      this._routeAt = now; this._ring.length = 0; this._rc = null;
+      this._routeAt = now; this._ring.length = 0; this._rc = null; this._latRecheck = null;
       this._latEvent("output changed (" + (why || "device change") + "): claim history started afresh (reads from the previous output are dropped)");
       this.noteDisturbance(why || "output changed");
     }
@@ -364,7 +364,35 @@
       return { ms: v[v.length >> 1], n: v.length, rangeMs: v[v.length - 1] - v[0] };
     }
     get claimIgnored() { return this._claimIgnored || 0; }
+    // iOS opt-in: discard stale history but hold the previous estimate while fresh, running-context readings settle.
+    recheckOutputLatency(why) {
+      const now = this.perfNow(), extra = this._out && this._out === this._dest ? this.streamExtraSec : 0;
+      const hold = Number.isFinite(this._claimLat) ? Math.max(0, this._claimLat - extra) : null;
+      this.releaseLock(null); this._storedTried = true; this._ring.length = 0; this._rc = null;
+      this._lastTs = null; this._srcActive = null; this._switchSince = 0; this._routeAt = now;
+      this._latRecheck = { reason: why || "requested", samples: [], src: null, hold, lastAt: -Infinity, at: now };
+      this.lastLatencyRecheck = this._latRecheck.reason;
+      this._latEvent("iOS automatic latency recheck: " + this.lastLatencyRecheck);
+    }
+    _recheckedClaim(lat, src, now) {
+      const q = this._latRecheck;
+      if (this.ctx.state !== "running" || !Number.isFinite(lat) || lat < 0 || lat > 2) return q.hold ?? 0;
+      if (q.src !== src) { q.src = src; q.samples = []; q.lastAt = -Infinity; }
+      if (q.hold == null) q.hold = lat; // provisional only, no old route estimate on a fresh page
+      if (now - q.lastAt >= 90) { q.samples.push({t:now,v:lat*1000}); q.lastAt = now; }
+      q.samples = q.samples.filter(x => now - x.t <= 4000);
+      if (q.samples.length < 8 || now - q.samples[0].t < 1500) return q.hold;
+      const xs = q.samples.map(x => x.v).sort((a,b)=>a-b);
+      if (xs[Math.floor(xs.length*.9)] - xs[Math.floor(xs.length*.1)] > 80) return q.hold;
+      const m = xs[xs.length >> 1] / 1000, R = this._rcState();
+      R.s = q.samples.slice(); R.srcKey = src; R.held = m; R.lastAdd = now; R.lastRaw = lat*1000;
+      this._latRecheck = null;
+      if (Math.abs(m - q.hold) > .03 && this._verified == null && !this.experimentalZeroLatency) { this._latStep = true; this.latSteps++; }
+      this._latEvent("iOS latency recheck settled (" + q.reason + "): " + Math.round(m*1000) + " ms; browser estimate, not acoustic measurement");
+      return m;
+    }
     _robustClaim(lat, src, now) {
+      if (this._latRecheck) return this._recheckedClaim(lat, src, now);
       const R = this._rcState(), ms = lat * 1000; R.lastRaw = ms; const med = (a) => { const q = a.slice().sort((x, y) => x - y); return q[q.length >> 1]; };
       if (R.srcKey !== src) { R.s = []; R.srcKey = src; R.stepSince = 0; R.held = null; R.lowSince = 0; }               // the two sources never share one window
       if (now < R.quarantineUntil) { R.qIgnored++; this._claimIgnored = (this._claimIgnored || 0) + 1; return R.held != null ? R.held : lat; }
@@ -416,7 +444,7 @@
     }
 
     setExperimentalLatencySource(reported) {
-      this.preferReportedLatency=!!reported; this.releaseLock(null); this._rc=null; this._ring.length=0; this._lastTs=null; this._srcActive=null; this._switchSince=0; this._storedTried=true;
+      this.preferReportedLatency=!!reported; this._latRecheck=null; this.releaseLock(null); this._rc=null; this._ring.length=0; this._lastTs=null; this._srcActive=null; this._switchSince=0; this._storedTried=true;
       this._latEvent("experimental Safari estimator: "+(reported?"outputLatency + baseLatency":"outputTimestamp (original)"));
     }
     _followCtxTime(sample = this._clockSample()) {
@@ -762,7 +790,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.7.14";
+  WebAudioPlayer.build = "0.7.15";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

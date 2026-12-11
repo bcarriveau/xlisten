@@ -129,5 +129,104 @@ class Tests(unittest.TestCase):
             self.assertTrue(restored.find_code(restored.settings(),new))
             self.assertEqual(len(restored.admin_codes()),2)
 
+
+    def test_end_show_only_initiating_browser_and_same_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            opts={"visitor_start_enabled":True,"visitor_start_require_code":True,"visitor_end_enabled":True,
+                  "fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+            calls=[]
+            status=state()
+            identity={"name":"","startTime":100,"scheduled":False}
+            def fake(host, endpoint, payload=None):
+                if endpoint=="/api/playlists":return ["Show"]
+                if endpoint=="/api/fppd/status":return status
+                if endpoint=="/api/player/status":return {"playlists":[dict(identity)]}
+                if endpoint=="/api/command":calls.append(payload);return 200
+                raise AssertionError(endpoint)
+            c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
+            code=c.generate("Starter")
+            token="A"*43
+            other="B"*43
+            c.refresh()
+            self.assertEqual(c.start(code,token)[0],200)
+            self.assertTrue(c.has_end_token(token))
+            self.assertFalse(c.status(token)["canEnd"])
+            status=state("playing","Show","both","a.mp3")
+            identity.update(name="Show",startTime=101)
+            c.refresh()
+            self.assertTrue(c.status(token)["canEnd"])
+            self.assertNotIn("canEnd",c.status())
+            self.assertNotIn("canEnd",c.status(other))
+            self.assertEqual(c.stop(other)[0],403)
+            self.assertEqual(c.stop(code)[0],403)
+            self.assertEqual(c.stop(token)[0],200)
+            self.assertEqual(calls[-1],{"command":"Stop Gracefully","args":["false"]})
+            self.assertEqual(c.status(token)["endState"],"requested")
+            self.assertEqual(c.stop(token)[0],409)
+            self.assertEqual(len(calls),2)
+            status=state("stopping gracefully","Show","both","a.mp3")
+            c.refresh()
+            self.assertEqual(c.status(token)["endState"],"pending")
+            self.assertIn("pending",c.admin_end_status())
+            status=state()
+            identity.update(name="")
+            c.refresh()
+            self.assertEqual(c.status(token)["endState"],"ended")
+            self.assertEqual(c.stop(token)[0],409)
+            self.assertEqual(len(calls),2)
+
+    def test_end_show_fails_closed_on_revocation_or_replacement(self):
+        for change in ("revoked","expired","new_run","disabled","no_code","start_disabled","scheduled","missing_identity"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                opts={"visitor_start_enabled":True,"visitor_start_require_code":True,"visitor_end_enabled":True,
+                      "fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+                calls=[]
+                status=state()
+                identity={"name":"","startTime":200,"scheduled":False}
+                def fake(host, endpoint, payload=None):
+                    if endpoint=="/api/playlists":return ["Show"]
+                    if endpoint=="/api/fppd/status":return status
+                    if endpoint=="/api/player/status":return {"playlists":[dict(identity)]} if identity else {}
+                    if endpoint=="/api/command":calls.append(payload);return 200
+                    raise AssertionError(endpoint)
+                c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
+                code=c.generate()
+                token="C"*43
+                self.assertEqual(c.start(code,token)[0],200)
+                status=state("playing","Show","both","a.mp3")
+                identity.update(name="Show",startTime=201)
+                c.refresh()
+                self.assertTrue(c.status(token)["canEnd"])
+                if change=="revoked":c.revoke()
+                if change=="expired":c.records[0]["expires"]=0
+                if change=="new_run":identity["startTime"]=202
+                if change=="disabled":opts["visitor_end_enabled"]=False
+                if change=="no_code":opts["visitor_start_require_code"]=False
+                if change=="start_disabled":opts["visitor_start_enabled"]=False
+                if change=="scheduled":identity["scheduled"]=True
+                if change=="missing_identity":identity.clear()
+                self.assertIn(c.stop(token)[0],(403,409))
+                self.assertEqual(len(calls),1)
+
+    def test_end_disabled_by_default_and_no_code_never_grants_stop(self):
+        for opts_extra in ({},{"visitor_end_enabled":True,"visitor_start_require_code":False}):
+            with tempfile.TemporaryDirectory() as tmp:
+                opts={"visitor_start_enabled":True,"fpp_address":"192.168.1.10",
+                      "visitor_start_target":"Show",**opts_extra}
+                calls=[]
+                def fake(host, endpoint, payload=None):
+                    if endpoint=="/api/playlists":return ["Show"]
+                    if endpoint=="/api/fppd/status":return state()
+                    if endpoint=="/api/command":calls.append(payload);return 200
+                    raise AssertionError("Unexpected FPP request: "+endpoint)
+                c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
+                code=c.generate() if c.requires_code() else ""
+                token="D"*43
+                self.assertFalse(c.end_enabled())
+                self.assertEqual(c.start(code,token)[0],200)
+                self.assertFalse(c.has_end_token(token))
+                self.assertEqual(c.stop(token)[0],403)
+                self.assertEqual(len(calls),1)
+
 if __name__=="__main__":
     unittest.main()

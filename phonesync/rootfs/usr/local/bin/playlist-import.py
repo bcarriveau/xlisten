@@ -231,6 +231,8 @@ class App:
     def status(self):
         with self.lock:
             result = {"busy": self.busy, "message": self.message, "completed": self.completed, "total": self.total, "counts": dict(self.counts)}
+        if self.visitor is not None and self.visitor.end_enabled():
+            result["visitorEnd"] = self.visitor.admin_end_status()
         result["connection"] = {"available": False, "fpp_address": self.fpp_address or self.state.get("host", ""), "relay_port": self.relay_port}
         # Read the local timing server only; do not contact FPP or start an import here.
         # The admin page can show the missing current song even before a playlist is selected.
@@ -321,6 +323,8 @@ def handler(app):
                 visitor_section = '<section class="card"><h2>Visitor Start Show</h2><p class="hint">' + esc(app.visitor.admin_status()) + '</p>'
                 if app.visitor.options.get("visitor_start_enabled") is True and not app.visitor.requires_code():
                     visitor_section += '<p class="hint" style="color:#e8cf6b"><strong>Warning: code protection is OFF.</strong> Anyone reaching the visitor HTTPS site can request a show start when allowed.</p>'
+                if app.visitor.end_enabled():
+                    visitor_section += '<p class="hint"><strong>Visitor End Show:</strong> <span id="visitor-end-status" role="status">' + esc(app.visitor.admin_end_status()) + '</span></p>'
                 codes = app.visitor.admin_codes()
                 for r in codes:
                     display = esc(r["code"]) if r["code"] else "Legacy PIN (not recoverable)"

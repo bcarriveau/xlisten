@@ -1,3 +1,9 @@
+## 0.7.15 — Safari timing recovery and optional visitor End Show
+
+- iPhone Web Audio: recheck browser-reported latency on Listen, refresh/player change, reset, output selection, detectable route changes and recovery. Fresh running-context samples must settle before replacing the held estimate. Manual correction range on iPhone is now −1500 to +1500 ms; separate browser estimate, manual adjustment and total are displayed. A reset clears confirmed timing; an ordinary recheck preserves it on the same output. Browser estimates are not physical measurements. Android timing algorithms remain unchanged.
+- Add opt-in `visitor_end_enabled` (default false). Requires Visitor Start and code protection. A successful code-authorized start can grant a browser-tab capability for the identified unscheduled playlist instance; a revoked/expired code, different run, unsupported preset or disabled setting cannot stop a show. Stop Listening remains local. FPP Stop Gracefully (not Stop Now or Stop After Loop) finishes the current entry and runs configured Lead Out. Display confirmed pending/ended state and authenticated admin status. A lost/ambiguous response is not automatically retried.
+- Add simulated fresh-reading and visitor authorization regressions. Physical CarPlay and live FPP/HA shutdown verification remain required.
+
 ## 0.7.14 — Administration and documentation
 
 - Replace static relay instructions with read-only FPP timing status in authenticated HA setup, using the existing local status poll. Distinguish current relay reception, fallback source, idle and unavailable status; no playback changes. Organize owner, visitor and developer documentation; update screenshot generators for the current interface. Rendered screenshot publication and live HA validation pending.

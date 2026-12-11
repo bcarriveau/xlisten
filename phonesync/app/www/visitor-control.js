@@ -4,13 +4,27 @@
   const $=id=>document.getElementById(id), card=$("visitorcontrol"), fm=$("fm");
   if(!card||location.protocol!=="https:")return;
   const form=$("visitorform"), pin=$("visitorcode"), button=$("visitorstart"), note=$("visitorguidance");
+  const end=$("visitorend"), endNote=$("visitorendnote");
+  const tokenKey="xl.visitorEndToken.v1";let token="",endNotice="";
+  try{token=sessionStorage.getItem(tokenKey)||"";}catch(_){}
+  const validToken=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{43}$/.test(v);
+  function saveToken(v){token=validToken(v)?v:"";try{if(token)sessionStorage.setItem(tokenKey,token);else sessionStorage.removeItem(tokenKey);}catch(_){}}
+  function authHeaders(headers={}){return validToken(token)?Object.assign({},headers,{Authorization:"Bearer "+token}):headers;}
   let busy=false, unavailable=false, pending=null, lastPoll=0, status=null, lastStatusAt=0, wasEligible=false;
   function eligible(){return !fm||!fm.hidden;}
   function listening(){return !!fm||!!(window.phonesync&&window.phonesync.listening);}
   function calibrating(){return !fm&&!!(window.phonesync&&window.phonesync.calibrating);}
-  function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;}
+  function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;}
+  function renderEnd(fresh){
+    if(!end||!endNote)return;
+    const e=fresh&&status&&status.endState, show=!!(fresh&&status&&status.canEnd&&validToken(token)&&(fm||!listening()));
+    end.hidden=!show;end.disabled=!show||busy||calibrating();
+    const messages={starting:"Waiting for the show to start…",requested:"Stop requested — waiting for FPP to confirm.",pending:"The show will end when the current song finishes. Thank you for watching!",ended:"Your show has ended or changed. Thank you for watching!",expired:"End Show unavailable: the show could not be identified.",unconfirmed:"Stop request was not confirmed. Check the show or contact its owner."};
+    const msg=validToken(token)?(messages[e]||endNotice||(!fresh?"Show status unavailable — checking…":"")):"";
+    endNote.hidden=!msg;if(endNote.textContent!==msg)endNote.textContent=msg;
+  }
   function render(){
-    if(!eligible()||!status||!status.enabled){hide();return;}
+    if(!eligible()||!status||!status.enabled){hide();if(eligible()&&!status)renderEnd(false);return;}
     card.hidden=false;
     const fresh=Date.now()-lastStatusAt<10000, ready=fresh&&status.canStart===true;
     const requireCode=status.requireCode!==false;
@@ -30,6 +44,7 @@
     const guidance=phoneSpeaker?(!listeningNow?"Tap to listen first, then start the show when available.":calibratingNow?"Finish your current timing test first.":"Phone speaker uses automatic timing. Adjust only if the music does not match the lights."):ios?(!listeningNow?"Tap to listen first, then start the show when available.":calibratingNow?"Finish the current timing test first.":"Check that your listening output is selected. Confirm synchronization when the show plays."):!listeningNow?"Tap to listen first, then follow the Auto-sync guidance before starting the show.":calibratingNow?"Finish your Auto-sync calibration first.":"Use Auto-sync if available, or adjust the audio timing before starting the show.";
     if(!note.hidden&&note.textContent!==guidance)note.textContent=guidance;
     if(status.state==="running")$("visitormessage").textContent="";
+    renderEnd(fresh);
   }
   async function poll(force){
     const e=eligible();
@@ -42,14 +57,14 @@
     if(typeof AbortController!=="function")return;
     const c=pending=new AbortController(), timer=setTimeout(()=>c.abort(),3500);
     try{
-      const r=await fetch("/visitor/status",{cache:"no-store",signal:c.signal});
+      const r=await fetch("/visitor/status",{cache:"no-store",headers:authHeaders(),signal:c.signal});
       if(pending!==c||!eligible()||busy)return;
       if(!r.ok){if(r.status===404||r.status===405)unavailable=true;status=null;render();return;}
       const s=await r.json();
       if(pending!==c||!eligible()||busy)return;
-      status=s;lastStatusAt=Date.now();render();
+      status=s;lastStatusAt=Date.now();if(s.endState)endNotice="";render();
     }catch(e){
-      if(pending===c){if(status)status={enabled:status.enabled,state:"unavailable",canStart:false,requireCode:status.requireCode};render();}
+      if(pending===c){lastStatusAt=0;if(status)status={enabled:status.enabled,state:"unavailable",canStart:false,requireCode:status.requireCode};render();}
     }finally{clearTimeout(timer);if(pending===c)pending=null;}
   }
   form.addEventListener("submit",async e=>{
@@ -65,11 +80,24 @@
       const r=await fetch("/visitor/start",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({code}),signal:c.signal});
       const result=await r.json();
       $("visitormessage").textContent=typeof result.message==="string"?result.message:"Show request unavailable.";
-      if(r.ok)status={enabled:true,state:"busy",canStart:false,requireCode};
+      if(r.ok){saveToken(result.endToken);endNotice="";status={enabled:true,state:"busy",canStart:false,requireCode,endState:token?"starting":undefined};}
     }catch(e){$("visitormessage").textContent="Request not confirmed. Check show status before retrying.";status={enabled:true,state:"unavailable",canStart:false,requireCode};}
+    finally{clearTimeout(timer);busy=false;render();poll(true);}
+  });
+  if(end)end.addEventListener("click",async()=>{
+    render();if(end.hidden||end.disabled||busy||!validToken(token))return;
+    if(!window.confirm("End the show after the current song finishes? This affects the entire light show."))return;
+    busy=true;endNotice="Requesting graceful stop…";status=Object.assign({},status,{canEnd:false,endState:"requested"});render();
+    const c=new AbortController(),timer=setTimeout(()=>c.abort(),9000);
+    try{
+      const r=await fetch("/visitor/end",{method:"POST",cache:"no-store",headers:authHeaders({"Content-Type":"application/json"}),body:"{}",signal:c.signal});
+      const result=await r.json();endNotice=typeof result.message==="string"?result.message:"Stop request not confirmed.";
+      if(!r.ok){status=Object.assign({},status,{endState:null,canEnd:false});lastStatusAt=0;}
+    }catch(_){endNotice="Stop request not confirmed. Check show status before retrying.";lastStatusAt=0;status=Object.assign({},status,{endState:null,canEnd:false});}
     finally{clearTimeout(timer);busy=false;render();poll(true);}
   });
   setInterval(()=>poll(false),250);
   window.addEventListener("pagehide",()=>{if(pending)pending.abort();pending=null;status=null;hide();});
+  window.addEventListener("pageshow",()=>poll(true));
   poll(true);
 })();

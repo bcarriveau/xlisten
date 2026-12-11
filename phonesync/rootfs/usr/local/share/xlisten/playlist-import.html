@@ -136,6 +136,7 @@ function renderConnection(c){
 }
 function render(data){
   renderConnection(data.connection);
+  const visitorEnd=byId("visitor-end-status");if(visitorEnd)visitorEnd.textContent=data.visitorEnd||"Unavailable";
   const missing=byId("missing-audio");
   missing.hidden=!data.missing_audio;
   missing.textContent=data.missing_audio?"Show audio unavailable: "+data.missing_audio+" — import the correct playlist when FPP is idle.":"";

@@ -126,7 +126,7 @@ and public DuckDNS record; keep the local DNS record pointing to HA for LAN visi
 The same QR URL works on both networks. Do not add a WAN rule until the restricted listener
 has been tested on the LAN. Disable the router rule when not running the show.
 
-The restricted listener allows the welcome/player, required scripts/config, next-song metadata, optional visitor status/start endpoints,
+The restricted listener allows the welcome/player, required scripts/config, next-song metadata, optional visitor status/start/end endpoints,
 audio files (no symlinks, no directory listing), and the timing WebSocket. Status,
 debug, QR and standalone mic-test pages remain local. It has request and concurrent
 connection limits (32 per source IP, 128 total) and caps each audio response at
@@ -195,7 +195,7 @@ Test signals: the short sweep Auto-sync uses today, a longer low sweep and a cod
 
 Other Android browsers offer Open in Chrome or Continue. Safari/iPhone defaults to Web Audio when available; select Phone Speaker or Car Audio / Bluetooth and confirm against the lights. Standard Audio fallback supports manual timing. The optional **Precision calibration (two steps)** measures the disconnected phone speaker first (saved per configuration), then the connected output. It remains a fallback; Quick does not require it.
 
-Safari/iPhone uses Web Audio by default when available. Manual confirmation is by ear; it is not an independent acoustic measurement. Locked-screen CarPlay release acceptance is pending. See [calibration guide](../docs/20-chirp-calibration.md).
+Safari/iPhone uses Web Audio by default when available. Audio delay is rechecked automatically on Listen, a refreshed page, a player/output change and detectable recovery. The visitor can also tap Recheck Audio Delay or Reset timing (clears the manual/confirmed correction). The manual range on iPhone is −1500 to +1500 ms. Automatic delay is a browser estimate; manual confirmation is by ear, not an independent acoustic measurement. Locked-screen CarPlay release acceptance is pending. See [calibration guide](../docs/20-chirp-calibration.md).
 
 ## Options
 | Option | Default | Meaning |
@@ -235,3 +235,11 @@ Enable visitor show start in the HA app configuration, choose the action (playli
 ### Visitor listening flow
 
 The QR welcome page offers FM, Phone Speaker and Car Audio / Bluetooth. Android phone-speaker visitors need no mandatory Auto-sync; car audio retains Quick Auto-sync. Optional visitor show start and code management are configured in the authenticated HA setup UI. Standalone Safari research labs are local-only. Non-Safari iOS browsers receive a Safari recommendation with copy-link and Continue options. See the release acceptance checklist for outstanding physical tests.
+
+### Visitor End Show — optional, code-protected only
+
+Set `visitor_end_enabled: true` in the HA app configuration **only if** both `visitor_start_enabled: true` and `visitor_start_require_code: true` are enabled. The default is false. HA's standard static configuration schema may display the switch even when the prerequisites are off; the server disables the feature unless all three are true.
+
+After a successful code-authorized start, a visitor on the same browser tab can request **End Show** after tapping Stop Listening. The End Show button is separate from the Listen button (also available for the initiating FM visitor). Confirm the request to finish the current FPP item and run the normal playlist Lead Out; configure your lights/switch-off webhooks in that Lead Out. Stopping listening alone never controls FPP. A pending message appears only once FPP reports a graceful stop; an uncertain result is not retried automatically. The authenticated setup page shows stop status.
+
+The capability is scoped to the exact active code and an identifiable, unscheduled FPP playlist run, and survives page refresh in the same tab but not an add-on restart. FPP must expose the playlist name and start time via `/api/player/status`. Direct playlists and presets directly invoking `Start Playlist` are supported; arbitrary presets or ambiguous runs do not grant stop permission. Revoking or expiring a code blocks further requests. The feature does not promise lights are off until the owner's configured Lead Out actions are verified on a live show.

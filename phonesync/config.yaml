@@ -1,5 +1,5 @@
 name: FPP Phone Sync - Stable
-version: "0.7.14"
+version: "0.7.15"
 slug: phonesync
 description: >-
   Stable release. Local phone audio synchronized with Falcon Player shows.
@@ -32,6 +32,7 @@ options:
   preload_lead_seconds: 30
   visitor_start_enabled: false
   visitor_start_require_code: true
+  visitor_end_enabled: false
   visitor_start_action: playlist
   visitor_start_target: ""
   visitor_static_playlist: ""
@@ -58,6 +59,7 @@ schema:
   preload_lead_seconds: int(5,120)
   visitor_start_enabled: bool
   visitor_start_require_code: bool
+  visitor_end_enabled: bool
   visitor_start_action: list(playlist|preset)
   visitor_start_target: str?
   visitor_static_playlist: str?

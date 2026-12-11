@@ -29,6 +29,8 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
   </form>
   <p id="visitorguidance" hidden class="hint" style="font-size:.9rem;margin:8px 0"></p>
   <p id="visitormessage" role="status" aria-live="polite" style="font-size:.9rem"></p>
+  <button type="button" id="visitorend" hidden disabled style="min-width:80px;min-height:56px;border:1px solid #e2a74e;border-radius:12px;background:#35290e;color:#ffe49a;font:inherit;font-weight:750;padding:8px">End Show</button>
+  <p id="visitorendnote" class="hint" role="status" aria-live="polite" hidden></p>
 </section>
 </main>
 <details><summary>Opened in a Wi-Fi sign-in window?</summary><p>Open the link below in your normal browser. Choose Stay Connected if your show Wi-Fi has no internet.</p><code id="browserurl"></code></details>
@@ -82,4 +84,4 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
   window.addEventListener("pagehide",stopFM);
   window.addEventListener("pageshow",()=>{if(!$("fm").hidden&&!inFM){inFM=true;connect();}});
   $("browserurl").textContent=location.origin+"/";
-})();</script><script defer src="/visitor-control.js?v=0.7.14"></script></body></html>
+})();</script><script defer src="/visitor-control.js?v=0.7.15"></script></body></html>

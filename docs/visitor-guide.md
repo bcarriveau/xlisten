@@ -20,3 +20,7 @@ If the show owner enables **Start the Show**, tap Listen first (not required for
 See the [full screenshot gallery](images/README.md) for Android and iPhone timing controls.
 
 For setup, see the [show-owner guide](../phonesync/DOCS.md).
+
+## Leaving the show
+
+Tap **Stop Listening** to stop audio on your own phone. This never stops the light show. If you started this show with a valid access code and the owner has enabled End Show, a separate **End Show** button appears beside Listen (or on the FM page). Confirm to request a graceful stop after the current song. The page shows whether FPP has confirmed the request; allow the configured shutdown/Lead Out to finish. If the button is absent, you do not have permission to end the show. On iPhone, audio delay is checked again automatically after starting or refreshing; use Recheck Audio Delay, Reset timing, or the +/− controls if needed.

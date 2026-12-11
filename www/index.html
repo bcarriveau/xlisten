@@ -14,7 +14,10 @@
   #go { margin:28px 0; width:220px; height:220px; border-radius:50%; border:0; font-size:1.5rem; font-weight:700;
         background:radial-gradient(circle at 30% 30%, #ff5a5a, #b3001b); color:white; box-shadow:0 0 40px #b3001b88; }
   #go.on { background:radial-gradient(circle at 30% 30%, #47e07a, #0a8a3a); box-shadow:0 0 40px #0a8a3a88; }
-  #gowrap { position:relative; display:flex; align-items:center; justify-content:center; }
+  #maincontrols { display:flex; align-items:center; justify-content:center; gap:16px; width:100%; max-width:420px; }
+  #gowrap { position:relative; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+  #visitorend { flex:0 0 80px; min-height:80px; border:1px solid #e2a74e; border-radius:12px; background:#35290e; color:#ffe49a; font:inherit; font-weight:750; padding:8px; }
+  #visitorend:disabled { opacity:.6; cursor:wait; }
   #nextring { position:absolute; width:238px; height:238px; top:50%; left:50%; transform:translate(-50%,-50%) rotate(-90deg); pointer-events:none; overflow:visible; }
   #nextring[hidden], #nextlabel[hidden] { display:none; }
   #nextring circle { fill:none; stroke-width:4; }
@@ -107,19 +110,22 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.14</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.15</div>
   <a href="/welcome.html" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
   <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone Speaker</button><button type="button" id="ioscar" aria-pressed="false">Car Audio / Bluetooth</button></div>
   <p class="hint" id="iosoutmsg" hidden role="status"></p>
   <div id="track">Not connected</div>
-  <div id="gowrap">
+  <div id="maincontrols"><div id="gowrap">
     <button id="go">Tap to<br>listen</button>
     <svg id="nextring" hidden aria-hidden="true" viewBox="0 0 238 238">
       <circle cx="119" cy="119" r="115" stroke="#26305a"></circle>
       <circle id="nextarc" cx="119" cy="119" r="115" pathLength="100" stroke-dasharray="0 100"></circle>
     </svg>
   </div>
+    <button type="button" id="visitorend" hidden disabled>End Show</button>
+  </div>
+  <p id="visitorendnote" class="hint" role="status" aria-live="polite" hidden></p>
   <div id="playstate" data-phase="idle" aria-label="Audio playback status">
     <div id="playlabel" role="status" aria-live="polite">Not playing</div>
     <div id="playbar" aria-hidden="true"><div id="playbuffer"></div><div id="playposition"></div></div>
@@ -248,6 +254,8 @@
       </div>
       <div class="row" style="margin-top:8px"><button type="button" id="offreset" disabled aria-describedby="offresethelp">Reset to 0</button><button type="button" id="offverify">Sounds right, confirm</button></div>
       <p id="offresethelp" class="hint" style="margin:6px 0 0">No manual timing adjustment to undo.</p>
+      <div class="row" style="margin-top:8px"><button type="button" id="offrecheck" hidden>Recheck Audio Delay</button></div>
+      <p id="iosdelay" class="hint" role="status" hidden></p>
     </div>
 
   </details></div>
@@ -268,13 +276,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.14"></script>
-<script src="webaudio-player.js?v=0.7.14"></script>
-<script src="calibrate.js?v=0.7.14"></script>
-<script src="auto-sync.js?v=0.7.14"></script>
-<script src="timing-log.js?v=0.7.14"></script>
-<script defer src="visitor-next.js?v=0.7.14"></script>
-<script defer src="visitor-control.js?v=0.7.14"></script>
+<script src="sync-engine.js?v=0.7.15"></script>
+<script src="webaudio-player.js?v=0.7.15"></script>
+<script src="calibrate.js?v=0.7.15"></script>
+<script src="auto-sync.js?v=0.7.15"></script>
+<script src="timing-log.js?v=0.7.15"></script>
+<script defer src="visitor-next.js?v=0.7.15"></script>
+<script defer src="visitor-control.js?v=0.7.15"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -344,10 +352,10 @@
     if (offEngine() === "webaudio") return 0;
     let v = 0;
     try { v = parseInt(localStorage.getItem(OFF_KEY + "." + offEngine()) || "0", 10) || 0; } catch (e) {}
-    return Math.max(-300, Math.min(1500, v));
+    return Math.max(isIOS ? -1500 : -300, Math.min(1500, v));
   }
   try { const k = OFF_KEY + ".webaudio", o = localStorage.getItem(k); if (o !== null) { localStorage.removeItem(k); setTimeout(() => tlog.event("0.6.9: cleared the saved manual timing offset (" + o + " ms) from an earlier version; Web Audio timing is session-only"), 0); } localStorage.removeItem("phonesync.btPresetCleared"); localStorage.removeItem("phonesync.offByRoute.v2"); } catch (e) {}
-  const OFF_MIN = -300, OFF_MAX = 1500;
+  const OFF_MIN = isIOS ? -1500 : -300, OFF_MAX = 1500;
   // The engine's user offset (dataset.ms, = curOff()) is a change ON TOP of the compensation the player applies.  In automatic mode that is
   // the whole "Timing" number.  In calibrated mode the player applies the verified total, so the number shown is the derived residual
   // (verified total + change - what the browser claims now), i.e. what you would have had to dial in if the player followed Chrome.
@@ -361,9 +369,12 @@
     $("offv").textContent = (sv > 0 ? "+" : sv < 0 ? "\u2212" : "") + Math.abs(sv) + " ms";
     $("offdef").textContent = cal ? " \u00B7 verified total " + Math.round(wap.verifiedMs + v) + " ms held (browser says " + (wap.claimLatency == null ? "?" : Math.round(wap.claimLatency * 1000)) + " ms)" : (v === 0 ? " \u00B7 default" : "");
     const totalNode=$("iostotal");if(totalNode){const applied=wap&&wap.audibleLatency!=null?wap.audibleLatency*1000:null;totalNode.textContent=applied===null?"Effective compensation: not measured yet.":"Effective compensation: "+(applied+v).toFixed(1)+" ms = "+applied.toFixed(1)+" ms applied + "+v+" ms manual (excludes show-wide offset).";}
-    $("offreset").textContent = cal ? "Back to verified" : "Reset to 0";
-    $("offreset").disabled = v === 0;
+    $("offreset").textContent = isIOS && wap ? "Reset timing" : cal ? "Back to verified" : "Reset to 0";
+    $("offreset").disabled = !(isIOS && wap) && v === 0;
     $("offresethelp").textContent = cal ? (v === 0 ? "Verified timing is active. No manual adjustment to undo." : "Undo manual adjustments; keep the measured timing.") : (v === 0 ? "No manual timing adjustment to undo." : "Clear manual timing adjustments.");
+    if (isIOS && wap) $("offresethelp").textContent = "Clear manual/confirmed timing and recheck automatically.";
+    const recheck = $("offrecheck"), delay = $("iosdelay");
+    if(recheck && delay){recheck.hidden=delay.hidden=!(isIOS&&wap);if(isIOS&&wap){const n=x=>Number.isFinite(x)?Math.round(x)+" ms":"not available";const claim=wap.claimLatency==null?null:wap.claimLatency*1000, applied=wap.audibleLatency==null?null:wap.audibleLatency*1000;delay.textContent=(wap._latRecheck?"Checking audio delay… ":"")+"Browser estimate: "+n(claim)+" · Manual: "+n(v)+" · Effective: "+n(applied==null?null:applied+v)+(wap.mode==="calibrated"?" (confirmed)":"")+" (excludes show-wide offset).";}}
     const pos = (x) => (Math.max(0, Math.min(100, (x - OFF_MIN) / (OFF_MAX - OFF_MIN) * 100))) + "%";
     $("offtick").style.left = pos(0); $("offdot").style.left = pos(sv);
   }
@@ -417,11 +428,11 @@
       actx._xlLatencyHint = actual;
       XLAutoSync.AutoSync.storageMode = actual;
       wap = new WebAudioPlayer({
-        ctx: actx, el, route, immediatePredecodedHandoff: isIOS, preferReportedLatency: isAndroidFirefox || iosReported, lockClaim: qs.get("lock") === "1" || qs.get("latlock") === "1",   // 0.6.8: in-session lock is an option (?lock=1); nothing unverified is stored
+        ctx: actx, el, route, immediatePredecodedHandoff: isIOS, preferReportedLatency: isAndroidFirefox || iosReported, lockClaim: !isIOS && (qs.get("lock") === "1" || qs.get("latlock") === "1"),   // 0.6.8: in-session lock is an option (?lock=1); nothing unverified is stored
         keepaliveLevel: parseInt(localStorage.getItem("phonesync.kaLevel") || "12", 10),
         streamExtraMs: parseInt(localStorage.getItem("phonesync.streamMs") || "40", 10),
         onFatal: (why) => fallbackToElement(why),            // decode / out-of-memory
-        onRecover: () => { if (client) client.resync(); },   // context running again after an interruption
+        onRecover: () => { if (isIOS && wap && on && !(cal && cal.busy) && !wap._micHold) requestIOSLatency("audio context recovered"); if (client) client.resync(); },   // context running again after an interruption
       });
       if(isIOS)wap.experimentalZeroLatency=iosSpeaker;
       audio = wap;
@@ -793,16 +804,23 @@
   }
   // ---- 0.6.8: three separate resets + all ----
   function resetSync(quiet) { if (!client) return; client.resync(); tlog.event("Reset sync (user): position/drift correction restarted"); if (!quiet) $("tlogmsg").textContent = "Sync reset: position and drift are measured again."; }
+  function requestIOSLatency(why) {
+    if(!isIOS||!wap||typeof wap.recheckOutputLatency!=="function"||(cal&&cal.busy)||wap._micHold)return;
+    // Coalesce duplicate browser events, never recreate the context or disrupt the Android path.
+    if(wap._latRecheck && performance.now()-wap._latRecheck.at<500 && wap._latRecheck.reason===why)return;
+    wap.recheckOutputLatency(why); showOff(curOff());
+  }
   function resetBt(quiet) {
     if (wap) { invalidateSessionCalibration("Reset Bluetooth compensation (user)"); wap.releaseLock("Reset Bluetooth compensation (user)"); wap._resetLat(); wap.lockedMs = null; wap.storedMs = null; wap.lockSrc = ""; }
-    if (!quiet) $("tlogmsg").textContent = "Bluetooth compensation reset: run Step 2 again. Step 1 stays saved.";
+    if(isIOS&&wap){requestIOSLatency("Bluetooth compensation reset");if(on){client.resync();step2ConfirmButton(true);}}
+    if (!quiet) $("tlogmsg").textContent = isIOS&&wap ? "Bluetooth compensation reset: checking automatic latency." : "Bluetooth compensation reset: run Step 2 again. Step 1 stays saved.";
   }
   $("tlogresetsync").addEventListener("click", () => resetSync());
   $("tlogresetbt").addEventListener("click", () => resetBt());
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.14";
+  const build = "0.7.15";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
@@ -906,6 +924,7 @@
     if(explicitRoute&&(wap.mode==="calibrated"||curOff()!==0))invalidateSessionCalibration("user selected audio output");
     iosSpeaker=mode==="phone";iosReported=mode==="reported";
     wap.experimentalZeroLatency=iosSpeaker;wap.setExperimentalLatencySource(iosReported);
+    if(typeof wap.recheckOutputLatency==="function")requestIOSLatency("selected iPhone output / estimator");
     if(explicitRoute){try{sessionStorage.setItem("xl.iosOutput",mode);const u=new URL(location.href);u.searchParams.delete("ioslat");u.searchParams.set("listen",mode==="phone"?"phone":"car");history.replaceState(null,"",u);}catch(_){}}
     paintIOSOutput();if(explicitRoute&&mode==="reported")$("visitoradjust").open=true;tlog.event("iOS estimator selected: "+mode+"; "+(explicitRoute?"explicit output; manual timing reset":"manual offset unchanged"));client.resync();if(on&&explicitRoute)step2ConfirmButton(true);msg.textContent="Timing changed; check against the lights.";
   }
@@ -914,7 +933,8 @@
   $("ioscar").addEventListener("click",()=>chooseIOSOutput("reported",true));
   if(isIOS){
     try{if(navigator.audioSession&&navigator.audioSession.addEventListener)navigator.audioSession.addEventListener("statechange",()=>tlog.event("iOS audio session state: "+navigator.audioSession.state+" (not physical route proof)"));}catch(_){}
-    try{el.addEventListener("webkitcurrentplaybacktargetiswirelesschanged",()=>tlog.event("iOS wireless target event: "+el.webkitCurrentPlaybackTargetIsWireless+" (not CarPlay proof)"));if(el.remote&&el.remote.addEventListener)for(const ev of ["connect","disconnect","connecting"])el.remote.addEventListener(ev,()=>tlog.event("iOS remote playback "+ev+" (not CarPlay proof)"));}catch(_){}
+    const possibleIOSRoute=(why)=>{tlog.event(why+" (not CarPlay proof)");if(!wap||(cal&&cal.busy)||Date.now()<calQuietUntil)return;if(wap.mode==="calibrated"||curOff()!==0)invalidateSessionCalibration(why);requestIOSLatency(why);if(on){client.resync();step2ConfirmButton(true);}};
+    try{el.addEventListener("webkitcurrentplaybacktargetiswirelesschanged",()=>possibleIOSRoute("iOS wireless target changed"));if(el.remote&&el.remote.addEventListener)for(const ev of ["connect","disconnect"])el.remote.addEventListener(ev,()=>possibleIOSRoute("iOS remote playback "+ev));}catch(_){}
   }
   $("iosfresh").addEventListener("click",()=>{resetAudioClock();$("ioslatmsg").textContent="Requested fresh context; check timing log. Clock reset clears session calibration.";});
   $("tlogclear").addEventListener("click", () => { tlog.rows.length = 0; tlog.events.length = 0; $("tlogtxt").textContent = tlog.text(tlogHeader()); $("tlogmsg").textContent = "Cleared."; });
@@ -970,6 +990,7 @@
     // Everything that needs the tap's user activation is started synchronously, first.
     if (wap) {
       const u = wap.unlock();   // resume() the context + play() the keep-alive / stream element
+      if(isIOS)requestIOSLatency("Listen / fresh page or player");
       try { const b = actx.createBuffer(1, 1, 22050), n = actx.createBufferSource(); n.buffer = b; n.connect(actx.destination); n.start(); } catch (e) {}
       u.catch(() => {});
       // The in-memory verified total survives Stop/Listen on this page.
@@ -1042,7 +1063,7 @@
   // audio is certainly out of place; reconnect, re-measure and fix with one seek.
   function wake() {
     if (!on) return;
-    if (wap) wap.recover();
+    if (wap) { wap.recover(); if(isIOS)requestIOSLatency("page visible / connection recovered"); }
     client.kick(); keepAwake();
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
@@ -1271,7 +1292,7 @@
   $("visitoradjust").open = DEBUG || !phoneChoice || (isIOS&&!wap);
   $("calbeta").open = !phoneChoice && !isIOS;
   $("iosadvanced").hidden = !isIOS;
-  if(isIOS){$("iosadvanced").prepend($("calbeta")); $("iosadvanced").open=DEBUG; $("offhelp").textContent="If the music is behind the lights, tap +. If it is early, tap −. When it matches, confirm synchronization. Check timing again after changing audio output or refreshing.";}
+  if(isIOS){$("iosadvanced").prepend($("calbeta")); $("iosadvanced").open=DEBUG; $("offhelp").textContent="Automatic audio delay is checked when you listen. If music is behind the lights, tap +. If it is early, tap −. When it matches, confirm synchronization. Recheck or reset if needed.";}
   $("advancedtiming").open=DEBUG;
   const capSupported = () => !!(wap && typeof window.MediaStreamTrackProcessor === "function") || !!(window.__xlSimRoom && window.__xlSimRoom.capTs && wap);
   const quickSupported = () => !!(isAndroidChrome && capSupported() && !/[?&]capflow=0/.test(location.search));
@@ -1445,7 +1466,7 @@
     // Device events outside the calibration quiet window may mean a new audio link.
     // Do not trust identical output labels or reuse an old vehicle total.
     tlog.event("Possible audio route change (" + (real ? "device event" : "output names changed") + "): " + (prev && prev.id ? prev.id : "unnamed") + " -> " + (r.id || "unnamed"));
-    if (wap) invalidateSessionCalibration("audio output changed");
+    if (wap) { invalidateSessionCalibration("audio output changed"); if(isIOS){requestIOSLatency("detected audio output change");client.resync();step2ConfirmButton(true);} }
     else { clearLegacyTrial(); step2ConfirmButton(false); closeSyncPopup(); routeMsg("Audio output changed. Run Step 2 again if needed."); }
   }
   function startRouteWatch() {
@@ -1474,11 +1495,13 @@
   const curOff = () => parseInt($("offv").dataset.ms || "0", 10) || 0;
   function resetUserTiming() {
     if (cal && cal.busy) { calMsg("Cancel calibration before resetting timing.", "warn"); return; }
+    if(isIOS&&wap){invalidateSessionCalibration("manual timing reset");requestIOSLatency("manual timing reset");if(on){client.resync();step2ConfirmButton(true);}routeMsg("Automatic audio delay is being rechecked. Adjust only if needed.");return;}
     if (curOff() === 0) return;
     userSet(0, "reset");
     routeMsg(wap && wap.mode === "calibrated" ? "Manual adjustment cleared — verified timing kept." : "Manual timing reset to 0.");
   }
   $("offreset").addEventListener("click", resetUserTiming);
+  $("offrecheck").addEventListener("click",()=>{if(isIOS&&wap&&!(cal&&cal.busy)){requestIOSLatency("visitor recheck");if(on&&wap.mode!=="calibrated")client.resync();routeMsg(on?"Checking automatic audio delay. Confirm by ear.":"Tap Listen to check audio delay.");}});
   document.querySelectorAll("[data-d]").forEach((b) =>
     b.addEventListener("click", () => userSet(curOff() + parseInt(b.dataset.d, 10))));
 })();

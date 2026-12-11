@@ -93,6 +93,9 @@ class VisitorControl:
         self.cooldown_until = 0
         self.cached = {"enabled": False, "state": "disabled", "canStart": False}
         self.records = []
+        # Memory-only capability: never transfer permission to a later show or across an HA restart.
+        self.end_grant = None
+        self.end_available = False
         if self.path.exists():
             try:
                 os.chmod(self.path, 0o600)
@@ -126,6 +129,139 @@ class VisitorControl:
     def requires_code(self):
         # Only an explicit boolean false enables unrestricted guest starts.
         return self.options.get("visitor_start_require_code", True) is not False
+
+    def end_enabled(self):
+        return (self.options.get("visitor_start_enabled") is True
+                and self.requires_code()
+                and self.options.get("visitor_end_enabled") is True)
+
+    def _expected_playlist(self, settings):
+        host, action, target, static, _ = settings
+        if action == "playlist":
+            return target
+        # A preset that directly starts one fixed playlist is identifiable.
+        # Arbitrary or delayed presets cannot prove which show belongs to this visitor.
+        presets = self.fpp(host, "/api/commandPresets")
+        matches = [p for p in presets.get("commands", []) if isinstance(p, dict) and p.get("name") == target]
+        if len(matches) != 1 or matches[0].get("command") != "Start Playlist":
+            return None
+        args = matches[0].get("args")
+        if not isinstance(args, list) or not args:
+            return None
+        expected = name(args[0])
+        return expected if expected != static else None
+
+    def _player_identity(self, host):
+        # FPP 9.5+ provides this playlist-instance timestamp in /api/player/status.
+        data = self.fpp(host, "/api/player/status")
+        rows = data.get("playlists") if isinstance(data, dict) else None
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            return None
+        p = rows[0]
+        title, began, scheduled = p.get("name"), p.get("startTime"), p.get("scheduled")
+        if not isinstance(title, str) or type(began) is not int or began < 0 or type(scheduled) is not bool:
+            return None
+        return title, began, scheduled
+
+    def _end_allowed(self, settings):
+        g = self.end_grant
+        return bool(settings and self.end_enabled() and g
+                    and g["scope"] == self.scope(settings)
+                    and any(r["id"] == g["code_id"] for r in self.active_codes(settings)))
+
+    def _end_token_matches(self, settings, token):
+        return (isinstance(token, str) and len(token) == 43
+                and self._end_allowed(settings)
+                and hmac.compare_digest(token, self.end_grant["token"]))
+
+    def has_end_token(self, token):
+        with self.lock:
+            try:
+                return self._end_token_matches(self.settings(), token)
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                return False
+
+    def _refresh_end(self, settings, fpp_status):
+        self.end_available = False
+        if not self._end_allowed(settings):
+            self.end_grant = None
+            return
+        g = self.end_grant
+        if g["phase"] in ("ended", "expired"):
+            return
+        now = time.monotonic()
+        state = str(fpp_status.get("status_name", "")).lower()
+        playlist = fpp_status.get("current_playlist", {})
+        title = playlist.get("playlist") if isinstance(playlist, dict) else None
+        # Never authorize a nested/inserted playlist or a remote player.
+        if fpp_status.get("breadcrumbs") or str(fpp_status.get("mode_name", "")).lower() not in ("player", "master"):
+            return
+        if g["phase"] == "starting":
+            if now > g["deadline"]:
+                g["phase"] = "expired"
+                return
+            if state != "playing" or title != g["expected"]:
+                return
+        elif state == "idle" and title == "":
+            g["phase"] = "ended"
+            return
+        try:
+            identity = self._player_identity(settings[0])
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            return
+        if identity is None:
+            return
+        if g["phase"] == "starting":
+            if (identity[0] != g["expected"] or identity[1] <= g["before"][1]
+                    or identity[2] is not False):
+                return
+            g["identity"] = identity
+            g["phase"] = "available"
+        if identity != g["identity"] or title != g["expected"]:
+            g["phase"] = "ended"
+            return
+        if state == "stopping gracefully" and g["phase"] in ("requested", "unconfirmed"):
+            g["phase"] = "pending"
+        elif g["phase"] == "requested" and now > g["deadline"]:
+            # Do not send a second stop on a lost/ambiguous response.
+            g["phase"] = "unconfirmed"
+        self.end_available = g["phase"] == "available" and state == "playing"
+
+    def admin_end_status(self):
+        with self.lock:
+            if not self.end_enabled():
+                return "Disabled"
+            g = self.end_grant
+            if not g:
+                return "Enabled — waiting for a code-authorized show start."
+            return {"starting": "Waiting to identify the visitor-started show.",
+                    "available": "Visitor may request a graceful stop of this show.",
+                    "requested": "Graceful stop requested — awaiting FPP confirmation.",
+                    "pending": "Graceful stop pending — current song and lead-out may finish.",
+                    "ended": "Visitor show ended or changed.",
+                    "expired": "Show identity not confirmed; stop permission expired.",
+                    "unconfirmed": "Stop request not confirmed — check FPP."}.get(g["phase"], "Unavailable")
+
+    def stop(self, token):
+        with self.lock:
+            try:
+                settings = self.settings()
+                if not self._end_token_matches(settings, token):
+                    return 403, "End Show is not authorized."
+                # A fresh check immediately before the fixed command, not the UI/cache.
+                current = self.fpp(settings[0], "/api/fppd/status")
+                self._refresh_end(settings, current)
+                if not self._end_token_matches(settings, token) or not self.end_available:
+                    return 409, "This show cannot be stopped or a stop is already pending."
+                self.end_grant["phase"] = "requested"
+                self.end_grant["deadline"] = time.monotonic() + 15
+                self.end_available = False
+                result = self.fpp(settings[0], "/api/command", {"command": "Stop Gracefully", "args": ["false"]})
+                if result != 200:
+                    return 503, "Stop request not confirmed. Check FPP status."
+                return 200, "Stop requested. Waiting for FPP to confirm."
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                return 503, "Stop request not confirmed. Check FPP status."
 
     def scope(self, settings):
         return hashlib.sha256(json.dumps(settings[:4], separators=(",", ":")).encode()).hexdigest()
@@ -235,11 +371,15 @@ class VisitorControl:
                 settings = self.settings()
                 if not settings:
                     self.cached = {"enabled": False, "state": "disabled", "canStart": False}
+                    self.end_grant = None
+                    self.end_available = False
                     return
                 active = self.active_codes(settings)
                 if active != self.records:
                     self.save_codes(active)
-                state = classify(self.fpp(settings[0], "/api/fppd/status"), settings[3])
+                fpp_status = self.fpp(settings[0], "/api/fppd/status")
+                state = classify(fpp_status, settings[3])
+                self._refresh_end(settings, fpp_status)
                 if state == "ready" and time.monotonic() < self.cooldown_until:
                     state = "busy"
                 authorized = not self.requires_code() or self.live_code(settings)
@@ -247,8 +387,9 @@ class VisitorControl:
                                "reason": "no_code" if state == "ready" and not authorized else state}
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 self.cached = {"enabled": True, "state": "unavailable", "canStart": False}
+                self.end_available = False
 
-    def status(self):
+    def status(self, token=None):
         with self.lock:
             result = dict(self.cached)
             result["requireCode"] = self.requires_code()
@@ -258,11 +399,14 @@ class VisitorControl:
                 result["canStart"] = bool(result["canStart"] and authorized)
                 if result["state"] == "ready" and not authorized:
                     result["reason"] = "no_code"
+                if self._end_token_matches(settings, token):
+                    result["canEnd"] = self.end_available and self.end_grant["phase"] == "available"
+                    result["endState"] = self.end_grant["phase"]
             except (OSError, ValueError, TypeError, AttributeError):
                 result["canStart"] = False
             return result
 
-    def start(self, code):
+    def start(self, code, end_token=None):
         with self.lock:
             try:
                 settings = self.settings()
@@ -294,6 +438,13 @@ class VisitorControl:
                     targets = self.fpp(host, "/api/commandPresets?names=true")
                 if not isinstance(targets, list) or target not in targets:
                     return 503, "Show start configuration is unavailable."
+                expected, before = None, None
+                if matched and self.end_enabled() and isinstance(end_token, str) and len(end_token) == 43:
+                    try:
+                        expected = self._expected_playlist(settings)
+                        before = self._player_identity(host) if expected else None
+                    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                        pass  # Start Show still works when FPP cannot prove stop ownership.
                 if classify(self.fpp(host, "/api/fppd/status"), static) != "ready":
                     return 409, "Show is already running or unavailable."
                 if required and matched not in self.active_codes(settings):
@@ -302,9 +453,15 @@ class VisitorControl:
                 self.cooldown_until = time.monotonic() + cooldown
                 self.cached = {"enabled": True, "state": "busy", "canStart": False}
                 payload = {"command": "Start Playlist", "args": [target, "false", "true"]} if action == "playlist" else {"command": "Trigger Command Preset", "args": [target]}
+                self.end_grant = None
+                self.end_available = False
                 result = self.fpp(host, "/api/command", payload)
                 if result != 200:
                     return 503, "FPP did not confirm the request. Check show status."
+                if expected and before is not None and matched and self.end_enabled():
+                    self.end_grant = {"token": end_token, "code_id": matched["id"], "scope": self.scope(settings),
+                                      "expected": expected, "before": before, "identity": None,
+                                      "phase": "starting", "deadline": time.monotonic() + 30}
                 return 200, "Show start requested. Please wait for playback."
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 return 503, "FPP is unavailable. Check show status before retrying."
@@ -326,23 +483,36 @@ def visitor_handler(control):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        def end_token(self):
+            value = self.headers.get("Authorization", "")
+            return value[7:] if value.startswith("Bearer ") else None
         def do_GET(self):
             if self.path == "/visitor/status":
-                self.reply(200, control.status())
+                self.reply(200, control.status(self.end_token()))
             else:
                 self.reply(404, {})
         def do_POST(self):
-            if self.path != "/visitor/start":
+            if self.path not in ("/visitor/start", "/visitor/end"):
                 return self.reply(404, {})
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 256 or self.headers.get_content_type() != "application/json":
                     raise ValueError("Invalid request")
                 data = json.loads(self.rfile.read(size))
+                if self.path == "/visitor/end":
+                    if not isinstance(data, dict) or data:
+                        raise ValueError("Invalid request")
+                    status, message = control.stop(self.end_token())
+                    self.reply(status, {"message": message})
+                    return
                 if not isinstance(data, dict) or set(data) != {"code"}:
                     raise ValueError("Invalid request")
-                status, message = control.start(data["code"])
-                self.reply(status, {"message": message})
+                token = secrets.token_urlsafe(32)
+                status, message = control.start(data["code"], token)
+                response = {"message": message}
+                if status == 200 and control.has_end_token(token):
+                    response["endToken"] = token
+                self.reply(status, response)
             except (ValueError, OSError, TypeError):
                 self.reply(400, {"message": "Invalid request."})
     return Handler
