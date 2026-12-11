@@ -1,0 +1,57 @@
+name: Documentation screenshots
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/docs-screenshots.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  screenshots:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install screenshot renderer
+        run: npm install --prefix demo --no-audit --no-fund
+      - name: Capture real packaged interface
+        run: CHROME=/usr/bin/google-chrome node demo/docs-shots.js
+      - name: Preserve screenshots for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: xlisten-interface-screenshots
+          path: docs/images/current/*.png
+          if-no-files-found: error
+      - name: Publish documentation-only update
+        run: |
+          cp demo/screenshots-gallery.md docs/images/README.md
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("README.md")
+          text = p.read_text()
+          start = text.index("## Screenshots")
+          end = text.index("## Music licensing", start)
+          section = """## Screenshots
+
+          Actual packaged interface rendered in Chromium with simulated example data (not physical-device test results).
+
+          | Welcome | Android Quick Auto-sync | iPhone car controls |
+          |---|---|---|
+          | <img src="docs/images/current/visitor-welcome.png" width="230" alt="Welcome screen"> | <img src="docs/images/current/android-quick-autosync.png" width="230" alt="Android Quick Auto-sync"> | <img src="docs/images/current/iphone-car-controls.png" width="230" alt="iPhone car controls"> |
+
+          See the [full screenshot gallery](docs/images/README.md) for FM, browser recommendations, visitor access codes, music import and FPP connection status.
+
+          """
+          p.write_text(text[:start]+section+text[end:])
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/images/README.md docs/images/current/*.png
+          git diff --cached --quiet && exit 0
+          git commit -m "Publish rendered xListen interface screenshots [skip ci]"
+          git push origin HEAD:master
