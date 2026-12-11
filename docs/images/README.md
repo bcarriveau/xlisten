@@ -1,38 +1,40 @@
-# Interface screenshots
+# xListen interface screenshots
 
-## Current screenshots — render from source
+These screenshots use the actual 0.7.14 packaged interface, rendered in Chromium with simulated FPP, visitor and administration responses. The mobile browser identities are emulated; they do not demonstrate actual iPhone/Android audio accuracy. Network addresses, codes, station and import data are examples. No calibration result is fabricated.
 
-Use real rendered HTML with synthetic show data, not redrawn UI. Browser emulation does not prove physical iOS or Android performance.
+## Visitors
 
-```bash
-npm install --prefix demo
-CHROME=/usr/bin/chromium node demo/import-shots.js
-CHROME=/usr/bin/chromium node demo/visitor-shots.js
-```
+| Welcome | FM radio |
+|---|---|
+| <img src="current/visitor-welcome.png" width="300" alt="Listening method choices"> | <img src="current/visitor-fm.png" width="300" alt="FM frequency and active show"> |
 
-The admin capture uses the actual importer template and synthetic status. The visitor capture serves the packaged player and welcome page locally with mocked status and configuration, without an FPP server. Review each generated PNG before publishing it. Never include real PINs, visitor data or private network details.
+| Android phone speaker | Android Quick Auto-sync |
+|---|---|
+| <img src="current/android-phone.png" width="300" alt="Phone speaker and automatic timing"> | <img src="current/android-quick-autosync.png" width="300" alt="Quick Auto-sync prompt"> |
 
-Useful current views to publish: welcome choices, FM status, Android phone speaker, Android car Quick Auto-sync prompt, iPhone output/manual adjustment, Safari recommendation, visitor start-code entry, playlist selection/import results, and FPP connection.
+[Android car controls](current/android-car-controls.png) · [Chrome recommendation](current/android-browser-recommendation.png)
 
-## Historical references
+| iPhone car output | Safari recommendation |
+|---|---|
+| <img src="current/iphone-car-controls.png" width="300" alt="iPhone car audio and timing controls"> | <img src="current/iphone-safari-recommendation.png" width="300" alt="Safari recommendation"> |
 
+[Manual timing controls](current/iphone-manual-timing.png) · [Visitor Start Show](current/visitor-start-code.png)
 
-The existing PNGs are simulated-browser captures from earlier releases; iPhone user-agent emulation does not establish Safari/iOS compatibility. The three old Auto-sync PNGs predate session-only calibration. They are retained as historical material, not current instructions.
+## Show owners
 
-- `music-import-reference.svg` and `autosync-trial-reference.svg`: historical illustrative references for the 0.6.27/0.6.29 interface, with synthetic example values.
-- `quick-listen-reference.svg`, `quick-result-reference.svg`, `chrome-recommendation-reference.svg`: current 0.6.67 UI illustrations with synthetic timing, not rendered screenshots.
-- `demo/readme-shots.js`: renders the real player/status/calibration UI using a simulated show and Chromium. Build the harness and test media first.
-- `demo/import-shots.js`: renders the production importer HTML/CSS/JS with a local mock status response and synthetic playlist names. It never connects to FPP or HA.
+[Full admin interface](current/admin-setup.png) · [Playlist selection](current/admin-playlists.png)
 
-From repository root:
+![Import results](current/admin-import-complete.png)
 
-```bash
-tools/make-test-media.sh
-make -C harness
-npm install --prefix demo
-# Set CHROME to your installed Chromium/Chrome binary if needed.
-CHROME=/usr/bin/chromium node demo/import-shots.js
-CHROME=/usr/bin/chromium node demo/readme-shots.js
-```
+![Visitor access codes](current/admin-visitor-codes.png)
 
-Review the generated PNGs before committing them. Current reference illustrations are not screenshots; regenerated PNGs should be labeled simulated unless they are actual anonymized device captures.
+![FPP connection](current/admin-fpp-connection.png)
+
+## Regenerate
+
+Run from repository root:
+
+    npm install --prefix demo
+    CHROME=/usr/bin/google-chrome node demo/docs-shots.js
+
+The screenshot-only GitHub Actions workflow also runs on explicit request. Historical screenshots and reference SVGs remain in this directory for archival purposes; they are not current instructions.

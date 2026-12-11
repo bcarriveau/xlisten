@@ -66,7 +66,13 @@ v1 relay format, for comparison).
 
 ## Screenshots
 
-See [interface screenshot gallery and reproduction instructions](docs/images/README.md). Older illustrations and captures are labeled historical; current screenshots should use the actual rendered interface with anonymized example data.
+Actual packaged interface rendered in Chromium with simulated example data (not physical-device test results).
+
+| Welcome | Android Quick Auto-sync | iPhone car controls |
+|---|---|---|
+| <img src="docs/images/current/visitor-welcome.png" width="230" alt="Welcome screen"> | <img src="docs/images/current/android-quick-autosync.png" width="230" alt="Android Quick Auto-sync"> | <img src="docs/images/current/iphone-car-controls.png" width="230" alt="iPhone car controls"> |
+
+See the [full screenshot gallery](docs/images/README.md) for FM, browser recommendations, visitor access codes, music import and FPP connection status.
 
 ## Music licensing
 
