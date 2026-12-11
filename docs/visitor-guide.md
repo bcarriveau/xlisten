@@ -13,4 +13,10 @@ If sound is behind the lights, open **Adjust synchronization** and tap +; if ahe
 
 If the show owner enables **Start the Show**, tap Listen first (not required for FM), enter the provided code if required, and tap Start the Show. Confirm synchronization once the music plays if prompted. Do not share codes publicly.
 
+| Choose how to listen | Start the Show (if enabled) |
+|---|---|
+| <img src="images/current/visitor-welcome.png" width="280" alt="Listening choices"> | <img src="images/current/visitor-start-code.png" width="280" alt="Start show access code"> |
+
+See the [full screenshot gallery](images/README.md) for Android and iPhone timing controls.
+
 For setup, see the [show-owner guide](../phonesync/DOCS.md).

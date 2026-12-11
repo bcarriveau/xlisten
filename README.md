@@ -22,6 +22,40 @@ Listen to the audio of a Falcon Player (FPP) light show on your phone, synchroni
 | Enable cellular listening | [Cellular access](docs/21-cellular-access.md) |
 | Development and troubleshooting | [Technical documentation](docs/developer-guide.md) |
 
+## See xListen in action
+
+Actual packaged interface rendered in Chromium with simulated example data, not physical-device test results.
+
+### Easy listening for visitors
+
+| Welcome | FM radio | Android Quick Auto-sync |
+|---|---|---|
+| <img src="docs/images/current/visitor-welcome.png" width="230" alt="Welcome screen"> | <img src="docs/images/current/visitor-fm.png" width="230" alt="FM frequency and show status"> | <img src="docs/images/current/android-quick-autosync.png" width="230" alt="Android Quick Auto-sync prompt"> |
+
+| Android phone speaker | iPhone car audio | Safari recommendation |
+|---|---|---|
+| <img src="docs/images/current/android-phone.png" width="230" alt="Android phone speaker"> | <img src="docs/images/current/iphone-car-controls.png" width="230" alt="iPhone output selection and timing"> | <img src="docs/images/current/iphone-safari-recommendation.png" width="230" alt="Safari recommendation"> |
+
+### Let visitors start your show — on your terms
+
+Enable optional visitor show start in Home Assistant, select an FPP playlist or command preset, and generate temporary access codes for individual guests. Codes expire after eight hours and can be revoked separately. The server allows starts only when FPP is idle or running the explicitly configured static playlist; a cooldown helps prevent repeated requests. Code protection is on by default when the feature is enabled.
+
+| Visitor code entry | Owner access-code management |
+|---|---|
+| <img src="docs/images/current/visitor-start-code.png" width="280" alt="Visitor enters access code to start show"> | <img src="docs/images/current/admin-visitor-codes.png" width="460" alt="Owner generates and revokes individual visitor codes"> |
+
+### Home Assistant administration
+
+Open **xListen setup** in the HA sidebar. Load playlists directly from FPP, select what you need, and import their music while the show is idle. Existing manually added music is preserved. See the import results and check timing relay reception without leaving the setup page.
+
+| Select playlists | Music import results |
+|---|---|
+| <img src="docs/images/current/admin-playlists.png" width="450" alt="FPP playlist selection"> | <img src="docs/images/current/admin-import-complete.png" width="450" alt="Music import results"> |
+
+<img src="docs/images/current/admin-fpp-connection.png" width="700" alt="Live FPP connection panel">
+
+[Full screenshot gallery — all 15 images displayed inline](docs/images/README.md) · [Home Assistant setup guide](phonesync/DOCS.md)
+
 ## How it works
 
 FPP sends timing, not music, to xListen on Home Assistant (UDP 32399 by default). HA serves audio and the player to visitors. A small show can also run directly from the FPP plugin. Use the QR sign from the listener server's `/qr.html` page on your local network.
@@ -63,16 +97,6 @@ Settings (*Content Setup → Phone Sync*): `Port`, `GlobalOffsetMs`, `Enabled`, 
 add-on), `ServeLocally` (turn off when the add-on serves the phones), `ForwardProtocol` (leave empty; `1` forces the old
 v1 relay format, for comparison).
 
-
-## Screenshots
-
-Actual packaged interface rendered in Chromium with simulated example data (not physical-device test results).
-
-| Welcome | Android Quick Auto-sync | iPhone car controls |
-|---|---|---|
-| <img src="docs/images/current/visitor-welcome.png" width="230" alt="Welcome screen"> | <img src="docs/images/current/android-quick-autosync.png" width="230" alt="Android Quick Auto-sync"> | <img src="docs/images/current/iphone-car-controls.png" width="230" alt="iPhone car controls"> |
-
-See the [full screenshot gallery](docs/images/README.md) for FM, browser recommendations, visitor access codes, music import and FPP connection status.
 
 ## Music licensing
 

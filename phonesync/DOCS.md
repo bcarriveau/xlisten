@@ -50,7 +50,11 @@ Open the authenticated **xListen setup** sidebar or app Web UI, separate from th
 
 Selected media and matching sequence audio are copied where resolvable. Unsupported, missing, nested or dynamic entries may require manual handling. Automatic discovery, scheduled import and relay configuration are not implemented. First field import: 14 files copied; repeat/update tests remain pending.
 
-See the [screenshot gallery](../docs/images/README.md).
+<img src="../docs/images/current/admin-playlists.png" width="700" alt="Select FPP playlists">
+
+<img src="../docs/images/current/admin-import-complete.png" width="700" alt="Completed music import">
+
+See the [full screenshot gallery](../docs/images/README.md).
 
 ## 2. Point FPP at the add-on
 In FPP, go to **Content Setup → Phone Sync** and set:
@@ -65,6 +69,8 @@ On the add-on, `http://<HA-IP>:8099/status.json` should show
 `"input":{"active":"relay"…}` while a song plays.
 
 The **FPP connection** panel at the bottom of xListen setup shows recent relay reception, the reported timing source, configured/imported FPP address, UDP port, listener count and packet count. Idle shows may not send timing. The MultiSync fallback label does not prove packets are currently arriving. The configured FPP address is not a verified sender identity. The panel is read-only and updates automatically.
+
+<img src="../docs/images/current/admin-fpp-connection.png" width="700" alt="FPP connection panel">
 
 **No plugin?** The add-on also listens for FPP's normal MultiSync. On FPP,
 enable *Send MultiSync* and add the HA IP as a unicast remote, or use
@@ -218,6 +224,14 @@ above don't clash with other add-ons.
 
 Use the secure player URL with `?engine=webaudio&latency=interactive&debug=1`, then repeat with `balanced` and `playback`. Each reload creates a new context. Switch Bluetooth off, keep the same volume/position, start the player and run Step 1. Copy Details and the timing log; repeat three times per mode. Run the matching standalone mic-test page with `?latency=interactive`, `balanced`, and `playback` (self-test), without running the player in another tab. Compare base/output latency, capture-loop and graph-loop times, and audible show sync at zero. The hint is requested, not a guaranteed hardware buffer setting. A different round trip alone cannot distinguish output buffering from capture/timestamp bias. Baselines are isolated by hint; vehicle timing is session-only. Use `?latency=default` to return to playback.
 
-### 0.7.13 visitor flow
+### Visitor Start Show — optional access codes
+
+Enable visitor show start in the HA app configuration, choose the action (playlist or command preset) and enter its exact target. Optionally set a static playlist that guests may interrupt. Code protection is enabled by default; the feature itself is disabled until enabled by the owner. Use the authenticated setup page to generate labeled eight-hour codes, revoke individual codes or revoke all codes. Visitors enter their code after choosing a listening method and tapping Listen (FM does not require streaming). The server enforces eligibility and a cooldown.
+
+<img src="../docs/images/current/admin-visitor-codes.png" width="700" alt="Owner visitor code management">
+
+<img src="../docs/images/current/visitor-start-code.png" width="340" alt="Visitor Start Show">
+
+### Visitor listening flow
 
 The QR welcome page offers FM, Phone Speaker and Car Audio / Bluetooth. Android phone-speaker visitors need no mandatory Auto-sync; car audio retains Quick Auto-sync. Optional visitor show start and code management are configured in the authenticated HA setup UI. Standalone Safari research labs are local-only. Non-Safari iOS browsers receive a Safari recommendation with copy-link and Continue options. See the release acceptance checklist for outstanding physical tests.
