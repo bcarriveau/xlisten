@@ -1,3 +1,7 @@
+## 0.7.14 — Administration and documentation
+
+- Replace static relay instructions with read-only FPP timing status in authenticated HA setup, using the existing local status poll. Distinguish current relay reception, fallback source, idle and unavailable status; no playback changes. Organize owner, visitor and developer documentation; update screenshot generators for the current interface. Rendered screenshot publication and live HA validation pending.
+
 ## 0.7.13 — Safari browser recommendation and stable promotion
 
 - Recommend Safari before starting playback in identifiable alternate/in-app iOS browsers, matching Android's Chrome recommendation. Copy the full show URL or continue in the current browser; no unsupported automatic Safari launch. No prompt in detected Safari. Preserve timing and song handoff. Stable promotion authorized by maintainer; physical acceptance still pending.

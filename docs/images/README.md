@@ -1,4 +1,21 @@
-# Screenshot provenance
+# Interface screenshots
+
+## Current screenshots — render from source
+
+Use real rendered HTML with synthetic show data, not redrawn UI. Browser emulation does not prove physical iOS or Android performance.
+
+```bash
+npm install --prefix demo
+CHROME=/usr/bin/chromium node demo/import-shots.js
+CHROME=/usr/bin/chromium node demo/visitor-shots.js
+```
+
+The admin capture uses the actual importer template and synthetic status. The visitor capture serves the packaged player and welcome page locally with mocked status and configuration, without an FPP server. Review each generated PNG before publishing it. Never include real PINs, visitor data or private network details.
+
+Useful current views to publish: welcome choices, FM status, Android phone speaker, Android car Quick Auto-sync prompt, iPhone output/manual adjustment, Safari recommendation, visitor start-code entry, playlist selection/import results, and FPP connection.
+
+## Historical references
+
 
 The existing PNGs are simulated-browser captures from earlier releases; iPhone user-agent emulation does not establish Safari/iOS compatibility. The three old Auto-sync PNGs predate session-only calibration. They are retained as historical material, not current instructions.
 

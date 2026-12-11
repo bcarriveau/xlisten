@@ -107,7 +107,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.13</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.14</div>
   <a href="/welcome.html" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
   <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone Speaker</button><button type="button" id="ioscar" aria-pressed="false">Car Audio / Bluetooth</button></div>
@@ -268,13 +268,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.13"></script>
-<script src="webaudio-player.js?v=0.7.13"></script>
-<script src="calibrate.js?v=0.7.13"></script>
-<script src="auto-sync.js?v=0.7.13"></script>
-<script src="timing-log.js?v=0.7.13"></script>
-<script defer src="visitor-next.js?v=0.7.13"></script>
-<script defer src="visitor-control.js?v=0.7.13"></script>
+<script src="sync-engine.js?v=0.7.14"></script>
+<script src="webaudio-player.js?v=0.7.14"></script>
+<script src="calibrate.js?v=0.7.14"></script>
+<script src="auto-sync.js?v=0.7.14"></script>
+<script src="timing-log.js?v=0.7.14"></script>
+<script defer src="visitor-next.js?v=0.7.14"></script>
+<script defer src="visitor-control.js?v=0.7.14"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -802,7 +802,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.13";
+  const build = "0.7.14";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);

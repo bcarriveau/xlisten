@@ -17,11 +17,11 @@ the lights. Local Wi-Fi is the default; optional cellular access serves the same
 ## 1. Install (FPP first, then HA)
 
 Install the xListen FPP plugin through FPP Plugin Manager before installing this app.
-The development importer uses the FPP HTTP API on the trusted LAN (port 80), not the visitor port. In Home Assistant, open the app Web UI, enter the FPP LAN IPv4, load playlists and select Import. The import is idle-only and rate-limited; status and final file counts update automatically. It preserves unowned files and never deletes audio. Existing manual uploads still work. Automatic discovery and automatic relay configuration are not yet implemented.
+The playlist importer uses the FPP HTTP API on the trusted LAN (port 80), not the visitor port. In Home Assistant, open the app Web UI, enter the FPP LAN IPv4, load playlists and select Import. The import is idle-only and rate-limited; status and final file counts update automatically. It preserves unowned files and never deletes audio. Existing manual uploads still work. Automatic discovery and automatic relay configuration are not yet implemented.
 
 1. In Home Assistant: **Settings → Apps → Install app** (the App store; older versions say *Add-ons → Add-on Store*).
 2. Top right **⋮ → Repositories**, paste `https://github.com/bcarriveau/xlisten`, **Add**, **Close**.
-3. Reload the store page. Under **FPP Phone Sync add-ons** open **FPP Phone Sync** and **Install**. It builds on your box
+3. Reload the store page. Under **FPP Phone Sync - Stable** open **FPP Phone Sync - Stable** and **Install**. It builds on your box
    the first time (a few minutes).
 4. After starting the app, import playlists through **Web UI** (or manually put audio in **`/media/phonesync`**). It is the same audio as in
    FPP's `music` folder, with the **same file names**: `Song.mp3` for the
@@ -39,7 +39,7 @@ and `/media/phonesync` are kept. The version must go up for HA to offer it (the 
 *Older way (local app, no automatic updates):* copy the `phonesync` folder to `/addons/` with Samba or Studio Code Server and
 **Check for updates**; it shows under *Local add-ons*. Do not run both at once, the two are separate apps.
 
-### Music import (preview)
+### Music import
 
 Open the authenticated **xListen setup** sidebar or app Web UI, separate from the visitor player.
 
@@ -50,7 +50,7 @@ Open the authenticated **xListen setup** sidebar or app Web UI, separate from th
 
 Selected media and matching sequence audio are copied where resolvable. Unsupported, missing, nested or dynamic entries may require manual handling. Automatic discovery, scheduled import and relay configuration are not implemented. First field import: 14 files copied; repeat/update tests remain pending.
 
-![Illustrative importer layout](../docs/images/music-import-reference.svg)
+See the [screenshot gallery](../docs/images/README.md).
 
 ## 2. Point FPP at the add-on
 In FPP, go to **Content Setup → Phone Sync** and set:
@@ -63,6 +63,8 @@ In FPP, go to **Content Setup → Phone Sync** and set:
 Restart fppd. Add-on log line to look for: `relay (PSYN) on udp :32399`.
 On the add-on, `http://<HA-IP>:8099/status.json` should show
 `"input":{"active":"relay"…}` while a song plays.
+
+The **FPP connection** panel at the bottom of xListen setup shows recent relay reception, the reported timing source, configured/imported FPP address, UDP port, listener count and packet count. Idle shows may not send timing. The MultiSync fallback label does not prove packets are currently arriving. The configured FPP address is not a verified sender identity. The panel is read-only and updates automatically.
 
 **No plugin?** The add-on also listens for FPP's normal MultiSync. On FPP,
 enable *Send MultiSync* and add the HA IP as a unicast remote, or use
@@ -118,7 +120,7 @@ and public DuckDNS record; keep the local DNS record pointing to HA for LAN visi
 The same QR URL works on both networks. Do not add a WAN rule until the restricted listener
 has been tested on the LAN. Disable the router rule when not running the show.
 
-The restricted listener allows only the visitor player, its required scripts/config,
+The restricted listener allows the welcome/player, required scripts/config, next-song metadata, optional visitor status/start endpoints,
 audio files (no symlinks, no directory listing), and the timing WebSocket. Status,
 debug, QR and standalone mic-test pages remain local. It has request and concurrent
 connection limits (32 per source IP, 128 total) and caps each audio response at

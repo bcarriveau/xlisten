@@ -217,6 +217,8 @@ class App:
         self.path = Path(state)
         self.lock = threading.Lock()
         self.visitor = None
+        self.relay_port = 32399
+        self.fpp_address = ""
         self.token = secrets.token_urlsafe(32)
         self.state = {"host": "", "playlists": [], "files": {}}
         if self.path.exists():
@@ -229,12 +231,19 @@ class App:
     def status(self):
         with self.lock:
             result = {"busy": self.busy, "message": self.message, "completed": self.completed, "total": self.total, "counts": dict(self.counts)}
+        result["connection"] = {"available": False, "fpp_address": self.fpp_address or self.state.get("host", ""), "relay_port": self.relay_port}
         # Read the local timing server only; do not contact FPP or start an import here.
         # The admin page can show the missing current song even before a playlist is selected.
         try:
             port = int(os.environ.get("XL_BACKEND_PORT", "8099"))
             with OPENER.open(f"http://127.0.0.1:{port}/status.json", timeout=0.5) as r:
-                st = json.loads(r.read(4 * 1024 * 1024)).get("state", {})
+                report = json.loads(r.read(4 * 1024 * 1024))
+            st = report.get("state", {})
+            source = report.get("input", {})
+            relay = report.get("relay", {})
+            result["connection"].update(available=True, active=source.get("active", "none"),
+                relay_packets=source.get("relayPackets", 0), multisync_packets=source.get("multisyncPackets", 0),
+                protocol=relay.get("proto", 0), clients=report.get("clients", 0), playing=st.get("playing") is True)
             if st.get("playing") and st.get("audioAvailable") is False:
                 result["missing_audio"] = st.get("file", "")
         except Exception:
@@ -397,6 +406,8 @@ def handler(app):
 if __name__ == "__main__":
     options = json.loads(Path("/data/options.json").read_text())
     app = App(options["music_dir"], "/data/playlist-import.json")
+    app.relay_port = int(options.get("relay_port", 32399))
+    app.fpp_address = options.get("fpp_address") or ""
     from visitor_control import VisitorControl, launch
     try:
         app.visitor = VisitorControl(options)

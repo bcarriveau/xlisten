@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1020">
-<title>xListen · Music import</title>
+<title>xListen · Setup</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--card:#151c33;--control:#26305a;--border:#33406e;--text:#eef;--muted:#aeb9d7;--blue:#8ab4ff;--green:#7be39b;--yellow:#e8cf6b;--red:#ff8a8a}
 *{box-sizing:border-box}
@@ -62,12 +62,13 @@ pre{font: .82rem/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:
 .footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
 details summary{cursor:pointer;color:var(--blue);font-size:.9rem}
 code{overflow-wrap:anywhere;color:var(--blue)}
+.connection-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin:12px 0}.connection-grid dt{color:var(--muted);font-size:.8rem}.connection-grid dd{margin:2px 0 8px;overflow-wrap:anywhere;font-weight:650}.state[data-kind=waiting]{color:var(--yellow)}
 @media(max-width:520px){body{padding:14px}.card{padding:14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.row input,.row button{flex-basis:100%}}
 </style>
 </head>
 <body>
 <main>
-<header><div class="eyebrow">xListen · Administration</div><h1>🎄 Music import</h1><p class="hint">Copy the audio for your FPP playlists directly to Home Assistant.</p></header>
+<header><div class="eyebrow">xListen · Administration</div><h1>🎄 xListen setup</h1><p class="hint">Manage music, visitor access and FPP timing.</p></header>
 <section class="card">
 <div class="heading"><span class="num">1</span><h2>Connect to FPP</h2></div>
 <p class="hint">Install the xListen plugin on FPP first. Enter the show player's private LAN IP address.</p>
@@ -100,9 +101,18 @@ $playlist_section
 </section>
 $visitor_section
 <section class="card">
-<h2>Storage &amp; timing relay</h2>
+<div class="status-head"><h2>FPP connection</h2><span id="connection-state" class="state" role="status">Checking…</span></div>
+<p id="connection-note" class="hint">Checking the local timing server.</p>
+<dl class="connection-grid">
+<div><dt>Configured / imported FPP address</dt><dd id="connection-host">—</dd></div>
+<div><dt>Relay port (UDP)</dt><dd id="connection-port">—</dd></div>
+<div><dt>Timing source</dt><dd id="connection-source">—</dd></div>
+<div><dt>Connected listeners</dt><dd id="connection-clients">—</dd></div>
+<div><dt>Relay packets received</dt><dd id="connection-packets">—</dd></div>
+<div><dt>Show playback</dt><dd id="connection-playback">—</dd></div>
+</dl>
 <p class="hint">Music folder: <code>$music_dir</code></p>
-<details><summary>FPP relay setup</summary><p class="hint">Set ForwardTo to the HA LAN IP and relay port in FPP. Disable ServeLocally if HA serves visitors. Restart fppd only while the show is stopped.</p></details>
+<details><summary>How to connect the timing relay</summary><p class="hint">In FPP → Content Setup → Phone Sync, enter the HA LAN IP and UDP relay port in Forward timing to. Disable Also serve phones if HA serves visitors. Restart fppd only while the show is stopped. A stopped show may send no timing; start a sequence to check reception. Do not forward the relay port to the internet.</p></details>
 </section>
 </main>
 <script>
@@ -112,7 +122,20 @@ const status=byId("import-status"), state=byId("import-state"), progress=byId("i
 const fileResults=byId("file-results"), message=byId("status-message"), raw=byId("raw-details");
 const labels={"Imported":"count-imported","Updated":"count-updated","Unchanged":"count-unchanged","Already on HA":"count-existing"};
 let lastMessage=null;
+function renderConnection(c){
+  c=c||{};const el=byId("connection-state"), available=c.available===true, relay=available&&c.active==="relay", multi=available&&c.active==="multisync";
+  el.dataset.kind=!available?"error":relay?"done":"waiting";
+  el.textContent=!available?"Timing server unavailable":relay?"Receiving relay":multi?"MultiSync reported":"Waiting for timing";
+  byId("connection-note").textContent=!available?"Cannot read the local timing server. Check the add-on log or wait for startup.":relay?"Recent FPP relay packets received.":multi?"The server reports MultiSync as its fallback source; this does not prove packets are arriving now. The plugin relay is preferred.":"No recent relay timing. This can be normal when the show is idle; start a sequence to check.";
+  byId("connection-host").textContent=c.fpp_address||"Not configured";
+  byId("connection-port").textContent=c.relay_port==null?"—":String(c.relay_port);
+  byId("connection-source").textContent=!available?"—":relay?(c.protocol===2?"PSYN v2":c.protocol===1?"PSYN v1":"PSYN relay"):multi?"MultiSync":"None";
+  byId("connection-clients").textContent=available&&Number.isFinite(c.clients)?String(c.clients):"—";
+  byId("connection-packets").textContent=available&&Number.isFinite(c.relay_packets)?String(c.relay_packets):"—";
+  byId("connection-playback").textContent=!available?"—":c.playing?"Playing":"Idle";
+}
 function render(data){
+  renderConnection(data.connection);
   const missing=byId("missing-audio");
   missing.hidden=!data.missing_audio;
   missing.textContent=data.missing_audio?"Show audio unavailable: "+data.missing_audio+" — import the correct playlist when FPP is idle.":"";
@@ -159,7 +182,7 @@ async function poll(){
     if(!response.ok)throw new Error("HTTP "+response.status);
     render(await response.json());
     note.textContent="Status updates automatically.";
-  }catch(e){note.textContent="Status connection interrupted. Retrying automatically…";}
+  }catch(e){note.textContent="Status connection interrupted. Retrying automatically…";renderConnection(null);}
   setTimeout(poll,1000);
 }
 poll();
