@@ -1,3 +1,7 @@
+## 0.7.17 — Quick Auto-sync volume reminder
+
+- Remind visitors to set a comfortable, moderate media volume and keep the vehicle quiet before running Quick Auto-sync, both in the Android Listen prompt and the Quick Auto-sync panel. No changes to calibration, signal gain or playback behavior.
+
 ## 0.7.16 — Access-code listening reminder
 
 - If a visitor taps the access-code field before Tap to Listen, show a reminder and bring the Listen button into view. Explain the Auto-sync guidance specifically for Android car/Bluetooth listeners. The real PIN field and Start Show remain disabled until listening is active; FM, no-code starts, calibration and End Show authorization are unchanged.

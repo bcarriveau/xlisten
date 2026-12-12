@@ -1,5 +1,5 @@
 name: FPP Phone Sync - Stable
-version: "0.7.16"
+version: "0.7.17"
 slug: phonesync
 description: >-
   Stable release. Local phone audio synchronized with Falcon Player shows.
