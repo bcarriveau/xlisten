@@ -1,3 +1,8 @@
+## 0.7.19 — HTTPS startup and shutdown reliability
+
+- Run nginx in the foreground under the add-on's process supervisor, track the backend and helpers, and explicitly stop/reap owned children on shutdown or critical-service failure. Bound worker drain time to avoid lingering HTTPS sockets. Report genuine bind failures without touching other services or changing configured ports.
+- Raise the soft open-file limit when permitted; otherwise size nginx worker connections to the actual descriptor limit with headroom. No changes to audio timing, visitor authorization, or port forwarding. Live HA restart validation pending.
+
 ## 0.7.18 — Theme the access-code reminder
 
 - Replace the browser-native Listen-first alert with an accessible xListen-styled dialog matching the existing Auto-sync popup. Keep the Android car/Bluetooth explanation and focus the Listen button on dismissal. No change to playback, calibration, access-code or End Show behavior.

@@ -32,3 +32,4 @@ jobs:
       - run: node test/controller-sim-test.js
       - run: node test/watchdog-test.js
       - run: bash test/addon-sources-in-sync.sh
+      - run: bash test/addon-lifecycle-test.sh

@@ -2,7 +2,8 @@
 worker_processes 1;
 pid /run/nginx.pid;
 error_log /proc/1/fd/2 warn;
-events { worker_connections 4096; }
+worker_shutdown_timeout 4s;
+events { worker_connections %%WORKER_CONNECTIONS%%; }
 
 http {
     access_log off;

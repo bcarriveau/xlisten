@@ -1,6 +1,9 @@
 #!/usr/bin/with-contenv bashio
 # shellcheck shell=bash
 set -e
+source /usr/local/bin/xlisten-lifecycle.sh
+trap xl_cleanup EXIT
+trap 'exit 0' TERM INT
 
 # Supervisor writes the add-on options to /data/options.json; reading it with
 # jq (instead of the Supervisor API) also lets the image run outside HA for tests.
@@ -85,7 +88,20 @@ write_config() {
 write_config
 
 if [ "$TLS" = true ]; then
-  sed -e "s|%%HTTPS_PORT%%|${HTTPS_PORT}|g" -e "s|%%CERT%%|${CERT}|g" \
+  # Raise the soft descriptor limit when the container permits it; never exceed the hard limit.
+  soft=$(ulimit -Sn)
+  if [[ $soft != unlimited ]] && (( soft < 8192 )); then
+    if ! ulimit -Sn 8192 2>/dev/null; then
+      hard=$(ulimit -Hn)
+      if [[ $hard != unlimited ]] && (( hard > soft )); then ulimit -Sn "$hard" 2>/dev/null || true; fi
+    fi
+  fi
+  soft=$(ulimit -Sn)
+  if ! NGINX_CONNECTIONS=$(xl_nginx_budget "$soft"); then
+    bashio::exit.nok "Too few file descriptors for HTTPS: $soft"
+  fi
+  bashio::log.info "Nginx worker connections: ${NGINX_CONNECTIONS} (open-file limit: ${soft})"
+  sed -e "s|%%WORKER_CONNECTIONS%%|${NGINX_CONNECTIONS}|g" -e "s|%%HTTPS_PORT%%|${HTTPS_PORT}|g" -e "s|%%CERT%%|${CERT}|g" \
       -e "s|%%KEY%%|${KEY}|g" -e "s|%%BACKEND%%|127.0.0.1:${BACKEND_PORT}|g" \
       /etc/phonesync/nginx.conf.tmpl > /etc/nginx/nginx.conf
   # Separate listener: public WAN traffic must NEVER be forwarded to the local HTTPS port.
@@ -99,23 +115,48 @@ if [ "$TLS" = true ]; then
     fi
   fi
   nginx -t -q
-  nginx
+  # Foreground nginx, owned and monitored by this script rather than a detached daemon.
+  nginx -g "daemon off;" &
+  NGINX_PID=$!
+  nginx_ready=false
+  for ((i=0;i<80;i++)); do
+    if ! kill -0 "$NGINX_PID" 2>/dev/null; then break; fi
+    if [[ -r /run/nginx.pid ]] && [[ $(cat /run/nginx.pid) == "$NGINX_PID" ]]; then nginx_ready=true; break; fi
+    sleep 0.1
+  done
+  if [[ $nginx_ready != true ]]; then
+    bashio::exit.nok "Nginx failed to bind configured HTTPS ports; check for another service using them."
+  fi
   bashio::log.info "HTTPS on :${HTTPS_PORT} (player + wss /ws) using ${CERT}"
   bashio::log.info "Secure link for phones (needed for Auto-sync): $(jq -r .httpsUrl "$CFG_JSON")/"
   # Let's Encrypt/DuckDNS renew in place every ~60 days: reload when the cert changes.
   (
     last=$(stat -c %Y "$CERT" 2>/dev/null || echo 0)
-    while sleep 3600; do
+    timer=
+    trap 'if [[ -n $timer ]]; then kill "$timer" 2>/dev/null || true; fi; exit 0' TERM INT
+    while true; do
+      sleep 3600 & timer=$!
+      wait "$timer" || exit 0
+      timer=
       now=$(stat -c %Y "$CERT" 2>/dev/null || echo 0)
       if [ "$now" != "$last" ]; then
-        last=$now; bashio::log.info "Certificate changed - reloading nginx"; nginx -s reload || true
+        last=$now; bashio::log.info "Certificate changed - reloading nginx"; kill -HUP "$NGINX_PID" 2>/dev/null || true
       fi
       write_config quiet
     done
   ) &
+  CERT_PID=$!
 fi
 [ "$BIND" = 0.0.0.0 ] && bashio::log.info "HTTP on :${BACKEND_PORT}"
 
-[ -n "${SUPERVISOR_TOKEN:-}" ] && XL_BACKEND_PORT="$BACKEND_PORT" python3 /usr/local/bin/playlist-import.py &
-python3 /usr/local/bin/next-song.py &
-exec /usr/local/bin/phonesync-server "${ARGS[@]}"
+if [[ -n "${SUPERVISOR_TOKEN:-}" ]]; then
+  XL_BACKEND_PORT="$BACKEND_PORT" python3 /usr/local/bin/playlist-import.py & ADMIN_PID=$!
+fi
+python3 /usr/local/bin/next-song.py & NEXT_PID=$!
+/usr/local/bin/phonesync-server "${ARGS[@]}" & BACKEND_PID=$!
+critical=("$BACKEND_PID")
+if [[ -n $NGINX_PID ]]; then critical+=("$NGINX_PID"); fi
+# Any unexpected critical-process exit must stop the rest of the stack.
+if wait -n "${critical[@]}"; then rc=1; else rc=$?; fi
+bashio::log.warning "xListen critical service exited (status $rc); stopping remaining processes."
+exit "$rc"
