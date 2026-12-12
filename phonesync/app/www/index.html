@@ -61,7 +61,7 @@
   .sessionwarning { background:#35290e; color:#ffe49a; border:2px solid #e8b84c; border-radius:12px; padding:12px; font-size:1rem; font-weight:750; line-height:1.4; }
   #syncdialog { width:min(360px,calc(100% - 48px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:2px solid #47e07a; border-radius:20px; background:#151c33; color:#fff; padding:22px; text-align:center; }
   #syncdialog::backdrop { background:rgba(0,0,0,.78); }
-  #btdialog { width:min(360px,calc(100% - 32px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:1px solid #8ab4ff; border-radius:20px; background:#151c33; color:#fff; padding:20px; text-align:center; }
+  #listenfirstdialog, #btdialog { width:min(360px,calc(100% - 32px)); max-height:85vh; box-sizing:border-box; overflow:auto; border:1px solid #8ab4ff; border-radius:20px; background:#151c33; color:#fff; padding:20px; text-align:center; }
   #chromedialog { width:min(360px,calc(100% - 32px)); max-height:85vh; overflow:auto; box-sizing:border-box; border:1px solid #8ab4ff; border-radius:20px; background:#151c33; color:#fff; padding:20px; text-align:center; }
   #chromedialog::backdrop { background:rgba(0,0,0,.78); }
   #chromedialog h2 { color:#8ab4ff; font-size:1.35rem; margin:8px 0 12px; }
@@ -70,13 +70,13 @@
   #chromecontinue { background:#26305a; }
   #chromecopy { background:#26305a; color:#eef; border:0; border-radius:8px; padding:10px; font:inherit; }
   #chromeurl { box-sizing:border-box; width:100%; margin:8px 0; padding:8px; font:inherit; background:#0b1020; color:#eef; border:1px solid #33406e; border-radius:8px; }
-  #btdialog::backdrop { background:rgba(0,0,0,.78); }
-  #btdialog h2 { color:#8ab4ff; font-size:1.35rem; margin:8px 0 12px; }
+  #listenfirstdialog::backdrop, #btdialog::backdrop { background:rgba(0,0,0,.78); }
+  #listenfirstdialog h2, #btdialog h2 { color:#8ab4ff; font-size:1.35rem; margin:8px 0 12px; }
   #btdialog .btsteps { display:grid; gap:14px; text-align:left; margin:18px 0; }
   #btdialog .btstep { display:flex; align-items:center; gap:12px; line-height:1.35; }
   #btdialog .btstep svg { flex:0 0 26px; color:#8ab4ff; }
   #btdialog .btwarn { border-top:1px solid #33406e; padding-top:14px; color:#ffe49a; font-weight:700; line-height:1.4; }
-  #btdialog button { width:100%; min-height:54px; background:#087b3d; color:white; font-size:1.1rem; font-weight:800; border:0; border-radius:12px; margin-top:8px; }
+  #listenfirstdialog button, #btdialog button { width:100%; min-height:54px; background:#087b3d; color:white; font-size:1.1rem; font-weight:800; border:0; border-radius:12px; margin-top:8px; }
   #btdialog .btskip { color:#bac4da; font-size:.85rem; }
   #syncdialog h2 { color:#7be39b; font-size:1.5rem; margin:0 0 12px; }
   #syncdialog button { width:100%; min-height:54px; background:#087b3d; color:white; font-size:1.1rem; font-weight:800; border:0; border-radius:12px; margin-top:12px; }
@@ -110,7 +110,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.17</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.18</div>
   <a href="/welcome.html" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
   <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone Speaker</button><button type="button" id="ioscar" aria-pressed="false">Car Audio / Bluetooth</button></div>
@@ -144,6 +144,12 @@
       <p id="chromecopystatus" role="status"></p>
       <p id="chromestore"><a style="color:#8ab4ff" href="https://play.google.com/store/apps/details?id=com.android.chrome" target="_blank" rel="noopener noreferrer">Google Chrome in the Play Store</a></p>
     </details>
+  </dialog>
+  <dialog id="listenfirstdialog" aria-labelledby="listenfirsttitle" aria-describedby="listenfirstmessage">
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#8ab4ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
+    <h2 id="listenfirsttitle">Tap to Listen first</h2>
+    <p id="listenfirstmessage" style="line-height:1.5"></p>
+    <button id="listenfirstdismiss" type="button" autofocus>Got it</button>
   </dialog>
   <dialog id="btdialog" aria-labelledby="bttitle" aria-describedby="btinstructions">
     <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#8ab4ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
@@ -279,13 +285,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.17"></script>
-<script src="webaudio-player.js?v=0.7.17"></script>
-<script src="calibrate.js?v=0.7.17"></script>
-<script src="auto-sync.js?v=0.7.17"></script>
-<script src="timing-log.js?v=0.7.17"></script>
-<script defer src="visitor-next.js?v=0.7.17"></script>
-<script defer src="visitor-control.js?v=0.7.17"></script>
+<script src="sync-engine.js?v=0.7.18"></script>
+<script src="webaudio-player.js?v=0.7.18"></script>
+<script src="calibrate.js?v=0.7.18"></script>
+<script src="auto-sync.js?v=0.7.18"></script>
+<script src="timing-log.js?v=0.7.18"></script>
+<script defer src="visitor-next.js?v=0.7.18"></script>
+<script defer src="visitor-control.js?v=0.7.18"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -823,7 +829,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.17";
+  const build = "0.7.18";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);

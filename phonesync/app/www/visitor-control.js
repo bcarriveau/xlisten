@@ -5,6 +5,7 @@
   if(!card||location.protocol!=="https:")return;
   const form=$("visitorform"), pin=$("visitorcode"), button=$("visitorstart"), note=$("visitorguidance");
   const end=$("visitorend"), endNote=$("visitorendnote"), codePrompt=$("visitorcodeprompt");
+  const listenDialog=$("listenfirstdialog"), listenMessage=$("listenfirstmessage"), listenDismiss=$("listenfirstdismiss");
   const tokenKey="xl.visitorEndToken.v1";let token="",endNotice="";
   try{token=sessionStorage.getItem(tokenKey)||"";}catch(_){}
   const validToken=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{43}$/.test(v);
@@ -69,13 +70,26 @@
       if(pending===c){lastStatusAt=0;if(status)status={enabled:status.enabled,state:"unavailable",canStart:false,requireCode:status.requireCode};render();}
     }finally{clearTimeout(timer);if(pending===c)pending=null;}
   }
+  function focusListen(){
+    const listen=$("go");
+    if(listen){if(typeof listen.scrollIntoView==="function")listen.scrollIntoView({block:"center"});if(typeof listen.focus==="function")listen.focus({preventScroll:true});}
+  }
+  function closeListenReminder(){
+    if(!listenDialog||!listenDialog.open)return;
+    if(typeof listenDialog.close==="function")listenDialog.close();else listenDialog.removeAttribute("open");
+    focusListen();
+  }
+  if(listenDismiss)listenDismiss.addEventListener("click",closeListenReminder);
+  if(listenDialog)listenDialog.addEventListener("cancel",e=>{e.preventDefault();closeListenReminder();});
   if(codePrompt)codePrompt.addEventListener("click",()=>{
     render();
     if(codePrompt.hidden||listening()||calibrating())return;
     const androidCar=/Android/.test(navigator.userAgent)&&new URLSearchParams(location.search).get("listen")!=="phone";
-    window.alert(androidCar?"Tap to Listen first. This brings up the Auto-sync guidance for your car or Bluetooth audio. Then enter your access code to start the show.":"Tap to Listen first, then enter your access code to start the show.");
-    const listen=$("go");
-    if(listen){if(typeof listen.scrollIntoView==="function")listen.scrollIntoView({block:"center"});if(typeof listen.focus==="function")listen.focus({preventScroll:true});}
+    const message=androidCar?"This brings up the Auto-sync guidance for your car or Bluetooth audio. Then enter your access code to start the show.":"Start listening, then enter your access code to start the show.";
+    if(listenDialog&&listenMessage&&listenDismiss){
+      listenMessage.textContent=message;
+      if(!listenDialog.open){try{if(typeof listenDialog.showModal==="function")listenDialog.showModal();else listenDialog.setAttribute("open","");}catch(_){listenDialog.setAttribute("open","");}}
+    }else{ $("visitormessage").textContent="Tap to Listen first. "+message;focusListen(); }
   });
   form.addEventListener("submit",async e=>{
     e.preventDefault();

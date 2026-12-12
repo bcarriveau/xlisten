@@ -1,3 +1,7 @@
+## 0.7.18 — Theme the access-code reminder
+
+- Replace the browser-native Listen-first alert with an accessible xListen-styled dialog matching the existing Auto-sync popup. Keep the Android car/Bluetooth explanation and focus the Listen button on dismissal. No change to playback, calibration, access-code or End Show behavior.
+
 ## 0.7.17 — Quick Auto-sync volume reminder
 
 - Remind visitors to set a comfortable, moderate media volume and keep the vehicle quiet before running Quick Auto-sync, both in the Android Listen prompt and the Quick Auto-sync panel. No changes to calibration, signal gain or playback behavior.
