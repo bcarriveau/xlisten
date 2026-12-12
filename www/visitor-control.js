@@ -4,7 +4,7 @@
   const $=id=>document.getElementById(id), card=$("visitorcontrol"), fm=$("fm");
   if(!card||location.protocol!=="https:")return;
   const form=$("visitorform"), pin=$("visitorcode"), button=$("visitorstart"), note=$("visitorguidance");
-  const end=$("visitorend"), endNote=$("visitorendnote");
+  const end=$("visitorend"), endNote=$("visitorendnote"), codePrompt=$("visitorcodeprompt");
   const tokenKey="xl.visitorEndToken.v1";let token="",endNotice="";
   try{token=sessionStorage.getItem(tokenKey)||"";}catch(_){}
   const validToken=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{43}$/.test(v);
@@ -14,7 +14,7 @@
   function eligible(){return !fm||!fm.hidden;}
   function listening(){return !!fm||!!(window.phonesync&&window.phonesync.listening);}
   function calibrating(){return !fm&&!!(window.phonesync&&window.phonesync.calibrating);}
-  function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;}
+  function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(codePrompt)codePrompt.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;}
   function renderEnd(fresh){
     if(!end||!endNote)return;
     const e=fresh&&status&&status.endState, show=!!(fresh&&status&&status.canEnd&&validToken(token)&&(fm||!listening()));
@@ -31,7 +31,9 @@
     const listeningNow=listening(), calibratingNow=calibrating();
     const allowed=ready&&listeningNow&&!calibratingNow&&!busy;
     form.hidden=!ready;
-    pin.hidden=!requireCode;
+    const promptNeeded=!!codePrompt&&ready&&requireCode&&!listeningNow&&!fm&&!busy&&!calibratingNow;
+    if(codePrompt)codePrompt.hidden=!promptNeeded;
+    pin.hidden=!requireCode||promptNeeded;
     pin.required=requireCode;
     pin.disabled=!allowed||!requireCode;
     button.disabled=!allowed;
@@ -67,6 +69,14 @@
       if(pending===c){lastStatusAt=0;if(status)status={enabled:status.enabled,state:"unavailable",canStart:false,requireCode:status.requireCode};render();}
     }finally{clearTimeout(timer);if(pending===c)pending=null;}
   }
+  if(codePrompt)codePrompt.addEventListener("click",()=>{
+    render();
+    if(codePrompt.hidden||listening()||calibrating())return;
+    const androidCar=/Android/.test(navigator.userAgent)&&new URLSearchParams(location.search).get("listen")!=="phone";
+    window.alert(androidCar?"Tap to Listen first. This brings up the Auto-sync guidance for your car or Bluetooth audio. Then enter your access code to start the show.":"Tap to Listen first, then enter your access code to start the show.");
+    const listen=$("go");
+    if(listen){if(typeof listen.scrollIntoView==="function")listen.scrollIntoView({block:"center"});if(typeof listen.focus==="function")listen.focus({preventScroll:true});}
+  });
   form.addEventListener("submit",async e=>{
     e.preventDefault();
     render();

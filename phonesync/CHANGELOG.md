@@ -1,3 +1,7 @@
+## 0.7.16 — Access-code listening reminder
+
+- If a visitor taps the access-code field before Tap to Listen, show a reminder and bring the Listen button into view. Explain the Auto-sync guidance specifically for Android car/Bluetooth listeners. The real PIN field and Start Show remain disabled until listening is active; FM, no-code starts, calibration and End Show authorization are unchanged.
+
 ## 0.7.15 — Safari timing recovery and optional visitor End Show
 
 - iPhone Web Audio: recheck browser-reported latency on Listen, refresh/player change, reset, output selection, detectable route changes and recovery. Fresh running-context samples must settle before replacing the held estimate. Manual correction range on iPhone is now −1500 to +1500 ms; separate browser estimate, manual adjustment and total are displayed. A reset clears confirmed timing; an ordinary recheck preserves it on the same output. Browser estimates are not physical measurements. Android timing algorithms remain unchanged.

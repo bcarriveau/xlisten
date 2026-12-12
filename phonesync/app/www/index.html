@@ -110,7 +110,7 @@
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.15</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.16</div>
   <a href="/welcome.html" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
   <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone Speaker</button><button type="button" id="ioscar" aria-pressed="false">Car Audio / Bluetooth</button></div>
@@ -189,6 +189,7 @@
   <p id="visitorhint" class="hint">Enter the temporary code from the show owner.</p>
   <form id="visitorform">
     <input id="visitorcode" disabled type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" aria-label="Six-digit access code" placeholder="Access code" style="box-sizing:border-box;width:100%;padding:12px;border:1px solid #33406e;border-radius:10px;background:#0b1020;color:#eef;font:inherit;margin:8px 0">
+    <button id="visitorcodeprompt" type="button" hidden aria-label="Access code — tap to listen first" style="box-sizing:border-box;width:100%;min-height:46px;padding:12px;border:1px solid #33406e;border-radius:10px;background:#0b1020;color:#aab9d9;font:inherit;margin:8px 0;text-align:left;cursor:pointer">Access code</button>
     <button id="visitorstart" disabled type="submit" style="width:100%;min-height:50px;background:#087b3d;color:white;border:0;border-radius:12px;font:inherit;font-weight:750">Start the Show</button>
   </form>
   <p id="visitorguidance" hidden class="hint" style="font-size:.9rem;margin:8px 0"></p>
@@ -276,13 +277,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.15"></script>
-<script src="webaudio-player.js?v=0.7.15"></script>
-<script src="calibrate.js?v=0.7.15"></script>
-<script src="auto-sync.js?v=0.7.15"></script>
-<script src="timing-log.js?v=0.7.15"></script>
-<script defer src="visitor-next.js?v=0.7.15"></script>
-<script defer src="visitor-control.js?v=0.7.15"></script>
+<script src="sync-engine.js?v=0.7.16"></script>
+<script src="webaudio-player.js?v=0.7.16"></script>
+<script src="calibrate.js?v=0.7.16"></script>
+<script src="auto-sync.js?v=0.7.16"></script>
+<script src="timing-log.js?v=0.7.16"></script>
+<script defer src="visitor-next.js?v=0.7.16"></script>
+<script defer src="visitor-control.js?v=0.7.16"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -820,7 +821,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.15";
+  const build = "0.7.16";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);
