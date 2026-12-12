@@ -445,6 +445,9 @@
 
     setExperimentalLatencySource(reported) {
       this.preferReportedLatency=!!reported; this._latRecheck=null; this.releaseLock(null); this._rc=null; this._ring.length=0; this._lastTs=null; this._srcActive=null; this._switchSince=0; this._storedTried=true;
+      // A newly selected estimator must never inherit the old output’s held claim.
+      this._claimLat=this.experimentalZeroLatency?0:null; this.audibleLatency=this._verified!=null?this._verified:this._claimLat;
+      this._latSample=null; this.rawMs=null; this._lastRead={ts:-1e9,fb:-1e9}; this._latStep=false; this.clockPath="none";
       this._latEvent("experimental Safari estimator: "+(reported?"outputLatency + baseLatency":"outputTimestamp (original)"));
     }
     _followCtxTime(sample = this._clockSample()) {
@@ -467,6 +470,9 @@
         this.clockPath = this.outputLatency != null ? "outputLatency" : (this.baseLatency != null ? "baseLatency" : "ctxTime");
       }
       this.rawMs = lat * 1000;
+      // Explicit iPhone speaker selection overrides even a stale Safari outputLatency.
+      // Preserve raw diagnostics, but do not feed the old output into the claim history.
+      if(this.experimentalZeroLatency){this._claimLat=this._latRecheck?this._recheckedClaim(0,"ts",nowP):0;return ct-this._claimLat;}
       // Source switch (timestamp <-> outputLatency+baseLatency fallback): logged with its size; for 3 s the previous claim is kept so the
       // switch alone cannot move the music (the two sources can disagree by 100+ ms).  They never share a history.
       if (this._srcActive == null) this._srcActive = src;
@@ -790,7 +796,7 @@
     _trim() { while (this._segs.length > 32) this._segs.shift(); }
   }
 
-  WebAudioPlayer.build = "0.7.19";
+  WebAudioPlayer.build = "0.7.20";
   if (typeof module !== "undefined" && module.exports) module.exports = { WebAudioPlayer, keepaliveWavUrl };
   else { root.WebAudioPlayer = WebAudioPlayer; root.keepaliveWavUrl = keepaliveWavUrl; }
 })(typeof globalThis !== "undefined" ? globalThis : this);

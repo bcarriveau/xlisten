@@ -1,3 +1,9 @@
+## 0.7.20 — iPhone output selection and End Show dialog
+
+- Start iPhone Web Audio Car Audio / Bluetooth with a +175 ms trial correction on top of Safari's reported latency. Phone Speaker starts at zero. Reset restores the selected default; confirmation folds the adjustment into the held total only once. The shared car/Bluetooth selection cannot distinguish CarPlay from ordinary Bluetooth.
+- Explicit output changes discard previous claim/verified/manual timing, recheck the selected estimator and resync without a reload. Phone Speaker overrides stale reported output latency. Android timing unchanged.
+- Theme End Show confirmation on both streaming and FM pages; keep the existing authorization and graceful-stop gates. Cancel is the default focus. Revalidate eligibility and token before posting.
+
 ## 0.7.19 — HTTPS startup and shutdown reliability
 
 - Run nginx in the foreground under the add-on's process supervisor, track the backend and helpers, and explicitly stop/reap owned children on shutdown or critical-service failure. Bound worker drain time to avoid lingering HTTPS sockets. Report genuine bind failures without touching other services or changing configured ports.

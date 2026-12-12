@@ -10,7 +10,16 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
 .choice strong,.choice span{display:block}.choice span{font-size:.88rem;color:#bac4da}
 .card{padding:18px;border-radius:14px;background:#151c33;margin:16px 0}#fm{text-align:center}#station{font-size:1.8rem;font-weight:800;color:#7be39b}
 #back{margin-top:20px;text-align:center}details{color:#bac4da;font-size:.88rem;margin-top:22px}code{overflow-wrap:anywhere}a:focus-visible,button:focus-visible{outline:3px solid #8ab4ff}
-</style></head><body>
+</style><style>
+#endshowdialog{width:min(360px,calc(100% - 32px));max-height:85vh;box-sizing:border-box;overflow:auto;border:1px solid #e2a74e;border-radius:20px;background:#151c33;color:#fff;padding:20px;text-align:center}
+#endshowdialog::backdrop{background:rgba(0,0,0,.78)}
+#endshowdialog h2{color:#ffe49a;font-size:1.35rem;margin:8px 0 12px}
+#endshowdialog p{line-height:1.5}
+#endshowdialog button{box-sizing:border-box;width:100%;min-height:52px;border-radius:12px;font:inherit;font-weight:750;margin-top:10px}
+#endshowconfirm{border:1px solid #e2a74e;background:#35290e;color:#ffe49a}
+#endshowcancel{border:0;background:#26305a;color:white}
+</style>
+</head><body>
 <header><h1>🎄 Show Audio</h1><p style="font-size:.8rem;color:#bac4da">xListen · Welcome to our light show!</p></header>
 <main>
 <section id="choices"><h2>How will you be listening?</h2>
@@ -31,6 +40,13 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
   <p id="visitormessage" role="status" aria-live="polite" style="font-size:.9rem"></p>
   <button type="button" id="visitorend" hidden disabled style="min-width:80px;min-height:56px;border:1px solid #e2a74e;border-radius:12px;background:#35290e;color:#ffe49a;font:inherit;font-weight:750;padding:8px">End Show</button>
   <p id="visitorendnote" class="hint" role="status" aria-live="polite" hidden></p>
+<dialog id="endshowdialog" aria-labelledby="endshowtitle" aria-describedby="endshowmessage">
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#e2a74e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+  <h2 id="endshowtitle">End the Show?</h2>
+  <p id="endshowmessage">The show will end after the current song finishes. This affects the entire light show, not just your phone.</p>
+  <button type="button" id="endshowconfirm">End Show After This Song</button>
+  <button type="button" id="endshowcancel" autofocus>Cancel — Keep Show Playing</button>
+</dialog>
 </section>
 </main>
 <details><summary>Opened in a Wi-Fi sign-in window?</summary><p>Open the link below in your normal browser. Choose Stay Connected if your show Wi-Fi has no internet.</p><code id="browserurl"></code></details>
@@ -84,4 +100,4 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
   window.addEventListener("pagehide",stopFM);
   window.addEventListener("pageshow",()=>{if(!$("fm").hidden&&!inFM){inFM=true;connect();}});
   $("browserurl").textContent=location.origin+"/";
-})();</script><script defer src="/visitor-control.js?v=0.7.19"></script></body></html>
+})();</script><script defer src="/visitor-control.js?v=0.7.20"></script></body></html>

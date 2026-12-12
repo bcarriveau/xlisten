@@ -20,6 +20,10 @@ w.releaseVerified("reset");w.recheckOutputLatency("manual reset");
 for(t=4300;t<5800;t+=100)near(tick(250),1070);
 near(tick(250),250);assert.equal(w.mode,"automatic");
 assert.equal(w.lastLatencyRecheck,"manual reset");
+// Switching outputs must drop the held estimate, even if Safari still reports the old truck latency.
+w.setVerifiedMs(425,"confirmed");w.releaseVerified("select phone");w.experimentalZeroLatency=true;w.setExperimentalLatencySource(false);w.recheckOutputLatency("select phone");near(tick(1070),0);near(w.audibleLatency*1000,0);
+for(t=5900;t<=7600;t+=100)near(tick(1070),0);
+w.experimentalZeroLatency=false;w.setExperimentalLatencySource(true);assert.equal(w.claimLatency,null);w.recheckOutputLatency("select car");near(tick(870),870);assert.equal(w._latRecheck.hold,.87);
 const a=new WebAudioPlayer({ctx,now:()=>t});
 assert.equal(a._latRecheck,undefined);assert.equal(a.mode,"automatic");
 console.log("iOS latency recheck, stable fresh readings, reset, and confirmed timing: PASS");

@@ -6,6 +6,9 @@
   const form=$("visitorform"), pin=$("visitorcode"), button=$("visitorstart"), note=$("visitorguidance");
   const end=$("visitorend"), endNote=$("visitorendnote"), codePrompt=$("visitorcodeprompt");
   const listenDialog=$("listenfirstdialog"), listenMessage=$("listenfirstmessage"), listenDismiss=$("listenfirstdismiss");
+  const endDialog=$("endshowdialog"),endConfirm=$("endshowconfirm"),endCancel=$("endshowcancel");
+  let confirmingToken="";
+  function closeEndDialog(){confirmingToken="";if(endDialog&&endDialog.open){if(typeof endDialog.close==="function")endDialog.close();else endDialog.removeAttribute("open");}}
   const tokenKey="xl.visitorEndToken.v1";let token="",endNotice="";
   try{token=sessionStorage.getItem(tokenKey)||"";}catch(_){}
   const validToken=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{43}$/.test(v);
@@ -15,11 +18,12 @@
   function eligible(){return !fm||!fm.hidden;}
   function listening(){return !!fm||!!(window.phonesync&&window.phonesync.listening);}
   function calibrating(){return !fm&&!!(window.phonesync&&window.phonesync.calibrating);}
-  function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(codePrompt)codePrompt.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;}
+  function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(codePrompt)codePrompt.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;closeEndDialog();}
   function renderEnd(fresh){
     if(!end||!endNote)return;
     const e=fresh&&status&&status.endState, show=!!(fresh&&status&&status.canEnd&&validToken(token)&&(fm||!listening()));
     end.hidden=!show;end.disabled=!show||busy||calibrating();
+    if(end.disabled)closeEndDialog();
     const messages={starting:"Waiting for the show to start…",requested:"Stop requested — waiting for FPP to confirm.",pending:"The show will end when the current song finishes. Thank you for watching!",ended:"Your show has ended or changed. Thank you for watching!",expired:"End Show unavailable: the show could not be identified.",unconfirmed:"Stop request was not confirmed. Check the show or contact its owner."};
     const msg=validToken(token)?(messages[e]||endNotice||(!fresh?"Show status unavailable — checking…":"")):"";
     endNote.hidden=!msg;if(endNote.textContent!==msg)endNote.textContent=msg;
@@ -108,9 +112,17 @@
     }catch(e){$("visitormessage").textContent="Request not confirmed. Check show status before retrying.";status={enabled:true,state:"unavailable",canStart:false,requireCode};}
     finally{clearTimeout(timer);busy=false;render();poll(true);}
   });
-  if(end)end.addEventListener("click",async()=>{
-    render();if(end.hidden||end.disabled||busy||!validToken(token))return;
-    if(!window.confirm("End the show after the current song finishes? This affects the entire light show."))return;
+  if(endCancel)endCancel.addEventListener("click",closeEndDialog);
+  if(endDialog)endDialog.addEventListener("cancel",e=>{e.preventDefault();closeEndDialog();});
+  if(end)end.addEventListener("click",()=>{
+    render();if(end.hidden||end.disabled||busy||!validToken(token)||!endDialog||!endConfirm||!endCancel)return;
+    if(endDialog.open)return;
+    confirmingToken=token;
+    try{if(typeof endDialog.showModal==="function")endDialog.showModal();else endDialog.setAttribute("open","");}catch(_){endDialog.setAttribute("open","");}
+  });
+  if(endConfirm)endConfirm.addEventListener("click",async()=>{
+    render();if(!endDialog||!endDialog.open||end.hidden||end.disabled||busy||!validToken(token)||token!==confirmingToken){closeEndDialog();return;}
+    closeEndDialog();
     busy=true;endNotice="Requesting graceful stop…";status=Object.assign({},status,{canEnd:false,endState:"requested"});render();
     const c=new AbortController(),timer=setTimeout(()=>c.abort(),9000);
     try{
