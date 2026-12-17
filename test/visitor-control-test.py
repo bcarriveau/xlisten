@@ -1,6 +1,7 @@
 import importlib.util
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("visitor",Path(__file__).resolve().parents[1]/"phonesync/rootfs/usr/local/bin/visitor_control.py")
 m=importlib.util.module_from_spec(spec)
@@ -114,6 +115,49 @@ class Tests(unittest.TestCase):
             restored.revoke()
             self.assertEqual(restored.records,[])
 
+    def test_per_code_expiration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"code.json"
+            opts={"visitor_start_enabled":True,"fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+            def fake(host, endpoint, payload=None):
+                return state()
+            with patch.object(m.time, "time", return_value=1700000000):
+                c=m.VisitorControl(opts,path,Path(tmp)/"import.json",fake)
+                codes={key:c.generate(key,key) for key in ("1h","8h","24h","7d","30d","never")}
+                default=c.generate("Default")
+                self.assertEqual([r["expires"] for r in c.records],
+                                 [1700000000+n for n in (3600,28800,86400,604800,2592000)]+[None,1700028800])
+                for bad in ("", "0", "forever", None, 0, [], True):
+                    with self.assertRaises(ValueError):
+                        c.generate("Invalid",bad)
+                self.assertEqual(len(c.records),7)
+            with patch.object(m.time, "time", return_value=1700003600):
+                restored=m.VisitorControl(opts,path,Path(tmp)/"import.json",fake)
+                settings=restored.settings()
+                self.assertIsNone(restored.find_code(settings,codes["1h"]))
+                self.assertTrue(restored.find_code(settings,default))
+                self.assertTrue(restored.find_code(settings,codes["never"]))
+                self.assertEqual(restored.admin_codes()[-2]["expires"],"Never expires")
+                self.assertTrue(restored.admin_codes()[-2]["permanent"])
+                restored.refresh()
+                self.assertEqual(len(restored.records),6)
+            with patch.object(m.time, "time", return_value=1800000000):
+                restored=m.VisitorControl(opts,path,Path(tmp)/"import.json",fake)
+                restored.refresh()
+                self.assertEqual(len(restored.admin_codes()),1)
+                self.assertTrue(restored.find_code(restored.settings(),codes["never"]))
+                self.assertTrue(restored.status()["canStart"])
+                self.assertFalse(restored.find_code(restored.settings(),default))
+                # Missing expiry is not a permanent code.
+                record=restored.records[0]
+                expires=record.pop("expires")
+                self.assertFalse(restored.live_code(restored.settings()))
+                record["expires"]=expires
+                restored.revoke(record["id"])
+                self.assertFalse(restored.live_code(restored.settings()))
+                again=m.VisitorControl(opts,path,Path(tmp)/"import.json",fake)
+                self.assertEqual(again.admin_codes(),[])
+
     def test_legacy_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"code.json"
@@ -144,7 +188,7 @@ class Tests(unittest.TestCase):
                 if endpoint=="/api/command":calls.append(payload);return 200
                 raise AssertionError(endpoint)
             c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
-            code=c.generate("Starter")
+            code=c.generate("Starter","never")
             token="A"*43
             other="B"*43
             c.refresh()

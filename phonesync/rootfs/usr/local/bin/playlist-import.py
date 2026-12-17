@@ -328,11 +328,11 @@ def handler(app):
                 codes = app.visitor.admin_codes()
                 for r in codes:
                     display = esc(r["code"]) if r["code"] else "Legacy PIN (not recoverable)"
-                    visitor_section += '<div class="code-row"><div><strong>' + esc(r["label"]) + '</strong><div class="visitor-pin">' + display + '</div><small>Expires ' + esc(r["expires"]) + '</small></div><form method="post" action="./">' + form + '<input type="hidden" name="code_id" value="' + esc(r["id"]) + '"><button name="action" value="visitor-revoke">Revoke</button></form></div>'
-                visitor_section += '<form method="post" action="./">' + form + '<label class="field" for="visitor-label">Name / label (optional)</label><div class="row"><input id="visitor-label" name="visitor_label" type="text" maxlength="80" placeholder="e.g. Family or neighbor" autocomplete="off"><button class="primary" name="action" value="visitor-generate">Generate 8-hour code</button></div></form>'
+                    visitor_section += '<div class="code-row"><div><strong>' + esc(r["label"]) + '</strong><div class="visitor-pin">' + display + '</div><small>' + ("" if r["permanent"] else "Expires ") + esc(r["expires"]) + '</small></div><form method="post" action="./">' + form + '<input type="hidden" name="code_id" value="' + esc(r["id"]) + '"><button name="action" value="visitor-revoke">Revoke</button></form></div>'
+                visitor_section += '<form method="post" action="./">' + form + '<label class="field" for="visitor-label">Name / label (optional)</label><div class="row"><input id="visitor-label" name="visitor_label" type="text" maxlength="80" placeholder="e.g. Family or neighbor" autocomplete="off"></div><div class="visitor-expiration"><label class="field" for="visitor-expiration">Expiration</label><select id="visitor-expiration" name="visitor_expiration"><option value="1h">1 hour</option><option value="8h" selected>8 hours (default)</option><option value="24h">24 hours (1 day)</option><option value="7d">7 days</option><option value="30d">30 days</option><option value="never">Never expires</option></select></div><button class="primary wide" name="action" value="visitor-generate">Generate code</button></form>'
                 if codes:
                     visitor_section += '<form method="post" action="./">' + form + '<button class="wide" name="action" value="visitor-revoke-all">Revoke all codes</button></form>'
-                visitor_section += '<p class="hint">Codes remain visible here until expiry or revocation. Share only with people you authorize to start the show. Reload this page to update the expiry list.</p></section>'
+                visitor_section += '<p class="hint">Codes remain visible here until expiry or revocation. Never-expiring codes can be revoked at any time. Share only with people you authorize to start the show. Reload this page to update the expiry list.</p></section>'
             body = template.substitute(visitor_section=visitor_section, csrf=form, host=esc(host), error='<p class="error" role="alert">' + esc(error) + '</p>' if error else "", playlist_section=playlist_section, state_text="Working…" if busy else "Ready", message=esc(message), music_dir=esc(app.music))
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -370,7 +370,7 @@ def handler(app):
                     if app.visitor is None:
                         raise ValueError("Visitor control is unavailable.")
                     if action == "visitor-generate":
-                        app.visitor.generate(data.get("visitor_label", [""])[0])
+                        app.visitor.generate(data.get("visitor_label", [""])[0], data.get("visitor_expiration", ["8h"])[0])
                     elif action == "visitor-revoke":
                         code_id = data.get("code_id", [""])[0]
                         if not code_id:

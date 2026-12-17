@@ -38,7 +38,7 @@ Actual packaged interface rendered in Chromium with simulated example data, not 
 
 ### Let visitors start your show — on your terms
 
-Enable optional visitor show start in Home Assistant, select an FPP playlist or command preset, and generate temporary access codes for individual guests. Codes expire after eight hours and can be revoked separately. The server allows starts only when FPP is idle or running the explicitly configured static playlist; a cooldown helps prevent repeated requests. Code protection is on by default when the feature is enabled.
+Enable optional visitor show start in Home Assistant, select an FPP playlist or command preset, and generate individual guest access codes with a selectable expiration (1 hour, 8 hours by default, 24 hours, 7 days, 30 days, or never). Codes can be revoked separately; permanent codes survive add-on restarts. The server allows starts only when FPP is idle or running the explicitly configured static playlist; a cooldown helps prevent repeated requests. Code protection is on by default when the feature is enabled.
 
 | Visitor code entry | Owner access-code management |
 |---|---|

@@ -16,6 +16,8 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 
 PORT = 18098
 CODE_TTL = 8 * 3600
+CODE_DURATIONS = {"1h": 3600, "8h": CODE_TTL, "24h": 86400,
+                  "7d": 7 * 86400, "30d": 30 * 86400, "never": None}
 MAX_ACTIVE_CODES = 10
 
 class NoRedirect(HTTPRedirectHandler):
@@ -275,7 +277,10 @@ class VisitorControl:
                 pin = r.get("code")
                 recoverable = isinstance(pin, str) and len(pin) == 6 and all(c in "0123456789" for c in pin)
                 legacy = isinstance(r.get("digest"), str) and isinstance(r.get("salt"), str)
-                if r.get("scope") == scope and float(r.get("expires", 0)) > now and (recoverable or legacy) and isinstance(r.get("id"), str):
+                expires = r.get("expires", 0)
+                # Only explicit null denotes permanent; missing/zero/malformed expiry fails closed.
+                live = expires is None or (type(expires) is int and expires > now)
+                if r.get("scope") == scope and live and (recoverable or legacy) and isinstance(r.get("id"), str):
                     valid.append(r)
             except (ValueError, TypeError, OverflowError):
                 continue
@@ -310,13 +315,16 @@ class VisitorControl:
                 match = r
         return match
 
-    def generate(self, label=""):
+    def generate(self, label="", expiration="8h"):
         with self.lock:
             settings = self.settings()
             if not settings:
                 raise ValueError("Enable Visitor Start in the add-on configuration first.")
             if not isinstance(label, str) or len(label) > 80 or any(ord(c) < 32 for c in label):
                 raise ValueError("Use a label of up to 80 characters.")
+            if not isinstance(expiration, str) or expiration not in CODE_DURATIONS:
+                raise ValueError("Choose a valid code expiration.")
+            ttl = CODE_DURATIONS[expiration]
             records = self.active_codes(settings)
             if len(records) >= MAX_ACTIVE_CODES:
                 raise ValueError("Maximum 10 active codes. Revoke one or wait for expiry.")
@@ -324,7 +332,7 @@ class VisitorControl:
                 code = f"{secrets.randbelow(1000000):06d}"
                 if not any(self.matches(r, code) for r in records):
                     break
-            record = {"id": secrets.token_hex(12), "scope": self.scope(settings), "label": label.strip(), "code": code, "expires": int(time.time()) + CODE_TTL}
+            record = {"id": secrets.token_hex(12), "scope": self.scope(settings), "label": label.strip(), "code": code, "expires": None if ttl is None else int(time.time()) + ttl}
             self.save_codes(records + [record])
             self.cached = {"enabled": True, "state": "checking", "canStart": False}
             # Do not reset the guessing budget or the start cooldown.
@@ -345,7 +353,8 @@ class VisitorControl:
                 if not settings:
                     return []
                 return [{"id": r["id"], "label": r.get("label") or "Visitor", "code": r.get("code", ""),
-                         "expires": datetime.fromtimestamp(r["expires"]).astimezone().strftime("%Y-%m-%d %H:%M %Z")}
+                         "expires": "Never expires" if r["expires"] is None else datetime.fromtimestamp(r["expires"]).astimezone().strftime("%Y-%m-%d %H:%M %Z"),
+                         "permanent": r["expires"] is None}
                         for r in self.active_codes(settings)]
             except (OSError, ValueError, TypeError, AttributeError, OverflowError):
                 return []
@@ -361,7 +370,7 @@ class VisitorControl:
                 count = len(self.active_codes(settings))
                 if not count:
                     return "No valid visitor codes. Generate one below."
-                return f"{count} of {MAX_ACTIVE_CODES} active codes. Each expires eight hours after generation."
+                return f"{count} of {MAX_ACTIVE_CODES} active codes. Each has its own expiration; permanent codes remain active until revoked or the configured show scope changes."
             except (OSError, ValueError, TypeError, AttributeError):
                 return "Visitor Start configuration is incomplete. Check FPP address and fixed action target."
 

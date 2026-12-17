@@ -226,7 +226,7 @@ Use the secure player URL with `?engine=webaudio&latency=interactive&debug=1`, t
 
 ### Visitor Start Show — optional access codes
 
-Enable visitor show start in the HA app configuration, choose the action (playlist or command preset) and enter its exact target. Optionally set a static playlist that guests may interrupt. Code protection is enabled by default; the feature itself is disabled until enabled by the owner. Use the authenticated setup page to generate labeled eight-hour codes, revoke individual codes or revoke all codes. Visitors enter their code after choosing a listening method and tapping Listen (FM does not require streaming). The server enforces eligibility and a cooldown.
+Enable visitor show start in the HA app configuration, choose the action (playlist or command preset) and enter its exact target. Optionally set a static playlist that guests may interrupt. Code protection is enabled by default; the feature itself is disabled until enabled by the owner. Use the authenticated setup page to generate labeled codes with an individual expiration: 1 hour, 8 hours (default), 24 hours, 7 days, 30 days, or never. Permanent codes survive add-on restarts and remain scoped to the configured show. Revoke individual codes or revoke all codes at any time. Visitors enter their code after choosing a listening method and tapping Listen (FM does not require streaming). The server enforces eligibility and a cooldown.
 
 <img src="../docs/images/current/admin-visitor-codes.png" width="700" alt="Owner visitor code management">
 

@@ -1,3 +1,7 @@
+## 0.7.21 — Per-code visitor expiration
+
+- Choose 1 hour, 8 hours (default), 24 hours, 7 days, 30 days or Never expires for each visitor access code in authenticated HA setup. Permanent codes persist across add-on restarts; existing code deadlines, individual and all-code revocation, configured show scope, guessing limits, and End Show ownership checks are preserved. Add expiry and persistence regression tests and update documentation/screenshot examples. No audio timing changes.
+
 ## 0.7.20 — iPhone output selection and End Show dialog
 
 - Start iPhone Web Audio Car Audio / Bluetooth with a +175 ms trial correction on top of Safari's reported latency. Phone Speaker starts at zero. Reset restores the selected default; confirmation folds the adjustment into the held total only once. The shared car/Bluetooth selection cannot distinguish CarPlay from ordinary Bluetooth.
