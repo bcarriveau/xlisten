@@ -1,6 +1,10 @@
 import importlib.util
 import tempfile
 import unittest
+import json
+import threading
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from unittest.mock import patch
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("visitor",Path(__file__).resolve().parents[1]/"phonesync/rootfs/usr/local/bin/visitor_control.py")
@@ -174,7 +178,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(restored.admin_codes()),2)
 
 
-    def test_end_show_only_initiating_browser_and_same_run(self):
+    def test_end_show_requires_original_code_and_same_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             opts={"visitor_start_enabled":True,"visitor_start_require_code":True,"visitor_end_enabled":True,
                   "fpp_address":"192.168.1.10","visitor_start_target":"Show"}
@@ -189,38 +193,135 @@ class Tests(unittest.TestCase):
                 raise AssertionError(endpoint)
             c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
             code=c.generate("Starter","never")
-            token="A"*43
-            other="B"*43
+            other=c.generate("Other","never")
             c.refresh()
-            self.assertEqual(c.start(code,token)[0],200)
-            self.assertTrue(c.has_end_token(token))
-            self.assertFalse(c.status(token)["canEnd"])
+            self.assertEqual(c.start(code)[0],200)
+            self.assertFalse(c.status()["canEnd"])
             status=state("playing","Show","both","a.mp3")
             identity.update(name="Show",startTime=101)
             c.refresh()
-            self.assertTrue(c.status(token)["canEnd"])
-            self.assertNotIn("canEnd",c.status())
-            self.assertNotIn("canEnd",c.status(other))
-            self.assertEqual(c.stop(other)[0],403)
-            self.assertEqual(c.stop(code)[0],403)
-            self.assertEqual(c.stop(token)[0],200)
-            self.assertEqual(calls[-1],{"command":"Stop Gracefully","args":["false"]})
-            self.assertEqual(c.status(token)["endState"],"requested")
-            self.assertEqual(c.stop(token)[0],409)
-            self.assertEqual(len(calls),2)
-            status=state("stopping gracefully","Show","both","a.mp3")
+            public=c.status()
+            self.assertTrue(public["canEnd"])
+            run=public["endRunId"]
+            self.assertEqual(len(run),24)
+            self.assertEqual(c.status(),public)  # no browser credential
+            self.assertNotIn("code",public)
+            self.assertNotIn("code_id",public)
+            self.assertNotIn("endToken",public)
+            self.assertEqual(c.stop(other,run)[0],403)
+            self.assertEqual(c.stop("",run)[0],403)
+            self.assertEqual(c.stop(code,"a"*24)[0],409)
+            self.assertEqual(len(calls),1)
+            status=state("playing","Show","both","b.mp3")
             c.refresh()
-            self.assertEqual(c.status(token)["endState"],"pending")
+            self.assertEqual(c.status()["endRunId"],run)  # next song, same show
+            self.assertEqual(c.stop(code,run)[0],200)
+            self.assertEqual(calls[-1],{"command":"Stop Gracefully","args":["false"]})
+            self.assertEqual(c.status()["endState"],"requested")
+            self.assertFalse(c.status()["canEnd"])
+            self.assertEqual(c.stop(code,run)[0],409)
+            self.assertEqual(len(calls),2)
+            status=state("stopping gracefully","Show","both","b.mp3")
+            c.refresh()
+            self.assertEqual(c.status()["endState"],"pending")
             self.assertIn("pending",c.admin_end_status())
             status=state()
             identity.update(name="")
             c.refresh()
-            self.assertEqual(c.status(token)["endState"],"ended")
-            self.assertEqual(c.stop(token)[0],409)
-            self.assertEqual(len(calls),2)
+            self.assertFalse(c.status()["canEnd"])
+            self.assertEqual(c.stop(code,run)[0],409)
+            # Even the same code cannot use a stale dialog for a subsequent run.
+            c.cooldown_until=0
+            self.assertEqual(c.start(code)[0],200)
+            status=state("playing","Show","both","a.mp3")
+            identity.update(name="Show",startTime=102)
+            c.refresh()
+            self.assertNotEqual(c.status()["endRunId"],run)
+            self.assertEqual(c.stop(code,run)[0],409)
+            self.assertEqual(len(calls),3)
+
+    def test_end_show_rate_limited_across_clients(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            opts={"visitor_start_enabled":True,"visitor_start_require_code":True,"visitor_end_enabled":True,
+                  "fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+            status=state()
+            identity={"name":"","startTime":100,"scheduled":False}
+            calls=[]
+            def fake(host, endpoint, payload=None):
+                if endpoint=="/api/playlists":return ["Show"]
+                if endpoint=="/api/fppd/status":return status
+                if endpoint=="/api/player/status":return {"playlists":[dict(identity)]}
+                if endpoint=="/api/command":calls.append(payload);return 200
+                raise AssertionError(endpoint)
+            c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
+            code=c.generate()
+            other=c.generate()
+            with patch.object(m.time,"monotonic",return_value=1000):
+                self.assertEqual(c.start(code)[0],200)
+                status=state("playing","Show","both","a.mp3")
+                identity.update(name="Show",startTime=101)
+                c.refresh()
+                run=c.status()["endRunId"]
+                for _ in range(6):
+                    self.assertEqual(c.stop(other,run)[0],403)
+                self.assertEqual(c.stop(code,run)[0],429)
+                self.assertEqual(len(calls),1)
+                self.assertEqual(len(c.attempts),1) # not the start-code budget
+            with patch.object(m.time,"monotonic",return_value=1061):
+                self.assertEqual(c.stop(code,run)[0],200)
+
+    def test_end_show_http_api_without_browser_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            opts={"visitor_start_enabled":True,"visitor_start_require_code":True,"visitor_end_enabled":True,
+                  "fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+            calls=[]
+            status=state()
+            identity={"name":"","startTime":20,"scheduled":False}
+            def fake(host, endpoint, payload=None):
+                if endpoint=="/api/playlists":return ["Show"]
+                if endpoint=="/api/fppd/status":return status
+                if endpoint=="/api/player/status":return {"playlists":[dict(identity)]}
+                if endpoint=="/api/command":calls.append(payload);return 200
+                raise AssertionError(endpoint)
+            c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
+            code=c.generate()
+            c.refresh()
+            server=m.ThreadingHTTPServer(("127.0.0.1",0),m.visitor_handler(c))
+            thread=threading.Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            def call(path, payload=None):
+                url="http://127.0.0.1:"+str(server.server_port)+path
+                req=Request(url,data=json.dumps(payload).encode() if payload is not None else None,
+                            headers={"Content-Type":"application/json"})
+                try:
+                    with urlopen(req,timeout=3) as response:
+                        return response.status,json.load(response)
+                except HTTPError as response:
+                    return response.code,json.load(response)
+            try:
+                result,data=call("/visitor/start",{"code":code})
+                self.assertEqual(result,200)
+                self.assertEqual(set(data),{"message"})
+                status=state("playing","Show","both","a.mp3")
+                identity.update(name="Show",startTime=21)
+                c.refresh()
+                result,data=call("/visitor/status")
+                self.assertEqual(result,200)
+                self.assertTrue(data["canEnd"])
+                run=data["endRunId"]
+                self.assertEqual(call("/visitor/end",{})[0],400)
+                self.assertEqual(call("/visitor/end",{"code":code})[0],400)
+                self.assertEqual(call("/visitor/end",{"code":code,"runId":run,"extra":"x"})[0],400)
+                self.assertEqual(call("/visitor/end",{"code":code,"runId":run})[0],200)
+                self.assertEqual(call("/visitor/end",{"code":code,"runId":run})[0],409)
+                self.assertEqual(len(calls),2)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
 
     def test_end_show_fails_closed_on_revocation_or_replacement(self):
-        for change in ("revoked","expired","new_run","disabled","no_code","start_disabled","scheduled","missing_identity"):
+        for change in ("revoked","expired","new_run","disabled","no_code","start_disabled","scheduled","missing_identity","paused","remote","nested","restart"):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
                 opts={"visitor_start_enabled":True,"visitor_start_require_code":True,"visitor_end_enabled":True,
                       "fpp_address":"192.168.1.10","visitor_start_target":"Show"}
@@ -235,12 +336,12 @@ class Tests(unittest.TestCase):
                     raise AssertionError(endpoint)
                 c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
                 code=c.generate()
-                token="C"*43
-                self.assertEqual(c.start(code,token)[0],200)
+                self.assertEqual(c.start(code)[0],200)
                 status=state("playing","Show","both","a.mp3")
                 identity.update(name="Show",startTime=201)
                 c.refresh()
-                self.assertTrue(c.status(token)["canEnd"])
+                self.assertTrue(c.status()["canEnd"])
+                run=c.status()["endRunId"]
                 if change=="revoked":c.revoke()
                 if change=="expired":c.records[0]["expires"]=0
                 if change=="new_run":identity["startTime"]=202
@@ -249,7 +350,11 @@ class Tests(unittest.TestCase):
                 if change=="start_disabled":opts["visitor_start_enabled"]=False
                 if change=="scheduled":identity["scheduled"]=True
                 if change=="missing_identity":identity.clear()
-                self.assertIn(c.stop(token)[0],(403,409))
+                if change=="paused":status=state("paused","Show","both","a.mp3")
+                if change=="remote":status["mode_name"]="remote"
+                if change=="nested":status["breadcrumbs"]=["Show"]
+                if change=="restart":c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
+                self.assertEqual(c.stop(code,run)[0],409)
                 self.assertEqual(len(calls),1)
 
     def test_end_disabled_by_default_and_no_code_never_grants_stop(self):
@@ -265,11 +370,10 @@ class Tests(unittest.TestCase):
                     raise AssertionError("Unexpected FPP request: "+endpoint)
                 c=m.VisitorControl(opts,Path(tmp)/"code.json",Path(tmp)/"import.json",fake)
                 code=c.generate() if c.requires_code() else ""
-                token="D"*43
                 self.assertFalse(c.end_enabled())
-                self.assertEqual(c.start(code,token)[0],200)
-                self.assertFalse(c.has_end_token(token))
-                self.assertEqual(c.stop(token)[0],403)
+                self.assertEqual(c.start(code)[0],200)
+                self.assertFalse(c.status().get("canEnd",False))
+                self.assertEqual(c.stop(code,"a"*24)[0],409)
                 self.assertEqual(len(calls),1)
 
 if __name__=="__main__":

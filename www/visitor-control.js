@@ -6,14 +6,17 @@
   const form=$("visitorform"), pin=$("visitorcode"), button=$("visitorstart"), note=$("visitorguidance");
   const end=$("visitorend"), endNote=$("visitorendnote"), codePrompt=$("visitorcodeprompt");
   const listenDialog=$("listenfirstdialog"), listenMessage=$("listenfirstmessage"), listenDismiss=$("listenfirstdismiss");
-  const endDialog=$("endshowdialog"),endConfirm=$("endshowconfirm"),endCancel=$("endshowcancel");
-  let confirmingToken="";
-  function closeEndDialog(){confirmingToken="";if(endDialog&&endDialog.open){if(typeof endDialog.close==="function")endDialog.close();else endDialog.removeAttribute("open");}}
-  const tokenKey="xl.visitorEndToken.v1";let token="",endNotice="";
-  try{token=sessionStorage.getItem(tokenKey)||"";}catch(_){}
-  const validToken=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{43}$/.test(v);
-  function saveToken(v){token=validToken(v)?v:"";try{if(token)sessionStorage.setItem(tokenKey,token);else sessionStorage.removeItem(tokenKey);}catch(_){}}
-  function authHeaders(headers={}){return validToken(token)?Object.assign({},headers,{Authorization:"Bearer "+token}):headers;}
+  const endDialog=$("endshowdialog"),endForm=$("endshowform"),endPin=$("endshowcode"),endError=$("endshowerror"),endConfirm=$("endshowconfirm"),endCancel=$("endshowcancel");
+  let confirmingRun="",endNotice="";
+  const validRun=v=>typeof v==="string"&&/^[0-9a-f]{24}$/.test(v);
+  const validPin=v=>/^[0-9]{6}$/.test(v);
+  function endErrorMessage(msg){if(endError){endError.textContent=msg;endError.hidden=!msg;}}
+  function closeEndDialog(){
+    confirmingRun="";
+    if(endPin)endPin.value="";
+    endErrorMessage("");
+    if(endDialog&&endDialog.open){if(typeof endDialog.close==="function")endDialog.close();else endDialog.removeAttribute("open");}
+  }
   let busy=false, unavailable=false, pending=null, lastPoll=0, status=null, lastStatusAt=0, wasEligible=false;
   function eligible(){return !fm||!fm.hidden;}
   function listening(){return !!fm||!!(window.phonesync&&window.phonesync.listening);}
@@ -21,11 +24,17 @@
   function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(codePrompt)codePrompt.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;closeEndDialog();}
   function renderEnd(fresh){
     if(!end||!endNote)return;
-    const e=fresh&&status&&status.endState, show=!!(fresh&&status&&status.canEnd&&validToken(token)&&(fm||!listening()));
+    const e=fresh&&status&&status.endState, run=fresh&&status&&status.endRunId;
+    const show=!!(fresh&&status&&status.canEnd&&validRun(run));
     end.hidden=!show;end.disabled=!show||busy||calibrating();
-    if(end.disabled)closeEndDialog();
-    const messages={starting:"Waiting for the show to start…",requested:"Stop requested — waiting for FPP to confirm.",pending:"The show will end when the current song finishes. Thank you for watching!",ended:"Your show has ended or changed. Thank you for watching!",expired:"End Show unavailable: the show could not be identified.",unconfirmed:"Stop request was not confirmed. Check the show or contact its owner."};
-    const msg=validToken(token)?(messages[e]||endNotice||(!fresh?"Show status unavailable — checking…":"")):"";
+    // Listening/output selection does not affect show control. A stale or
+    // replaced run, or a calibration in progress, does close the dialog.
+    if(!show||calibrating()||(confirmingRun&&confirmingRun!==run))closeEndDialog();
+    if(endConfirm)endConfirm.disabled=end.disabled||!endPin||!validPin(endPin.value);
+    if(endPin)endPin.disabled=busy;
+    if(endCancel)endCancel.disabled=busy;
+    const messages={starting:"Waiting for the show to start…",requested:"Stop requested — waiting for FPP to confirm.",pending:"The show will end when the current song finishes. Thank you for watching!",unconfirmed:"Stop request was not confirmed. Check the show or contact its owner."};
+    const msg=messages[e]||endNotice;
     endNote.hidden=!msg;if(endNote.textContent!==msg)endNote.textContent=msg;
   }
   function render(){
@@ -45,6 +54,8 @@
     if(!ready||!requireCode||!listeningNow)pin.value="";
     const hint=ready?(requireCode?"Enter the temporary code from the show owner.":"No access code is required for this show."):!fresh?"Show status unavailable.":status.state==="running"?"Show running — enjoy the show!":status.state==="busy"?"A show start is pending or playback is busy.":status.state==="unavailable"?"Show status unavailable.":status.reason==="no_code"?"Show start is not available. Ask the show owner for access.":"Checking show access…";
     if($("visitorhint").textContent!==hint)$("visitorhint").textContent=hint;
+    const title=$("visitortitle"), heading=ready?"Start the Show":"Show Status";
+    if(title&&title.textContent!==heading)title.textContent=heading;
     note.hidden=!ready||!!fm;
     const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
     const phoneSpeaker=!ios&&/Android/.test(navigator.userAgent)&&new URLSearchParams(location.search).get("listen")==="phone";
@@ -64,12 +75,12 @@
     if(typeof AbortController!=="function")return;
     const c=pending=new AbortController(), timer=setTimeout(()=>c.abort(),3500);
     try{
-      const r=await fetch("/visitor/status",{cache:"no-store",headers:authHeaders(),signal:c.signal});
+      const r=await fetch("/visitor/status",{cache:"no-store",signal:c.signal});
       if(pending!==c||!eligible()||busy)return;
       if(!r.ok){if(r.status===404||r.status===405)unavailable=true;status=null;render();return;}
       const s=await r.json();
       if(pending!==c||!eligible()||busy)return;
-      status=s;lastStatusAt=Date.now();if(s.endState)endNotice="";render();
+      status=s;lastStatusAt=Date.now();if(s.endState||!s.canEnd)endNotice="";render();
     }catch(e){
       if(pending===c){lastStatusAt=0;if(status)status={enabled:status.enabled,state:"unavailable",canStart:false,requireCode:status.requireCode};render();}
     }finally{clearTimeout(timer);if(pending===c)pending=null;}
@@ -108,29 +119,42 @@
       const r=await fetch("/visitor/start",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({code}),signal:c.signal});
       const result=await r.json();
       $("visitormessage").textContent=typeof result.message==="string"?result.message:"Show request unavailable.";
-      if(r.ok){saveToken(result.endToken);endNotice="";status={enabled:true,state:"busy",canStart:false,requireCode,endState:token?"starting":undefined};}
+      if(r.ok){endNotice="";status={enabled:true,state:"busy",canStart:false,requireCode};}
     }catch(e){$("visitormessage").textContent="Request not confirmed. Check show status before retrying.";status={enabled:true,state:"unavailable",canStart:false,requireCode};}
     finally{clearTimeout(timer);busy=false;render();poll(true);}
   });
-  if(endCancel)endCancel.addEventListener("click",closeEndDialog);
-  if(endDialog)endDialog.addEventListener("cancel",e=>{e.preventDefault();closeEndDialog();});
+  if(endCancel)endCancel.addEventListener("click",()=>{if(!busy)closeEndDialog();});
+  if(endDialog)endDialog.addEventListener("cancel",e=>{e.preventDefault();if(!busy)closeEndDialog();});
+  if(endPin)endPin.addEventListener("input",()=>{endErrorMessage("");render();});
   if(end)end.addEventListener("click",()=>{
-    render();if(end.hidden||end.disabled||busy||!validToken(token)||!endDialog||!endConfirm||!endCancel)return;
-    if(endDialog.open)return;
-    confirmingToken=token;
+    render();
+    if(end.hidden||end.disabled||busy||!endDialog||!endForm||!endPin||!endConfirm||!endCancel||endDialog.open)return;
+    confirmingRun=status.endRunId;endPin.value="";endErrorMessage("");render();
     try{if(typeof endDialog.showModal==="function")endDialog.showModal();else endDialog.setAttribute("open","");}catch(_){endDialog.setAttribute("open","");}
   });
-  if(endConfirm)endConfirm.addEventListener("click",async()=>{
-    render();if(!endDialog||!endDialog.open||end.hidden||end.disabled||busy||!validToken(token)||token!==confirmingToken){closeEndDialog();return;}
-    closeEndDialog();
-    busy=true;endNotice="Requesting graceful stop…";status=Object.assign({},status,{canEnd:false,endState:"requested"});render();
+  if(endForm)endForm.addEventListener("submit",async e=>{
+    e.preventDefault();render();
+    if(!endDialog||!endDialog.open||end.hidden||end.disabled||busy||!validRun(confirmingRun)||status.endRunId!==confirmingRun){if(!busy)closeEndDialog();return;}
+    if(!validPin(endPin.value)){endErrorMessage("Enter the six-digit code used to start this show.");return;}
+    const code=endPin.value,runId=confirmingRun;
+    endPin.value="";endErrorMessage("Requesting graceful stop…");busy=true;render();
     const c=new AbortController(),timer=setTimeout(()=>c.abort(),9000);
     try{
-      const r=await fetch("/visitor/end",{method:"POST",cache:"no-store",headers:authHeaders({"Content-Type":"application/json"}),body:"{}",signal:c.signal});
-      const result=await r.json();endNotice=typeof result.message==="string"?result.message:"Stop request not confirmed.";
-      if(!r.ok){status=Object.assign({},status,{endState:null,canEnd:false});lastStatusAt=0;}
-    }catch(_){endNotice="Stop request not confirmed. Check show status before retrying.";lastStatusAt=0;status=Object.assign({},status,{endState:null,canEnd:false});}
-    finally{clearTimeout(timer);busy=false;render();poll(true);}
+      const r=await fetch("/visitor/end",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,runId}),signal:c.signal});
+      let result={};try{result=await r.json();}catch(_){}
+      const msg=typeof result.message==="string"?result.message:"Stop request not confirmed. Check show status before retrying.";
+      if(r.ok){
+        closeEndDialog();endNotice="";status=Object.assign({},status,{canEnd:false,endState:"requested"});
+      }else if(r.status===403||r.status===429){
+        // Keep the themed dialog open for a corrected code, with no saved PIN.
+        endErrorMessage(r.status===429?"Too many attempts. Try again later.":msg);
+      }else{
+        closeEndDialog();endNotice=msg;lastStatusAt=0;status=Object.assign({},status,{endState:null,canEnd:false});
+      }
+    }catch(_){
+      closeEndDialog();endNotice="Stop request not confirmed. Check show status before retrying.";lastStatusAt=0;status=Object.assign({},status,{endState:null,canEnd:false});
+    }
+    finally{clearTimeout(timer);busy=false;render();if(endDialog.open&&endPin&&typeof endPin.focus==="function")endPin.focus();poll(true);}
   });
   setInterval(()=>poll(false),250);
   window.addEventListener("pagehide",()=>{if(pending)pending.abort();pending=null;status=null;hide();});

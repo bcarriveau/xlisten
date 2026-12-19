@@ -92,10 +92,11 @@ class VisitorControl:
         self.fpp = fpp
         self.lock = threading.RLock()
         self.attempts = deque()
+        self.end_attempts = deque()
         self.cooldown_until = 0
         self.cached = {"enabled": False, "state": "disabled", "canStart": False}
         self.records = []
-        # Memory-only capability: never transfer permission to a later show or across an HA restart.
+        # Memory-only run binding: never transfer permission to a later show or across an HA restart.
         self.end_grant = None
         self.end_available = False
         if self.path.exists():
@@ -171,18 +172,6 @@ class VisitorControl:
                     and g["scope"] == self.scope(settings)
                     and any(r["id"] == g["code_id"] for r in self.active_codes(settings)))
 
-    def _end_token_matches(self, settings, token):
-        return (isinstance(token, str) and len(token) == 43
-                and self._end_allowed(settings)
-                and hmac.compare_digest(token, self.end_grant["token"]))
-
-    def has_end_token(self, token):
-        with self.lock:
-            try:
-                return self._end_token_matches(self.settings(), token)
-            except (OSError, ValueError, TypeError, AttributeError, KeyError):
-                return False
-
     def _refresh_end(self, settings, fpp_status):
         self.end_available = False
         if not self._end_allowed(settings):
@@ -244,16 +233,33 @@ class VisitorControl:
                     "expired": "Show identity not confirmed; stop permission expired.",
                     "unconfirmed": "Stop request not confirmed — check FPP."}.get(g["phase"], "Unavailable")
 
-    def stop(self, token):
+    def stop(self, code, run_id):
         with self.lock:
             try:
                 settings = self.settings()
-                if not self._end_token_matches(settings, token):
-                    return 403, "End Show is not authorized."
+                # The public run ID is not a credential. It prevents a stale dialog
+                # from stopping a replacement show, even if both used the same PIN.
+                if not self._end_allowed(settings) or self.end_grant["run_id"] != run_id:
+                    return 409, "This show can no longer be ended from this page."
+                if self.end_grant["phase"] != "available" or not self.end_available:
+                    return 409, "This show cannot be stopped or a stop is already pending."
+                # Bound guesses globally across browsers/IPs, separately from Start.
+                # A valid format and matching run are required before consuming the budget.
+                if not isinstance(code, str) or len(code) != 6 or any(c not in "0123456789" for c in code):
+                    return 403, "Enter the six-digit code used to start the show."
+                now = time.monotonic()
+                while self.end_attempts and now - self.end_attempts[0] >= 3600:
+                    self.end_attempts.popleft()
+                if len(self.end_attempts) >= 24 or sum(now - t < 60 for t in self.end_attempts) >= 6:
+                    return 429, "Too many attempts. Try again later."
+                self.end_attempts.append(now)
+                record = next((r for r in self.active_codes(settings) if r["id"] == self.end_grant["code_id"]), None)
+                if record is None or not self.matches(record, code):
+                    return 403, "That is not the code used to start this show."
                 # A fresh check immediately before the fixed command, not the UI/cache.
                 current = self.fpp(settings[0], "/api/fppd/status")
                 self._refresh_end(settings, current)
-                if not self._end_token_matches(settings, token) or not self.end_available:
+                if not self._end_allowed(settings) or self.end_grant["run_id"] != run_id or not self.end_available:
                     return 409, "This show cannot be stopped or a stop is already pending."
                 self.end_grant["phase"] = "requested"
                 self.end_grant["deadline"] = time.monotonic() + 15
@@ -398,7 +404,7 @@ class VisitorControl:
                 self.cached = {"enabled": True, "state": "unavailable", "canStart": False}
                 self.end_available = False
 
-    def status(self, token=None):
+    def status(self):
         with self.lock:
             result = dict(self.cached)
             result["requireCode"] = self.requires_code()
@@ -408,14 +414,18 @@ class VisitorControl:
                 result["canStart"] = bool(result["canStart"] and authorized)
                 if result["state"] == "ready" and not authorized:
                     result["reason"] = "no_code"
-                if self._end_token_matches(settings, token):
-                    result["canEnd"] = self.end_available and self.end_grant["phase"] == "available"
-                    result["endState"] = self.end_grant["phase"]
+                if self._end_allowed(settings):
+                    g = self.end_grant
+                    result["canEnd"] = self.end_available and g["phase"] == "available"
+                    if result["canEnd"]:
+                        result["endRunId"] = g["run_id"]
+                    if g["phase"] in ("starting", "requested", "pending", "unconfirmed"):
+                        result["endState"] = g["phase"]
             except (OSError, ValueError, TypeError, AttributeError):
                 result["canStart"] = False
             return result
 
-    def start(self, code, end_token=None):
+    def start(self, code):
         with self.lock:
             try:
                 settings = self.settings()
@@ -448,7 +458,7 @@ class VisitorControl:
                 if not isinstance(targets, list) or target not in targets:
                     return 503, "Show start configuration is unavailable."
                 expected, before = None, None
-                if matched and self.end_enabled() and isinstance(end_token, str) and len(end_token) == 43:
+                if matched and self.end_enabled():
                     try:
                         expected = self._expected_playlist(settings)
                         before = self._player_identity(host) if expected else None
@@ -468,7 +478,7 @@ class VisitorControl:
                 if result != 200:
                     return 503, "FPP did not confirm the request. Check show status."
                 if expected and before is not None and matched and self.end_enabled():
-                    self.end_grant = {"token": end_token, "code_id": matched["id"], "scope": self.scope(settings),
+                    self.end_grant = {"run_id": secrets.token_hex(12), "code_id": matched["id"], "scope": self.scope(settings),
                                       "expected": expected, "before": before, "identity": None,
                                       "phase": "starting", "deadline": time.monotonic() + 30}
                 return 200, "Show start requested. Please wait for playback."
@@ -492,12 +502,9 @@ def visitor_handler(control):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        def end_token(self):
-            value = self.headers.get("Authorization", "")
-            return value[7:] if value.startswith("Bearer ") else None
         def do_GET(self):
             if self.path == "/visitor/status":
-                self.reply(200, control.status(self.end_token()))
+                self.reply(200, control.status())
             else:
                 self.reply(404, {})
         def do_POST(self):
@@ -509,19 +516,16 @@ def visitor_handler(control):
                     raise ValueError("Invalid request")
                 data = json.loads(self.rfile.read(size))
                 if self.path == "/visitor/end":
-                    if not isinstance(data, dict) or data:
+                    if (not isinstance(data, dict) or set(data) != {"code", "runId"}
+                            or not isinstance(data["runId"], str) or len(data["runId"]) != 24):
                         raise ValueError("Invalid request")
-                    status, message = control.stop(self.end_token())
+                    status, message = control.stop(data["code"], data["runId"])
                     self.reply(status, {"message": message})
                     return
                 if not isinstance(data, dict) or set(data) != {"code"}:
                     raise ValueError("Invalid request")
-                token = secrets.token_urlsafe(32)
-                status, message = control.start(data["code"], token)
-                response = {"message": message}
-                if status == 200 and control.has_end_token(token):
-                    response["endToken"] = token
-                self.reply(status, response)
+                status, message = control.start(data["code"])
+                self.reply(status, {"message": message})
             except (ValueError, OSError, TypeError):
                 self.reply(400, {"message": "Invalid request."})
     return Handler

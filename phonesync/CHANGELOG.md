@@ -1,3 +1,8 @@
+## 0.7.22 — End Show with the original access code
+
+- End Show is available on FM, phone speaker and car/Bluetooth pages during an eligible visitor-started show, even while listening. A styled confirmation asks for the same six-digit access code used to start that exact show. No browser session permission or saved PIN is needed.
+- Reject other codes, expired/revoked codes, stale show dialogs and replacement/scheduled/ambiguous FPP runs. Limit code guesses across browsers and keep graceful stop and duplicate-request protections. Existing HA feature switches and timing controls are unchanged.
+
 ## 0.7.21 — Per-code visitor expiration
 
 - Choose 1 hour, 8 hours (default), 24 hours, 7 days, 30 days or Never expires for each visitor access code in authenticated HA setup. Permanent codes persist across add-on restarts; existing code deadlines, individual and all-code revocation, configured show scope, guessing limits, and End Show ownership checks are preserved. Add expiry and persistence regression tests and update documentation/screenshot examples. No audio timing changes.
