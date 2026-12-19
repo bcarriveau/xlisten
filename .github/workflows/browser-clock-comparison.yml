@@ -41,4 +41,18 @@ jobs:
           pactl set-default-sink xlisten_ci
           pactl info
           pactl list short sinks
-      - run: node test/browser-clock-comparison.js ${{ matrix.engine }}
+      # Keep the virtual sink clock active and low-latency across track reloads.
+      # A monitor reader discards only the test audio; browser timing is still measured.
+      - name: Compare browser clocks
+        env:
+          BROWSER_ENGINE: ${{ matrix.engine }}
+        run: |
+          if [ "$BROWSER_ENGINE" = firefox ]; then
+            parec --device=xlisten_ci.monitor --latency-msec=20 --raw >/dev/null &
+            monitor_pid=$!
+            trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
+            sleep 1
+            kill -0 "$monitor_pid"
+            pactl list short sinks
+          fi
+          node test/browser-clock-comparison.js "$BROWSER_ENGINE"
