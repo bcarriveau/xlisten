@@ -16,8 +16,12 @@
   #go.on { background:radial-gradient(circle at 30% 30%, #47e07a, #0a8a3a); box-shadow:0 0 40px #0a8a3a88; }
   #maincontrols { display:flex; align-items:center; justify-content:center; gap:16px; width:100%; max-width:420px; }
   #gowrap { position:relative; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
-  #visitorend { flex:0 0 80px; min-height:80px; border:1px solid #e2a74e; border-radius:12px; background:#35290e; color:#ffe49a; font:inherit; font-weight:750; padding:8px; }
-  #visitorend:disabled { opacity:.6; cursor:wait; }
+  #visitoractions { flex:0 0 84px; display:flex; flex-direction:column; gap:8px; }
+  #visitorend, #visitorskip { width:100%; min-height:64px; border:1px solid #e2a74e; border-radius:12px; background:#35290e; color:#ffe49a; font:inherit; font-weight:750; padding:8px; }
+  #visitorskip { border-color:#8ab4ff;background:#1c3055;color:#b8d1ff; }
+  #visitoractions button:only-child, #visitoractions button:not([hidden]):last-child { min-height:64px; }
+  #visitorend:disabled, #visitorskip:disabled { opacity:.6; cursor:wait; }
+  #visitoractions svg { display:block; margin:0 auto 3px; }
   #nextring { position:absolute; width:238px; height:238px; top:50%; left:50%; transform:translate(-50%,-50%) rotate(-90deg); pointer-events:none; overflow:visible; }
   #nextring[hidden], #nextlabel[hidden] { display:none; }
   #nextring circle { fill:none; stroke-width:4; }
@@ -108,23 +112,28 @@
   }
 </style>
 <style>
-#endshowdialog{width:min(360px,calc(100% - 32px));max-height:85vh;box-sizing:border-box;overflow:auto;border:1px solid #e2a74e;border-radius:20px;background:#151c33;color:#fff;padding:20px;text-align:center}
-#endshowdialog::backdrop{background:rgba(0,0,0,.78)}
-#endshowdialog h2{color:#ffe49a;font-size:1.35rem;margin:8px 0 12px}
-#endshowdialog p{line-height:1.5}
-#endshowdialog button{box-sizing:border-box;width:100%;min-height:52px;border-radius:12px;font:inherit;font-weight:750;margin-top:10px}
+#endshowdialog,#skipshowdialog{width:min(360px,calc(100% - 32px));max-height:85vh;box-sizing:border-box;overflow:auto;border:1px solid #e2a74e;border-radius:20px;background:#151c33;color:#fff;padding:20px;text-align:center}
+#endshowdialog::backdrop,#skipshowdialog::backdrop{background:rgba(0,0,0,.78)}
+#endshowdialog h2,#skipshowdialog h2{color:#ffe49a;font-size:1.35rem;margin:8px 0 12px}
+#endshowdialog p,#skipshowdialog p{line-height:1.5}
+#endshowdialog button,#skipshowdialog button{box-sizing:border-box;width:100%;min-height:52px;border-radius:12px;font:inherit;font-weight:750;margin-top:10px}
 #endshowconfirm{border:1px solid #e2a74e;background:#35290e;color:#ffe49a}
-#endshowcancel{border:0;background:#26305a;color:white}
-#endshowdialog label{display:block;text-align:left;margin:14px 0 6px;font-weight:650;color:#eef}
-#endshowcode{box-sizing:border-box;width:100%;min-height:52px;border:1px solid #33406e;border-radius:12px;background:#0b1020;color:#eef;padding:12px;font:inherit;font-size:16px}
-#endshowcode:focus{outline:2px solid #8ab4ff;outline-offset:2px}
-#endshowdialog button:disabled{background:#4b5563;color:#d1d5db;border-color:transparent;opacity:.72;cursor:not-allowed}
-#endshowerror{margin:8px 0 0;color:#ffe49a;font-size:.88rem}
+#endshowcancel,#skipshowcancel{border:0;background:#26305a;color:white}
+#endshowdialog label,#skipshowdialog label{display:block;text-align:left;margin:14px 0 6px;font-weight:650;color:#eef}
+#endshowcode,#skipshowcode{box-sizing:border-box;width:100%;min-height:52px;border:1px solid #33406e;border-radius:12px;background:#0b1020;color:#eef;padding:12px;font:inherit;font-size:16px}
+#endshowcode:focus,#skipshowcode:focus{outline:2px solid #8ab4ff;outline-offset:2px}
+#endshowdialog button:disabled,#skipshowdialog button:disabled{background:#4b5563;color:#d1d5db;border-color:transparent;opacity:.72;cursor:not-allowed}
+#endshowerror,#skipshowerror{margin:8px 0 0;color:#ffe49a;font-size:.88rem}
+#skipshowdialog{border-color:#8ab4ff}
+#skipshowdialog h2{color:#b8d1ff}
+#skipshowconfirm{border:1px solid #8ab4ff;background:#294c91;color:#fff}
+#skipshowwarning{border:1px solid #e2a74e;border-radius:10px;padding:10px;background:#35290e;color:#ffe49a;font-weight:650;font-size:.9rem}
+#skipshownext{color:#b8d1ff;font-weight:600;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
   <h1>🎄 Show Audio</h1>
-  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.22</div>
+  <div class="hint" style="margin:-6px 0 6px;font-size:.72rem">xListen 0.7.23</div>
   <a href="/welcome.html" class="hint" style="color:#8ab4ff">Choose or change listening method</a>
   <p id="listeningmethod" class="hint" hidden></p>
   <div class="row" id="iosoutput" hidden style="margin:10px 0"><button type="button" id="iosphone" aria-pressed="false">Phone Speaker</button><button type="button" id="ioscar" aria-pressed="false">Car Audio / Bluetooth</button></div>
@@ -137,8 +146,12 @@
       <circle id="nextarc" cx="119" cy="119" r="115" pathLength="100" stroke-dasharray="0 100"></circle>
     </svg>
   </div>
-    <button type="button" id="visitorend" hidden disabled>End Show</button>
+    <div id="visitoractions" hidden>
+      <button type="button" id="visitorskip" hidden disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4v16l12-8zM19 4h2v16h-2z"/></svg>Skip Song</button>
+      <button type="button" id="visitorend" hidden disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>End Show</button>
+    </div>
   </div>
+  <p id="visitorskipnote" class="hint" role="status" aria-live="polite" hidden></p>
   <p id="visitorendnote" class="hint" role="status" aria-live="polite" hidden></p>
 <dialog id="endshowdialog" aria-labelledby="endshowtitle" aria-describedby="endshowmessage">
   <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#e2a74e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
@@ -150,6 +163,21 @@
     <p id="endshowerror" role="status" aria-live="polite" hidden></p>
     <button type="submit" id="endshowconfirm" disabled>End Show After This Song</button>
     <button type="button" id="endshowcancel" autofocus>Cancel — Keep Show Playing</button>
+  </form>
+</dialog>
+
+<dialog id="skipshowdialog" aria-labelledby="skipshowtitle" aria-describedby="skipshowmessage skipshowwarning">
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="#8ab4ff" aria-hidden="true"><path d="M5 4v16l12-8zM19 4h2v16h-2z"/></svg>
+  <h2 id="skipshowtitle">Skip this song?</h2>
+  <p id="skipshowmessage">The current song will be skipped for everyone.</p>
+  <p id="skipshownext" hidden></p>
+  <p id="skipshowwarning">You cannot undo this skip or go back to the previous song from xListen.</p>
+  <form id="skipshowform" novalidate>
+    <label for="skipshowcode">Code used to start this show</label>
+    <input id="skipshowcode" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" placeholder="Six-digit access code" aria-describedby="skipshowerror">
+    <p id="skipshowerror" role="status" aria-live="polite" hidden></p>
+    <button type="submit" id="skipshowconfirm" disabled>Skip to Next Song</button>
+    <button type="button" id="skipshowcancel" autofocus>Cancel — Keep Playing</button>
   </form>
 </dialog>
   <div id="playstate" data-phase="idle" aria-label="Audio playback status">
@@ -311,13 +339,13 @@
       <a id="eng2" style="color:#8ab4ff" href="#"></a> · <a id="eng3" style="color:#8ab4ff" href="#">automatic</a> · <a id="rt" style="color:#8ab4ff" href="#"></a></div>
   </div>
 
-<script src="sync-engine.js?v=0.7.22"></script>
-<script src="webaudio-player.js?v=0.7.22"></script>
-<script src="calibrate.js?v=0.7.22"></script>
-<script src="auto-sync.js?v=0.7.22"></script>
-<script src="timing-log.js?v=0.7.22"></script>
-<script defer src="visitor-next.js?v=0.7.22"></script>
-<script defer src="visitor-control.js?v=0.7.22"></script>
+<script src="sync-engine.js?v=0.7.23"></script>
+<script src="webaudio-player.js?v=0.7.23"></script>
+<script src="calibrate.js?v=0.7.23"></script>
+<script src="auto-sync.js?v=0.7.23"></script>
+<script src="timing-log.js?v=0.7.23"></script>
+<script defer src="visitor-next.js?v=0.7.23"></script>
+<script defer src="visitor-control.js?v=0.7.23"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -858,7 +886,7 @@
   $("tlogresetall").addEventListener("click", () => { tlog.event("Reset all (user)"); resetBt(true); resetAudioClock(true); $("tlogmsg").textContent = "Reset all: automatic mode, audio clock and sync reset."; });
   // ---- timing log (0.6.7): the output latency from every source, the claim we apply, the engine error, events ----------------------
   const tlog = new XLTimingLog.TimingLog({});
-  const build = "0.7.22";
+  const build = "0.7.23";
   const assetBuilds = () => [PhoneSync.build || "unknown", rootAudioBuild(), XLTimingLog.build || "unknown"];
   function rootAudioBuild() { return typeof WebAudioPlayer !== "undefined" && WebAudioPlayer.build || "unknown"; }
   const assetMismatch = () => assetBuilds().some(v => v !== build);

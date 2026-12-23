@@ -19,6 +19,105 @@ CODE_TTL = 8 * 3600
 CODE_DURATIONS = {"1h": 3600, "8h": CODE_TTL, "24h": 86400,
                   "7d": 7 * 86400, "30d": 30 * 86400, "never": None}
 MAX_ACTIVE_CODES = 10
+SKIP_MIN_REMAINING = 8  # Leave time for fresh checks and avoid racing a natural transition.
+SKIP_COOLDOWN = 8
+AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac", ".oga", ".opus"}
+
+def fixed_media(entry):
+    """Identify only simple, enabled, non-dynamic music entries from FPP's live config."""
+    if not isinstance(entry, dict) or entry.get("type") not in ("media", "both"):
+        return ""
+    if str(entry.get("enabled", 1)).lower() not in ("1", "true"):
+        return ""
+    if entry.get("playOnce") or entry.get("generated") or entry.get("deprecated"):
+        return ""
+    media = entry.get("media", entry)
+    if not isinstance(media, dict) or media.get("type", "media") != "media":
+        return ""
+    for config in (entry, media):
+        if (config.get("fileMode", "single") != "single" or config.get("mediaPrefix")
+                or config.get("playOnce") or config.get("generated") or config.get("deprecated")):
+            return ""
+    value = media.get("mediaName", entry.get("mediaName"))
+    if (not isinstance(value, str) or not value or value.startswith(".") or "/" in value
+            or chr(92) in value or any(ord(c) < 32 for c in value)
+            or Path(value).suffix.lower() not in AUDIO_EXTENSIONS):
+        return ""
+    return value
+
+def song_snapshot(status, player):
+    """Match FPP's status and live playlist snapshot; never infer from file names alone."""
+    try:
+        pl = status["current_playlist"]
+        details = player["details"]
+        current = details["currentEntry"]
+        sections = [details.get(k, []) for k in ("leadIn", "mainPlaylist", "leadOut")]
+        if (str(status.get("status_name", "")).lower() != "playing"
+                or str(status.get("mode_name", "")).lower() not in ("player", "master")
+                or status.get("breadcrumbs") or status.get("global_pause", {}).get("active")
+                or pl.get("generated") or player.get("scheduled") is not False
+                or details.get("name") != player.get("name")
+                or pl.get("playlist") != player.get("name")
+                or not all(isinstance(section, list) for section in sections)):
+            return None
+        index = int(pl["index"])
+        count = int(pl["count"])
+        entries = [entry for section in sections for entry in section]
+        if index != int(player["position"]) or count != len(entries) or not 1 <= index <= count:
+            return None
+        song = fixed_media(current)
+        item = entries[index - 1]
+        plays = current.get("playCount")
+        if (not song or song != status.get("current_song") or song != fixed_media(item)
+                or current.get("type") != pl.get("type") or current.get("type") != item.get("type")
+                or type(plays) is not int or plays < 1 or item.get("playCount") != plays
+                or str(current.get("isPlaying", 0)).lower() not in ("1", "true")):
+            return None
+        return {"key": (index, plays, song, status.get("current_sequence", "")),
+                "index": index, "count": count, "song": song,
+                "elapsed": int(status.get("seconds_played", -1)),
+                "remaining": int(status.get("seconds_remaining", -1)),
+                "main_start": len(sections[0]) + 1,
+                "main_end": len(sections[0]) + len(sections[1]),
+                "entries": entries, "details": details}
+    except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+        return None
+
+def skip_candidate(song):
+    if not song or song["elapsed"] < 0 or song["remaining"] < SKIP_MIN_REMAINING:
+        return None
+    index = song["index"]
+    # Only adjacent music in the MAIN section. Never cross a command, lead-in,
+    # lead-out or loop boundary. FPP NextItem resets its loop counter, so also
+    # refuse finite repeating playlists.
+    if not song["main_start"] <= index < song["main_end"]:
+        return None
+    details = song["details"]
+    if str(details.get("repeat", 0)).lower() in ("1", "true") and str(details.get("loopCount", "")) != "0":
+        return None
+    upcoming = fixed_media(song["entries"][index])
+    if not upcoming or upcoming == song["song"]:
+        return None
+    return {"key": song["key"], "index": index, "count": song["count"],
+            "song": song["song"], "next": upcoming, "elapsed": song["elapsed"]}
+
+def same_song_status(status, candidate, expected):
+    """Final cheap status check just before issuing FPP's unconditional Next Item."""
+    try:
+        pl = status["current_playlist"]
+        return (str(status.get("status_name", "")).lower() == "playing"
+                and str(status.get("mode_name", "")).lower() in ("player", "master")
+                and not status.get("breadcrumbs") and not status.get("global_pause", {}).get("active")
+                and not pl.get("generated") and pl.get("type") in ("both", "media")
+                and pl.get("playlist") == expected and int(pl["index"]) == candidate["index"]
+                and int(pl["count"]) == candidate["count"]
+                and status.get("current_song") == candidate["song"]
+                and status.get("current_sequence", "") == candidate["key"][3]
+                and int(status["seconds_remaining"]) >= SKIP_MIN_REMAINING
+                and int(status["seconds_played"]) >= candidate["elapsed"] - 1)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -96,9 +195,10 @@ class VisitorControl:
         self.cooldown_until = 0
         self.cached = {"enabled": False, "state": "disabled", "canStart": False}
         self.records = []
-        # Memory-only run binding: never transfer permission to a later show or across an HA restart.
+        # Memory-only run binding for End and Skip: never transfer permission to a later show or across an HA restart.
         self.end_grant = None
         self.end_available = False
+        self._reset_skip()
         if self.path.exists():
             try:
                 os.chmod(self.path, 0o600)
@@ -138,6 +238,22 @@ class VisitorControl:
                 and self.requires_code()
                 and self.options.get("visitor_end_enabled") is True)
 
+    def skip_enabled(self):
+        return (self.options.get("visitor_start_enabled") is True
+                and self.requires_code()
+                and self.options.get("visitor_skip_enabled") is True)
+
+    def run_enabled(self):
+        return self.end_enabled() or self.skip_enabled()
+
+    def _reset_skip(self):
+        self.skip_target = None
+        self.skip_pending = None
+        self.skip_blocked = None
+        self.skip_until = 0
+        self.skip_notice = ""
+        self.skip_notice_until = 0
+
     def _expected_playlist(self, settings):
         host, action, target, static, _ = settings
         if action == "playlist":
@@ -154,7 +270,7 @@ class VisitorControl:
         expected = name(args[0])
         return expected if expected != static else None
 
-    def _player_identity(self, host):
+    def _player_snapshot(self, host):
         # FPP 9.5+ provides this playlist-instance timestamp in /api/player/status.
         data = self.fpp(host, "/api/player/status")
         rows = data.get("playlists") if isinstance(data, dict) else None
@@ -164,21 +280,40 @@ class VisitorControl:
         title, began, scheduled = p.get("name"), p.get("startTime"), p.get("scheduled")
         if not isinstance(title, str) or type(began) is not int or began < 0 or type(scheduled) is not bool:
             return None
-        return title, began, scheduled
+        return (title, began, scheduled), p
 
-    def _end_allowed(self, settings):
+    def _player_identity(self, host):
+        snapshot = self._player_snapshot(host)
+        return snapshot[0] if snapshot else None
+
+    def _run_allowed(self, settings):
         g = self.end_grant
-        return bool(settings and self.end_enabled() and g
+        return bool(settings and self.run_enabled() and g
                     and g["scope"] == self.scope(settings)
                     and any(r["id"] == g["code_id"] for r in self.active_codes(settings)))
 
+    def _end_allowed(self, settings):
+        return self.end_enabled() and self._run_allowed(settings)
+
+    def _skip_allowed(self, settings):
+        return self.skip_enabled() and self._run_allowed(settings)
+
+    def _expire_skip(self, now):
+        if self.skip_pending and now >= self.skip_pending["deadline"]:
+            self.skip_pending = None
+            self.skip_notice = "unconfirmed"
+            self.skip_notice_until = now + 10
+
     def _refresh_end(self, settings, fpp_status):
         self.end_available = False
-        if not self._end_allowed(settings):
+        previous, self.skip_target = self.skip_target, None
+        if not self._run_allowed(settings):
             self.end_grant = None
+            self._reset_skip()
             return
         g = self.end_grant
         if g["phase"] in ("ended", "expired"):
+            self._reset_skip()
             return
         now = time.monotonic()
         state = str(fpp_status.get("status_name", "")).lower()
@@ -186,22 +321,28 @@ class VisitorControl:
         title = playlist.get("playlist") if isinstance(playlist, dict) else None
         # Never authorize a nested/inserted playlist or a remote player.
         if fpp_status.get("breadcrumbs") or str(fpp_status.get("mode_name", "")).lower() not in ("player", "master"):
+            self._expire_skip(now)
             return
         if g["phase"] == "starting":
             if now > g["deadline"]:
                 g["phase"] = "expired"
+                self._reset_skip()
                 return
             if state != "playing" or title != g["expected"]:
                 return
         elif state == "idle" and title == "":
             g["phase"] = "ended"
+            self._reset_skip()
             return
         try:
-            identity = self._player_identity(settings[0])
+            snapshot = self._player_snapshot(settings[0])
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            self._expire_skip(now)
             return
-        if identity is None:
+        if snapshot is None:
+            self._expire_skip(now)
             return
+        identity, player = snapshot
         if g["phase"] == "starting":
             if (identity[0] != g["expected"] or identity[1] <= g["before"][1]
                     or identity[2] is not False):
@@ -210,13 +351,54 @@ class VisitorControl:
             g["phase"] = "available"
         if identity != g["identity"] or title != g["expected"]:
             g["phase"] = "ended"
+            self._reset_skip()
             return
         if state == "stopping gracefully" and g["phase"] in ("requested", "unconfirmed"):
             g["phase"] = "pending"
         elif g["phase"] == "requested" and now > g["deadline"]:
             # Do not send a second stop on a lost/ambiguous response.
             g["phase"] = "unconfirmed"
-        self.end_available = g["phase"] == "available" and state == "playing"
+        if self.skip_enabled() and g["phase"] == "available":
+            self._refresh_skip(fpp_status, player, previous, now)
+        else:
+            self._reset_skip()
+        self.end_available = (self.end_enabled() and g["phase"] == "available"
+                              and state == "playing" and not self.skip_pending)
+
+    def _refresh_skip(self, status, player, previous, now):
+        song = song_snapshot(status, player)
+        pending = self.skip_pending
+        if pending:
+            if song and song["key"] != pending["key"]:
+                self.skip_notice = ("confirmed" if song["index"] == pending["index"] + 1
+                                    and song["song"] == pending["next"] else "unconfirmed")
+            elif now >= pending["deadline"]:
+                self.skip_notice = "unconfirmed"
+            else:
+                return
+            self.skip_pending = None
+            self.skip_notice_until = now + 10
+        candidate = skip_candidate(song)
+        if not candidate or now < self.skip_until or candidate["key"] == self.skip_blocked:
+            return
+        if (previous and previous["key"] == candidate["key"] and previous["next"] == candidate["next"]
+                and candidate["elapsed"] >= previous["elapsed"] - 1):
+            candidate["id"] = previous["id"]
+        else:
+            candidate["id"] = secrets.token_hex(12)
+        self.skip_target = candidate
+
+    def admin_skip_status(self):
+        with self.lock:
+            if not self.skip_enabled():
+                return "Disabled"
+            if self.skip_pending:
+                return "Skip requested — awaiting the next song."
+            if not self.end_grant or self.end_grant["phase"] != "available":
+                return "Waiting for an eligible code-authorized show."
+            if self.skip_target:
+                return "Available for the current song."
+            return "Not available for this playlist item."
 
     def admin_end_status(self):
         with self.lock:
@@ -233,6 +415,22 @@ class VisitorControl:
                     "expired": "Show identity not confirmed; stop permission expired.",
                     "unconfirmed": "Stop request not confirmed — check FPP."}.get(g["phase"], "Unavailable")
 
+    def _check_action_code(self, settings, code):
+        # Bound guesses globally across browsers/IPs, separately from Start.
+        # A valid format and matching run are required before consuming the budget.
+        if not isinstance(code, str) or len(code) != 6 or any(c not in "0123456789" for c in code):
+            return 403, "Enter the six-digit code used to start the show."
+        now = time.monotonic()
+        while self.end_attempts and now - self.end_attempts[0] >= 3600:
+            self.end_attempts.popleft()
+        if len(self.end_attempts) >= 24 or sum(now - t < 60 for t in self.end_attempts) >= 6:
+            return 429, "Too many attempts. Try again later."
+        self.end_attempts.append(now)
+        record = next((r for r in self.active_codes(settings) if r["id"] == self.end_grant["code_id"]), None)
+        if record is None or not self.matches(record, code):
+            return 403, "That is not the code used to start this show."
+        return None
+
     def stop(self, code, run_id):
         with self.lock:
             try:
@@ -243,24 +441,15 @@ class VisitorControl:
                     return 409, "This show can no longer be ended from this page."
                 if self.end_grant["phase"] != "available" or not self.end_available:
                     return 409, "This show cannot be stopped or a stop is already pending."
-                # Bound guesses globally across browsers/IPs, separately from Start.
-                # A valid format and matching run are required before consuming the budget.
-                if not isinstance(code, str) or len(code) != 6 or any(c not in "0123456789" for c in code):
-                    return 403, "Enter the six-digit code used to start the show."
-                now = time.monotonic()
-                while self.end_attempts and now - self.end_attempts[0] >= 3600:
-                    self.end_attempts.popleft()
-                if len(self.end_attempts) >= 24 or sum(now - t < 60 for t in self.end_attempts) >= 6:
-                    return 429, "Too many attempts. Try again later."
-                self.end_attempts.append(now)
-                record = next((r for r in self.active_codes(settings) if r["id"] == self.end_grant["code_id"]), None)
-                if record is None or not self.matches(record, code):
-                    return 403, "That is not the code used to start this show."
+                error = self._check_action_code(settings, code)
+                if error:
+                    return error
                 # A fresh check immediately before the fixed command, not the UI/cache.
                 current = self.fpp(settings[0], "/api/fppd/status")
                 self._refresh_end(settings, current)
                 if not self._end_allowed(settings) or self.end_grant["run_id"] != run_id or not self.end_available:
                     return 409, "This show cannot be stopped or a stop is already pending."
+                self.skip_target = None
                 self.end_grant["phase"] = "requested"
                 self.end_grant["deadline"] = time.monotonic() + 15
                 self.end_available = False
@@ -270,6 +459,48 @@ class VisitorControl:
                 return 200, "Stop requested. Waiting for FPP to confirm."
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 return 503, "Stop request not confirmed. Check FPP status."
+
+    def skip(self, code, run_id, track_id):
+        with self.lock:
+            try:
+                settings = self.settings()
+                target = self.skip_target
+                if (not self._skip_allowed(settings) or self.end_grant["phase"] != "available"
+                        or self.end_grant["run_id"] != run_id or not target
+                        or target["id"] != track_id or self.skip_pending):
+                    return 409, "This song can no longer be skipped."
+                error = self._check_action_code(settings, code)
+                if error:
+                    return error
+                host = settings[0]
+                self._refresh_end(settings, self.fpp(host, "/api/fppd/status"))
+                fresh = self.skip_target
+                if (not self._skip_allowed(settings) or self.end_grant["run_id"] != run_id
+                        or not fresh or fresh["id"] != track_id or fresh["key"] != target["key"]
+                        or fresh["next"] != target["next"]):
+                    return 409, "The song changed or is no longer eligible to skip."
+                # Match the song again after the live playlist snapshot, immediately
+                # before the command. Do not skip close to its natural end.
+                if not same_song_status(self.fpp(host, "/api/fppd/status"), fresh, self.end_grant["expected"]):
+                    self.skip_target = None
+                    return 409, "The song changed or is too close to its end."
+                if not self._skip_allowed(settings):
+                    self.skip_target = None
+                    return 409, "This show can no longer be controlled with that code."
+                now = time.monotonic()
+                self.skip_pending = dict(fresh, deadline=now + 15)
+                self.skip_blocked = fresh["key"]
+                self.skip_until = now + SKIP_COOLDOWN
+                self.skip_target = None
+                self.end_available = False
+                self.skip_notice = ""
+                # A timeout is ambiguous: do not send another request for this item.
+                result = self.fpp(host, "/api/command", {"command": "Next Playlist Item", "args": []})
+                if result != 200:
+                    return 503, "Skip request not confirmed. Check the show."
+                return 200, "Skip requested — waiting for the next song."
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                return 503, "Skip request not confirmed. Check the show."
 
     def scope(self, settings):
         return hashlib.sha256(json.dumps(settings[:4], separators=(",", ":")).encode()).hexdigest()
@@ -388,6 +619,7 @@ class VisitorControl:
                     self.cached = {"enabled": False, "state": "disabled", "canStart": False}
                     self.end_grant = None
                     self.end_available = False
+                    self._reset_skip()
                     return
                 active = self.active_codes(settings)
                 if active != self.records:
@@ -403,6 +635,8 @@ class VisitorControl:
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 self.cached = {"enabled": True, "state": "unavailable", "canStart": False}
                 self.end_available = False
+                self.skip_target = None
+                self._expire_skip(time.monotonic())
 
     def status(self):
         with self.lock:
@@ -414,13 +648,24 @@ class VisitorControl:
                 result["canStart"] = bool(result["canStart"] and authorized)
                 if result["state"] == "ready" and not authorized:
                     result["reason"] = "no_code"
-                if self._end_allowed(settings):
+                if self._run_allowed(settings):
                     g = self.end_grant
-                    result["canEnd"] = self.end_available and g["phase"] == "available"
-                    if result["canEnd"]:
-                        result["endRunId"] = g["run_id"]
-                    if g["phase"] in ("starting", "requested", "pending", "unconfirmed"):
-                        result["endState"] = g["phase"]
+                    if self.end_enabled():
+                        result["canEnd"] = self.end_available and g["phase"] == "available"
+                        if result["canEnd"]:
+                            result["endRunId"] = g["run_id"]
+                        if g["phase"] in ("starting", "requested", "pending", "unconfirmed"):
+                            result["endState"] = g["phase"]
+                    if self.skip_enabled():
+                        t = self.skip_target
+                        result["canSkip"] = bool(t and g["phase"] == "available")
+                        if result["canSkip"]:
+                            result.update(skipRunId=g["run_id"], skipTrackId=t["id"],
+                                          skipCurrentSong=t["song"], skipNextSong=t["next"])
+                        if self.skip_pending:
+                            result["skipState"] = "requested"
+                        elif self.skip_notice and time.monotonic() < self.skip_notice_until:
+                            result["skipState"] = self.skip_notice
             except (OSError, ValueError, TypeError, AttributeError):
                 result["canStart"] = False
             return result
@@ -458,12 +703,12 @@ class VisitorControl:
                 if not isinstance(targets, list) or target not in targets:
                     return 503, "Show start configuration is unavailable."
                 expected, before = None, None
-                if matched and self.end_enabled():
+                if matched and self.run_enabled():
                     try:
                         expected = self._expected_playlist(settings)
                         before = self._player_identity(host) if expected else None
                     except (OSError, ValueError, TypeError, AttributeError, KeyError):
-                        pass  # Start Show still works when FPP cannot prove stop ownership.
+                        pass  # Start Show still works when FPP cannot prove run ownership.
                 if classify(self.fpp(host, "/api/fppd/status"), static) != "ready":
                     return 409, "Show is already running or unavailable."
                 if required and matched not in self.active_codes(settings):
@@ -474,10 +719,11 @@ class VisitorControl:
                 payload = {"command": "Start Playlist", "args": [target, "false", "true"]} if action == "playlist" else {"command": "Trigger Command Preset", "args": [target]}
                 self.end_grant = None
                 self.end_available = False
+                self._reset_skip()
                 result = self.fpp(host, "/api/command", payload)
                 if result != 200:
                     return 503, "FPP did not confirm the request. Check show status."
-                if expected and before is not None and matched and self.end_enabled():
+                if expected and before is not None and matched and self.run_enabled():
                     self.end_grant = {"run_id": secrets.token_hex(12), "code_id": matched["id"], "scope": self.scope(settings),
                                       "expected": expected, "before": before, "identity": None,
                                       "phase": "starting", "deadline": time.monotonic() + 30}
@@ -508,13 +754,20 @@ def visitor_handler(control):
             else:
                 self.reply(404, {})
         def do_POST(self):
-            if self.path not in ("/visitor/start", "/visitor/end"):
+            if self.path not in ("/visitor/start", "/visitor/end", "/visitor/skip"):
                 return self.reply(404, {})
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 256 or self.headers.get_content_type() != "application/json":
                     raise ValueError("Invalid request")
                 data = json.loads(self.rfile.read(size))
+                if self.path == "/visitor/skip":
+                    if (not isinstance(data, dict) or set(data) != {"code", "runId", "trackId"}
+                            or any(not isinstance(data[k], str) or len(data[k]) != 24 for k in ("runId", "trackId"))):
+                        raise ValueError("Invalid request")
+                    status, message = control.skip(data["code"], data["runId"], data["trackId"])
+                    self.reply(status, {"message": message})
+                    return
                 if self.path == "/visitor/end":
                     if (not isinstance(data, dict) or set(data) != {"code", "runId"}
                             or not isinstance(data["runId"], str) or len(data["runId"]) != 24):

@@ -3,6 +3,7 @@ import tempfile
 import unittest
 import json
 import threading
+import copy
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from unittest.mock import patch
@@ -375,6 +376,161 @@ class Tests(unittest.TestCase):
                 self.assertFalse(c.status().get("canEnd",False))
                 self.assertEqual(c.stop(code,"a"*24)[0],409)
                 self.assertEqual(len(calls),1)
+
+class SkipTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.opts={"visitor_start_enabled":True,"visitor_start_require_code":True,
+                   "visitor_skip_enabled":True,"visitor_end_enabled":True,
+                   "fpp_address":"192.168.1.10","visitor_start_target":"Show"}
+        self.calls=[]
+        self.clock=1000
+        clock=patch.object(m.time,"monotonic",lambda:self.clock)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.status=state()
+        self.player={"name":"","startTime":100,"scheduled":False}
+        self.final_status=None
+        self.fail_command=False
+        self.c=m.VisitorControl(self.opts,Path(self.tmp.name)/"code.json",Path(self.tmp.name)/"import.json",self.fake)
+        self.code=self.c.generate()
+        self.other=self.c.generate()
+        self.assertNotEqual(self.code,self.other)
+
+    def fake(self, host, endpoint, payload=None):
+        if endpoint=="/api/playlists":return ["Show"]
+        if endpoint=="/api/fppd/status":return copy.deepcopy(self.status)
+        if endpoint=="/api/player/status":
+            if self.final_status is not None:
+                self.status=self.final_status
+                self.final_status=None
+            return {"playlists":[copy.deepcopy(self.player)]}
+        if endpoint=="/api/command":
+            self.calls.append(payload)
+            if self.fail_command:raise OSError("lost response")
+            return 200
+        raise AssertionError(endpoint)
+
+    def play(self,index=1,elapsed=15,remaining=60,plays=1):
+        entries=[{"type":"both","enabled":1,"media":{"type":"media","mediaName":song,"fileMode":"single"},
+                  "playCount":plays if i==index else 0,"isPlaying":int(i==index)}
+                 for i,song in enumerate(["a.mp3","b.mp3","c.mp3"],1)]
+        song=entries[index-1]["media"]["mediaName"]
+        self.status=state("playing","Show","both",song)
+        self.status.update(seconds_played=elapsed,seconds_remaining=remaining,current_sequence=song+".fseq")
+        self.status["current_playlist"].update(index=index,count=3)
+        self.player.update(name="Show",startTime=101,scheduled=False,position=index,
+                           details={"name":"Show","currentEntry":copy.deepcopy(entries[index-1]),
+                                    "leadIn":[],"mainPlaylist":entries,"leadOut":[],"repeat":0,"loopCount":0})
+        self.c.refresh()
+
+    def start(self):
+        self.assertEqual(self.c.start(self.code)[0],200)
+        self.assertFalse(self.c.status().get("canSkip"))
+        self.play()
+        info=self.c.status()
+        self.assertTrue(info["canSkip"],info)
+        self.assertEqual(info["skipCurrentSong"],"a.mp3")
+        self.assertEqual(info["skipNextSong"],"b.mp3")
+        self.assertNotIn(self.code,str(info))
+        return info["skipRunId"],info["skipTrackId"]
+
+    def test_authorized_next_and_stale_tokens(self):
+        run,track=self.start()
+        self.c.refresh()
+        self.assertEqual(self.c.status()["skipTrackId"],track)
+        self.assertEqual(self.c.skip(self.other,run,track)[0],403)
+        self.assertEqual(self.c.skip(self.code,run,track)[0],200)
+        self.assertEqual(self.calls[-1],{"command":"Next Playlist Item","args":[]})
+        self.assertEqual(self.c.status()["skipState"],"requested")
+        self.assertFalse(self.c.status()["canEnd"])
+        self.assertEqual(self.c.skip(self.code,run,track)[0],409)
+        self.assertEqual(self.c.stop(self.code,run)[0],409)
+        self.play(2)
+        self.assertEqual(self.c.status()["skipState"],"confirmed")
+        self.assertFalse(self.c.status()["canSkip"])
+        self.assertTrue(self.c.status()["canEnd"])
+        self.clock+=9
+        self.c.refresh()
+        info=self.c.status()
+        self.assertTrue(info["canSkip"])
+        self.assertNotEqual(info["skipTrackId"],track)
+        self.assertEqual(self.c.skip(self.code,run,track)[0],409)
+        self.assertEqual(len(self.calls),2)
+        self.assertEqual(self.c.stop(self.code,run)[0],200)
+        self.assertFalse(self.c.status()["canSkip"])
+
+    def test_lost_response_blocks_same_item(self):
+        run,track=self.start()
+        self.fail_command=True
+        self.assertEqual(self.c.skip(self.code,run,track)[0],503)
+        self.clock+=16
+        self.c.refresh()
+        self.assertEqual(self.c.status()["skipState"],"unconfirmed")
+        self.assertFalse(self.c.status()["canSkip"])
+        self.assertEqual(self.c.skip(self.code,run,track)[0],409)
+        self.assertEqual(len(self.calls),2)
+        self.play(2)
+        self.assertTrue(self.c.status()["canSkip"])
+
+    def test_fresh_status_race_and_revoked_code(self):
+        run,track=self.start()
+        self.final_status=copy.deepcopy(self.status)
+        self.final_status["seconds_remaining"]=2
+        self.assertEqual(self.c.skip(self.code,run,track)[0],409)
+        self.assertEqual(len(self.calls),1)
+        self.play(1)
+        info=self.c.status()
+        self.c.revoke()
+        self.assertEqual(self.c.skip(self.code,run,info["skipTrackId"])[0],409)
+        self.assertEqual(len(self.calls),1)
+
+    def test_safe_adjacency_and_identity(self):
+        run,track=self.start()
+        for change in ("command","disabled","dynamic","play_once","finite_repeat","lead_out","last","short","paused","remote","scheduled","new_run","unknown_position","unknown_count","missing_play_count","same_song"):
+            with self.subTest(change=change):
+                self.play()
+                details=self.player["details"]
+                next_item=details["mainPlaylist"][1]
+                if change=="command":next_item["type"]="command"
+                if change=="disabled":next_item["enabled"]=0
+                if change=="dynamic":next_item["media"]["fileMode"]="random"
+                if change=="play_once":next_item["playOnce"]=1
+                if change=="finite_repeat":details.update(repeat=1,loopCount=2)
+                if change=="lead_out":details["leadOut"]=details["mainPlaylist"][1:];details["mainPlaylist"]=details["mainPlaylist"][:1]
+                if change=="last":self.play(3)
+                if change=="short":self.status["seconds_remaining"]=7
+                if change=="paused":self.status["status_name"]="paused"
+                if change=="remote":self.status["mode_name"]="remote"
+                if change=="scheduled":self.player["scheduled"]=True
+                if change=="new_run":self.player["startTime"]=102
+                if change=="unknown_position":self.player["position"]=2
+                if change=="unknown_count":self.status["current_playlist"]["count"]=5
+                if change=="missing_play_count":details["currentEntry"].pop("playCount")
+                if change=="same_song":next_item["media"]["mediaName"]="a.mp3"
+                self.assertIsNone(m.skip_candidate(m.song_snapshot(self.status,self.player)) if change!="new_run" else None)
+        self.play()
+        self.player["startTime"]=102
+        self.assertEqual(self.c.skip(self.code,run,track)[0],409)
+        self.assertEqual(len(self.calls),1)
+
+    def test_skip_only(self):
+        self.opts["visitor_end_enabled"]=False
+        run,track=self.start()
+        self.assertFalse(self.c.status().get("canEnd"))
+        self.assertEqual(self.c.stop(self.code,run)[0],409)
+        self.assertEqual(self.c.skip(self.code,run,track)[0],200)
+
+    def test_natural_transition_invalidates_open_confirmation(self):
+        run,track=self.start()
+        self.play(2)
+        self.assertTrue(self.c.status()["canSkip"])
+        self.assertEqual(self.c.skip(self.code,run,track)[0],409)
+        self.assertEqual(len(self.calls),1)
+        old=self.c.status()["skipTrackId"]
+        self.play(2,elapsed=0,plays=2)
+        self.assertNotEqual(self.c.status()["skipTrackId"],old)
 
 if __name__=="__main__":
     unittest.main()

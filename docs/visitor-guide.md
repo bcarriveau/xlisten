@@ -24,3 +24,7 @@ For setup, see the [show-owner guide](../phonesync/DOCS.md).
 ## Leaving the show
 
 Tap **Stop Listening** to stop audio on your own phone. This never stops the light show. If the owner has enabled End Show and a visitor-started show is eligible, a separate **End Show** button appears beside Listen (or on the FM page), even while listening. Enter the same access code used to start that show, then confirm to request a graceful stop after the current song. Other codes cannot end it. Refreshing or changing devices does not prevent entering the original code. The page shows whether FPP has confirmed the request; allow the configured shutdown/Lead Out to finish. If the button is absent, visitor-controlled ending is not currently available. On iPhone, audio delay is checked again automatically after starting or refreshing; use Recheck Audio Delay, Reset timing, or the +/− controls if needed.
+
+### Skip Song (when enabled)
+
+Tap **Skip Song** to advance the actual show for everyone. Check the next song, enter the same code that started the show, and confirm. **You cannot undo the skip or go back to the previous song from xListen.** Cancel keeps the current song playing. If the button disappears, the song may be ending, there may be no eligible next song, or the show is no longer visitor-controlled.

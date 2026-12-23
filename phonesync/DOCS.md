@@ -126,7 +126,7 @@ and public DuckDNS record; keep the local DNS record pointing to HA for LAN visi
 The same QR URL works on both networks. Do not add a WAN rule until the restricted listener
 has been tested on the LAN. Disable the router rule when not running the show.
 
-The restricted listener allows the welcome/player, required scripts/config, next-song metadata, optional visitor status/start/end endpoints,
+The restricted listener allows the welcome/player, required scripts/config, next-song metadata, optional visitor status/start/end/skip endpoints,
 audio files (no symlinks, no directory listing), and the timing WebSocket. Status,
 debug, QR and standalone mic-test pages remain local. It has request and concurrent
 connection limits (32 per source IP, 128 total) and caps each audio response at
@@ -243,3 +243,11 @@ Set `visitor_end_enabled: true` in the HA app configuration **only if** both `vi
 After a successful code-authorized start, **End Show** appears on the streaming and FM pages while the original visitor-started show is eligible, regardless of whether phone audio is playing. Tap it and enter the exact six-digit code used to start this show in the themed confirmation dialog. Other valid visitor codes cannot stop it. Confirm the request to finish the current FPP item and run the normal playlist Lead Out; configure your lights/switch-off webhooks in that Lead Out. Stopping listening alone never controls FPP. A pending message appears only once FPP reports a graceful stop; an uncertain result is not retried automatically. The authenticated setup page shows stop status.
 
 Stop authorization is scoped to the exact active code and an identifiable, unscheduled FPP playlist run. It works after refreshing, switching listening methods or using another phone/browser, without storing the PIN on the device. The run binding is memory-only and is lost on add-on restart; guesses are rate limited across clients and stale dialogs cannot authorize a later run. FPP must expose the playlist name and start time via `/api/player/status`. Direct playlists and presets directly invoking `Start Playlist` are supported; arbitrary presets or ambiguous runs do not grant stop permission. Revoking or expiring a code blocks further requests. The feature does not promise lights are off until the owner's configured Lead Out actions are verified on a live show.
+
+### Visitor Skip Song
+
+Set `visitor_skip_enabled: true` in Home Assistant's xListen configuration (default: false). It requires `visitor_start_enabled: true` and `visitor_start_require_code: true`, independently of End Show. Only the original code-authorized, identifiable FPP show can be controlled.
+
+**Skip Song** appears on the streaming and FM pages if FPP identifies both the current and immediately following fixed music entries in the main playlist. The confirmation names the next song, warns that it affects everyone and cannot be undone, and asks for the same six-digit code used to start the show. The browser never saves the code. It disappears if the track changes, the show ends, the code expires/is revoked, playback becomes ambiguous, or no eligible next song exists.
+
+The control will not skip across commands, lead-in/out, a playlist boundary, disabled/dynamic items, a finite repeat or the final eight seconds of a song. It also will not control a scheduled or replacement show. FPP's native Next Playlist Item command advances the actual light sequence and music; every listener follows the resulting FPP status. A short cooldown and exact-song token prevent repeat submissions; a lost response is not automatically retried. The server checks the live song immediately before sending the command, but FPP does not offer an atomic conditional skip, so avoid changing playback externally at the same moment.

@@ -325,6 +325,8 @@ def handler(app):
                     visitor_section += '<p class="hint" style="color:#e8cf6b"><strong>Warning: code protection is OFF.</strong> Anyone reaching the visitor HTTPS site can request a show start when allowed.</p>'
                 if app.visitor.end_enabled():
                     visitor_section += '<p class="hint"><strong>Visitor End Show:</strong> <span id="visitor-end-status" role="status">' + esc(app.visitor.admin_end_status()) + '</span></p>'
+                if app.visitor.skip_enabled():
+                    visitor_section += '<p class="hint"><strong>Visitor Skip Song:</strong> <span id="visitor-skip-status" role="status">' + esc(app.visitor.admin_skip_status()) + '</span></p>'
                 codes = app.visitor.admin_codes()
                 for r in codes:
                     display = esc(r["code"]) if r["code"] else "Legacy PIN (not recoverable)"

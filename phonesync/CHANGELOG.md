@@ -1,3 +1,8 @@
+## 0.7.23 — Visitor Skip Song
+
+- Optional blue **Skip Song** control on phone, car/Bluetooth and FM pages, independent of End Show. The confirmation names the next song, warns that skipping affects everyone and cannot be undone, and requires the original show-start code.
+- Match the exact visitor-started FPP run and currently playing song; reject stale confirmations, unsafe transitions, duplicate requests and expired/revoked codes. Only adjacent fixed music in the main playlist is eligible. No changes to audio timing or calibration.
+
 ## 0.7.22 — End Show with the original access code
 
 - End Show is available on FM, phone speaker and car/Bluetooth pages during an eligible visitor-started show, even while listening. A styled confirmation asks for the same six-digit access code used to start that exact show. No browser session permission or saved PIN is needed.

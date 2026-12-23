@@ -11,18 +11,29 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
 .card{padding:18px;border-radius:14px;background:#151c33;margin:16px 0}#fm{text-align:center}#station{font-size:1.8rem;font-weight:800;color:#7be39b}
 #back{margin-top:20px;text-align:center}details{color:#bac4da;font-size:.88rem;margin-top:22px}code{overflow-wrap:anywhere}a:focus-visible,button:focus-visible{outline:3px solid #8ab4ff}
 </style><style>
-#endshowdialog{width:min(360px,calc(100% - 32px));max-height:85vh;box-sizing:border-box;overflow:auto;border:1px solid #e2a74e;border-radius:20px;background:#151c33;color:#fff;padding:20px;text-align:center}
-#endshowdialog::backdrop{background:rgba(0,0,0,.78)}
-#endshowdialog h2{color:#ffe49a;font-size:1.35rem;margin:8px 0 12px}
-#endshowdialog p{line-height:1.5}
-#endshowdialog button{box-sizing:border-box;width:100%;min-height:52px;border-radius:12px;font:inherit;font-weight:750;margin-top:10px}
+#endshowdialog,#skipshowdialog{width:min(360px,calc(100% - 32px));max-height:85vh;box-sizing:border-box;overflow:auto;border:1px solid #e2a74e;border-radius:20px;background:#151c33;color:#fff;padding:20px;text-align:center}
+#endshowdialog::backdrop,#skipshowdialog::backdrop{background:rgba(0,0,0,.78)}
+#endshowdialog h2,#skipshowdialog h2{color:#ffe49a;font-size:1.35rem;margin:8px 0 12px}
+#endshowdialog p,#skipshowdialog p{line-height:1.5}
+#endshowdialog button,#skipshowdialog button{box-sizing:border-box;width:100%;min-height:52px;border-radius:12px;font:inherit;font-weight:750;margin-top:10px}
 #endshowconfirm{border:1px solid #e2a74e;background:#35290e;color:#ffe49a}
-#endshowcancel{border:0;background:#26305a;color:white}
-#endshowdialog label{display:block;text-align:left;margin:14px 0 6px;font-weight:650;color:#eef}
-#endshowcode{box-sizing:border-box;width:100%;min-height:52px;border:1px solid #33406e;border-radius:12px;background:#0b1020;color:#eef;padding:12px;font:inherit;font-size:16px}
-#endshowcode:focus{outline:2px solid #8ab4ff;outline-offset:2px}
-#endshowdialog button:disabled{background:#4b5563;color:#d1d5db;border-color:transparent;opacity:.72;cursor:not-allowed}
-#endshowerror{margin:8px 0 0;color:#ffe49a;font-size:.88rem}
+#endshowcancel,#skipshowcancel{border:0;background:#26305a;color:white}
+#endshowdialog label,#skipshowdialog label{display:block;text-align:left;margin:14px 0 6px;font-weight:650;color:#eef}
+#endshowcode,#skipshowcode{box-sizing:border-box;width:100%;min-height:52px;border:1px solid #33406e;border-radius:12px;background:#0b1020;color:#eef;padding:12px;font:inherit;font-size:16px}
+#endshowcode:focus,#skipshowcode:focus{outline:2px solid #8ab4ff;outline-offset:2px}
+#endshowdialog button:disabled,#skipshowdialog button:disabled{background:#4b5563;color:#d1d5db;border-color:transparent;opacity:.72;cursor:not-allowed}
+#endshowerror,#skipshowerror{margin:8px 0 0;color:#ffe49a;font-size:.88rem}
+#visitoractions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+#visitoractions button{min-width:94px;min-height:64px;border-radius:12px;font:inherit;font-weight:750;padding:8px 12px}
+#visitorend{border:1px solid #e2a74e;background:#35290e;color:#ffe49a}
+#visitorskip{border:1px solid #8ab4ff;background:#1c3055;color:#b8d1ff}
+#visitoractions svg{display:block;margin:0 auto 3px}
+#visitoractions button:disabled{opacity:.6;cursor:wait}
+#skipshowdialog{border-color:#8ab4ff}
+#skipshowdialog h2{color:#b8d1ff}
+#skipshowconfirm{border:1px solid #8ab4ff;background:#294c91;color:#fff}
+#skipshowwarning{border:1px solid #e2a74e;border-radius:10px;padding:10px;background:#35290e;color:#ffe49a;font-weight:650;font-size:.9rem}
+#skipshownext{color:#b8d1ff;font-weight:600;overflow-wrap:anywhere}
 </style>
 </head><body>
 <header><h1>🎄 Show Audio</h1><p style="font-size:.8rem;color:#bac4da">xListen · Welcome to our light show!</p></header>
@@ -43,7 +54,11 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
   </form>
   <p id="visitorguidance" hidden class="hint" style="font-size:.9rem;margin:8px 0"></p>
   <p id="visitormessage" role="status" aria-live="polite" style="font-size:.9rem"></p>
-  <button type="button" id="visitorend" hidden disabled style="min-width:80px;min-height:56px;border:1px solid #e2a74e;border-radius:12px;background:#35290e;color:#ffe49a;font:inherit;font-weight:750;padding:8px">End Show</button>
+  <div id="visitoractions" hidden>
+    <button type="button" id="visitorskip" hidden disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 4v16l12-8zM19 4h2v16h-2z"/></svg>Skip Song</button>
+    <button type="button" id="visitorend" hidden disabled><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>End Show</button>
+  </div>
+  <p id="visitorskipnote" class="hint" role="status" aria-live="polite" hidden></p>
   <p id="visitorendnote" class="hint" role="status" aria-live="polite" hidden></p>
 <dialog id="endshowdialog" aria-labelledby="endshowtitle" aria-describedby="endshowmessage">
   <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#e2a74e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
@@ -55,6 +70,21 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
     <p id="endshowerror" role="status" aria-live="polite" hidden></p>
     <button type="submit" id="endshowconfirm" disabled>End Show After This Song</button>
     <button type="button" id="endshowcancel" autofocus>Cancel — Keep Show Playing</button>
+  </form>
+</dialog>
+
+<dialog id="skipshowdialog" aria-labelledby="skipshowtitle" aria-describedby="skipshowmessage skipshowwarning">
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="#8ab4ff" aria-hidden="true"><path d="M5 4v16l12-8zM19 4h2v16h-2z"/></svg>
+  <h2 id="skipshowtitle">Skip this song?</h2>
+  <p id="skipshowmessage">The current song will be skipped for everyone.</p>
+  <p id="skipshownext" hidden></p>
+  <p id="skipshowwarning">You cannot undo this skip or go back to the previous song from xListen.</p>
+  <form id="skipshowform" novalidate>
+    <label for="skipshowcode">Code used to start this show</label>
+    <input id="skipshowcode" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off" placeholder="Six-digit access code" aria-describedby="skipshowerror">
+    <p id="skipshowerror" role="status" aria-live="polite" hidden></p>
+    <button type="submit" id="skipshowconfirm" disabled>Skip to Next Song</button>
+    <button type="button" id="skipshowcancel" autofocus>Cancel — Keep Playing</button>
   </form>
 </dialog>
 </section>
@@ -110,4 +140,4 @@ header{text-align:center;margin-bottom:24px}h1{margin:0;font-size:2rem}h2{font-s
   window.addEventListener("pagehide",stopFM);
   window.addEventListener("pageshow",()=>{if(!$("fm").hidden&&!inFM){inFM=true;connect();}});
   $("browserurl").textContent=location.origin+"/";
-})();</script><script defer src="/visitor-control.js?v=0.7.22"></script></body></html>
+})();</script><script defer src="/visitor-control.js?v=0.7.23"></script></body></html>

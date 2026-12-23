@@ -7,7 +7,9 @@
   const end=$("visitorend"), endNote=$("visitorendnote"), codePrompt=$("visitorcodeprompt");
   const listenDialog=$("listenfirstdialog"), listenMessage=$("listenfirstmessage"), listenDismiss=$("listenfirstdismiss");
   const endDialog=$("endshowdialog"),endForm=$("endshowform"),endPin=$("endshowcode"),endError=$("endshowerror"),endConfirm=$("endshowconfirm"),endCancel=$("endshowcancel");
-  let confirmingRun="",endNotice="";
+  const skip=$("visitorskip"),skipNote=$("visitorskipnote"),actions=$("visitoractions");
+  const skipDialog=$("skipshowdialog"),skipForm=$("skipshowform"),skipPin=$("skipshowcode"),skipError=$("skipshowerror"),skipConfirm=$("skipshowconfirm"),skipCancel=$("skipshowcancel"),skipNext=$("skipshownext");
+  let confirmingRun="",endNotice="",skipRun="",skipTrack="",skipNotice="",skipNoticeUntil=0;
   const validRun=v=>typeof v==="string"&&/^[0-9a-f]{24}$/.test(v);
   const validPin=v=>/^[0-9]{6}$/.test(v);
   function endErrorMessage(msg){if(endError){endError.textContent=msg;endError.hidden=!msg;}}
@@ -17,11 +19,19 @@
     endErrorMessage("");
     if(endDialog&&endDialog.open){if(typeof endDialog.close==="function")endDialog.close();else endDialog.removeAttribute("open");}
   }
+  function skipErrorMessage(msg){if(skipError){skipError.textContent=msg;skipError.hidden=!msg;}}
+  function closeSkipDialog(){
+    skipRun="";skipTrack="";
+    if(skipPin)skipPin.value="";
+    skipErrorMessage("");
+    if(skipDialog&&skipDialog.open){if(typeof skipDialog.close==="function")skipDialog.close();else skipDialog.removeAttribute("open");}
+  }
+  function showSkipNotice(msg){skipNotice=msg;skipNoticeUntil=Date.now()+10000;}
   let busy=false, unavailable=false, pending=null, lastPoll=0, status=null, lastStatusAt=0, wasEligible=false;
   function eligible(){return !fm||!fm.hidden;}
   function listening(){return !!fm||!!(window.phonesync&&window.phonesync.listening);}
   function calibrating(){return !fm&&!!(window.phonesync&&window.phonesync.calibrating);}
-  function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(codePrompt)codePrompt.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;closeEndDialog();}
+  function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(codePrompt)codePrompt.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;if(skip){skip.hidden=true;skip.disabled=true;}if(skipNote)skipNote.hidden=true;if(actions)actions.hidden=true;closeEndDialog();closeSkipDialog();}
   function renderEnd(fresh){
     if(!end||!endNote)return;
     const e=fresh&&status&&status.endState, run=fresh&&status&&status.endRunId;
@@ -37,8 +47,28 @@
     const msg=messages[e]||endNotice;
     endNote.hidden=!msg;if(endNote.textContent!==msg)endNote.textContent=msg;
   }
+  function renderSkip(fresh){
+    if(!skip||!skipNote)return;
+    const run=fresh&&status&&status.skipRunId, track=fresh&&status&&status.skipTrackId;
+    const show=!!(fresh&&status&&status.canSkip&&validRun(run)&&validRun(track));
+    skip.hidden=!show;skip.disabled=!show||busy||calibrating();
+    if(!show||calibrating()||(skipRun&&(skipRun!==run||skipTrack!==track))){
+      if(skipRun&&!busy&&!calibrating())showSkipNotice("The song changed or can no longer be skipped.");
+      closeSkipDialog();
+    }
+    if(skipConfirm)skipConfirm.disabled=skip.disabled||!skipPin||!validPin(skipPin.value);
+    if(skipPin)skipPin.disabled=busy;
+    if(skipCancel)skipCancel.disabled=busy;
+    const messages={requested:"Skip requested — waiting for the next song…",confirmed:"The next song is playing.",unconfirmed:"Skip request not confirmed. Check the show before trying again."};
+    const msg=messages[fresh&&status&&status.skipState]||(Date.now()<skipNoticeUntil?skipNotice:"");
+    skipNote.hidden=!msg;if(skipNote.textContent!==msg)skipNote.textContent=msg;
+  }
+  function renderActions(fresh){
+    renderEnd(fresh);renderSkip(fresh);
+    if(actions)actions.hidden=(!end||end.hidden)&&(!skip||skip.hidden);
+  }
   function render(){
-    if(!eligible()||!status||!status.enabled){hide();if(eligible()&&!status)renderEnd(false);return;}
+    if(!eligible()||!status||!status.enabled){hide();if(eligible()&&!status)renderActions(false);return;}
     card.hidden=false;
     const fresh=Date.now()-lastStatusAt<10000, ready=fresh&&status.canStart===true;
     const requireCode=status.requireCode!==false;
@@ -62,7 +92,7 @@
     const guidance=phoneSpeaker?(!listeningNow?"Tap to listen first, then start the show when available.":calibratingNow?"Finish your current timing test first.":"Phone speaker uses automatic timing. Adjust only if the music does not match the lights."):ios?(!listeningNow?"Tap to listen first, then start the show when available.":calibratingNow?"Finish the current timing test first.":"Check that your listening output is selected. Confirm synchronization when the show plays."):!listeningNow?"Tap to listen first, then follow the Auto-sync guidance before starting the show.":calibratingNow?"Finish your Auto-sync calibration first.":"Use Auto-sync if available, or adjust the audio timing before starting the show.";
     if(!note.hidden&&note.textContent!==guidance)note.textContent=guidance;
     if(status.state==="running")$("visitormessage").textContent="";
-    renderEnd(fresh);
+    renderActions(fresh);
   }
   async function poll(force){
     const e=eligible();
@@ -128,7 +158,7 @@
   if(endPin)endPin.addEventListener("input",()=>{endErrorMessage("");render();});
   if(end)end.addEventListener("click",()=>{
     render();
-    if(end.hidden||end.disabled||busy||!endDialog||!endForm||!endPin||!endConfirm||!endCancel||endDialog.open)return;
+    if(end.hidden||end.disabled||busy||!endDialog||!endForm||!endPin||!endConfirm||!endCancel||endDialog.open||(skipDialog&&skipDialog.open))return;
     confirmingRun=status.endRunId;endPin.value="";endErrorMessage("");render();
     try{if(typeof endDialog.showModal==="function")endDialog.showModal();else endDialog.setAttribute("open","");}catch(_){endDialog.setAttribute("open","");}
   });
@@ -144,7 +174,7 @@
       let result={};try{result=await r.json();}catch(_){}
       const msg=typeof result.message==="string"?result.message:"Stop request not confirmed. Check show status before retrying.";
       if(r.ok){
-        closeEndDialog();endNotice="";status=Object.assign({},status,{canEnd:false,endState:"requested"});
+        closeEndDialog();endNotice="";status=Object.assign({},status,{canEnd:false,canSkip:false,endState:"requested"});
       }else if(r.status===403||r.status===429){
         // Keep the themed dialog open for a corrected code, with no saved PIN.
         endErrorMessage(r.status===429?"Too many attempts. Try again later.":msg);
@@ -155,6 +185,40 @@
       closeEndDialog();endNotice="Stop request not confirmed. Check show status before retrying.";lastStatusAt=0;status=Object.assign({},status,{endState:null,canEnd:false});
     }
     finally{clearTimeout(timer);busy=false;render();if(endDialog.open&&endPin&&typeof endPin.focus==="function")endPin.focus();poll(true);}
+  });
+  if(skipCancel)skipCancel.addEventListener("click",()=>{if(!busy)closeSkipDialog();});
+  if(skipDialog)skipDialog.addEventListener("cancel",e=>{e.preventDefault();if(!busy)closeSkipDialog();});
+  if(skipPin)skipPin.addEventListener("input",()=>{skipErrorMessage("");render();});
+  if(skip)skip.addEventListener("click",()=>{
+    render();
+    if(skip.hidden||skip.disabled||busy||!skipDialog||!skipForm||!skipPin||!skipConfirm||!skipCancel||skipDialog.open||(endDialog&&endDialog.open))return;
+    skipRun=status.skipRunId;skipTrack=status.skipTrackId;skipPin.value="";skipErrorMessage("");
+    if(skipNext){const next=typeof status.skipNextSong==="string"?status.skipNextSong:"";skipNext.hidden=!next;skipNext.textContent=next?"Next: "+next.replace(/\.[^.]+$/,""):"";}
+    render();
+    try{if(typeof skipDialog.showModal==="function")skipDialog.showModal();else skipDialog.setAttribute("open","");}catch(_){skipDialog.setAttribute("open","");}
+  });
+  if(skipForm)skipForm.addEventListener("submit",async e=>{
+    e.preventDefault();render();
+    if(!skipDialog||!skipDialog.open||skip.hidden||skip.disabled||busy||!validRun(skipRun)||!validRun(skipTrack)||status.skipRunId!==skipRun||status.skipTrackId!==skipTrack){if(!busy)closeSkipDialog();return;}
+    if(!validPin(skipPin.value)){skipErrorMessage("Enter the six-digit code used to start this show.");return;}
+    const code=skipPin.value,runId=skipRun,trackId=skipTrack;
+    skipPin.value="";skipErrorMessage("Requesting next song…");busy=true;render();
+    const c=new AbortController(),timer=setTimeout(()=>c.abort(),13000);
+    try{
+      const r=await fetch("/visitor/skip",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({code,runId,trackId}),signal:c.signal});
+      let result={};try{result=await r.json();}catch(_){}
+      const msg=typeof result.message==="string"?result.message:"Skip request not confirmed. Check the show.";
+      if(r.ok){
+        closeSkipDialog();skipNotice="";status=Object.assign({},status,{canSkip:false,canEnd:false,skipState:"requested"});
+      }else if(r.status===403||r.status===429){
+        skipErrorMessage(r.status===429?"Too many attempts. Try again later.":msg);
+      }else{
+        closeSkipDialog();showSkipNotice(msg);lastStatusAt=0;status=Object.assign({},status,{canSkip:false,canEnd:false,skipState:null});
+      }
+    }catch(_){
+      closeSkipDialog();showSkipNotice("Skip request not confirmed. Check the show.");lastStatusAt=0;status=Object.assign({},status,{canSkip:false,canEnd:false,skipState:null});
+    }
+    finally{clearTimeout(timer);busy=false;render();if(skipDialog.open&&skipPin&&typeof skipPin.focus==="function")skipPin.focus();poll(true);}
   });
   setInterval(()=>poll(false),250);
   window.addEventListener("pagehide",()=>{if(pending)pending.abort();pending=null;status=null;hide();});
