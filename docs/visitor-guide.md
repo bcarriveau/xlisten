@@ -28,3 +28,5 @@ Tap **Stop Listening** to stop audio on your own phone. This never stops the lig
 ### Skip Song (when enabled)
 
 Tap **Skip Song** to advance the actual show for everyone. Check the next song, enter the same code that started the show, and confirm. **You cannot undo the skip or go back to the previous song from xListen.** Cancel keeps the current song playing. If the button disappears, the song may be ending, there may be no eligible next song, or the show is no longer visitor-controlled.
+
+After the show ends, the Start Show code box returns automatically once the show is eligible to start again. If a countdown is displayed, wait for it to finish. Do not refresh the page; keeping it open preserves your audio timing.

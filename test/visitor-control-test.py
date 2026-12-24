@@ -522,6 +522,60 @@ class SkipTests(unittest.TestCase):
         self.assertEqual(self.c.stop(self.code,run)[0],409)
         self.assertEqual(self.c.skip(self.code,run,track)[0],200)
 
+    def test_start_rearms_after_natural_end_or_graceful_stop(self):
+        for static in ("","Static"):
+            with self.subTest(static=static):
+                # A fresh controller simulates a separate show without restarting
+                # the visitor's page. Retain the real cooldown and code records.
+                self.opts["visitor_static_playlist"]=static
+                self.c=m.VisitorControl(self.opts,Path(self.tmp.name)/"code.json",Path(self.tmp.name)/"import.json",self.fake)
+                self.clock+=150
+                self.status=state()
+                self.player={"name":"","startTime":100,"scheduled":False}
+                self.code=self.c.generate()
+                self.c.refresh()
+                self.assertTrue(self.c.status()["canStart"])
+                self.assertEqual(self.c.start(self.code)[0],200)
+                self.play()
+                run=self.c.status()["endRunId"]
+                self.assertFalse(self.c.status()["canStart"])
+                if static:
+                    self.assertEqual(self.c.stop(self.code,run)[0],200)
+                    self.status["status_name"]="stopping gracefully"
+                    self.c.refresh()
+                    self.assertFalse(self.c.status()["canStart"])
+                    self.assertNotEqual(self.c.status().get("reason"),"cooldown")
+                self.clock+=20
+                self.status=state("playing","Static","sequence") if static else state()
+                self.player={"name":static,"startTime":102 if static else 101,"scheduled":False}
+                self.c.refresh()
+                info=self.c.status()
+                self.assertFalse(info["canEnd"])
+                self.assertFalse(info["canSkip"])
+                self.assertFalse(info["canStart"])
+                self.assertEqual(info["reason"],"cooldown")
+                self.assertEqual(info["retryAfterSeconds"],100)
+                self.assertEqual(self.c.start(self.code)[0],409)
+                self.clock+=100
+                self.c.refresh()
+                self.assertTrue(self.c.status()["canStart"])
+                self.assertNotIn("retryAfterSeconds",self.c.status())
+                self.assertEqual(self.c.start(self.code)[0],200)
+
+    def test_rearm_waits_for_actual_eligibility(self):
+        self.start()
+        self.status=state("playing","Other","sequence")
+        self.player.update(name="Other",startTime=102,scheduled=True)
+        self.clock+=150
+        self.c.refresh()
+        self.assertFalse(self.c.status()["canStart"])
+        self.assertNotIn("retryAfterSeconds",self.c.status())
+        self.status=state()
+        self.c.refresh()
+        self.assertTrue(self.c.status()["canStart"])
+        self.c.revoke()
+        self.assertFalse(self.c.status()["canStart"])
+
     def test_natural_transition_invalidates_open_confirmation(self):
         run,track=self.start()
         self.play(2)

@@ -1,3 +1,8 @@
+## 0.7.24 — Automatically re-arm Start Show
+
+- Restore the Start Show form when FPP becomes eligible again after a natural ending or graceful stop, without reloading the page or losing the listener's timing. Show the disabled form and remaining start cooldown when appropriate.
+- Recover status polling after temporary endpoint errors, stalled requests, screen unlock, returning to the tab, and reconnecting. Keep all original code and FPP eligibility checks.
+
 ## 0.7.23 — Visitor Skip Song
 
 - Optional blue **Skip Song** control on phone, car/Bluetooth and FM pages, independent of End Show. The confirmation names the next song, warns that skipping affects everyone and cannot be undone, and requires the original show-start code.

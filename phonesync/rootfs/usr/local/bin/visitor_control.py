@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import os
 import secrets
 import tempfile
@@ -627,11 +628,18 @@ class VisitorControl:
                 fpp_status = self.fpp(settings[0], "/api/fppd/status")
                 state = classify(fpp_status, settings[3])
                 self._refresh_end(settings, fpp_status)
-                if state == "ready" and time.monotonic() < self.cooldown_until:
-                    state = "busy"
                 authorized = not self.requires_code() or self.live_code(settings)
-                self.cached = {"enabled": True, "state": state, "canStart": state == "ready" and authorized,
-                               "reason": "no_code" if state == "ready" and not authorized else state}
+                remaining = max(0, math.ceil(self.cooldown_until - time.monotonic()))
+                # Distinguish a confirmed idle/static show in its start cooldown from
+                # a genuinely busy player. The visitor may see the disabled form,
+                # but the server's original start guard still applies.
+                cooling = state == "ready" and remaining > 0
+                self.cached = {"enabled": True, "state": "busy" if cooling else state,
+                               "canStart": state == "ready" and authorized and not cooling,
+                               "reason": ("no_code" if not authorized else "cooldown" if cooling else state)
+                               if state == "ready" else state}
+                if cooling and authorized:
+                    self.cached["retryAfterSeconds"] = remaining
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 self.cached = {"enabled": True, "state": "unavailable", "canStart": False}
                 self.end_available = False
@@ -646,8 +654,9 @@ class VisitorControl:
                 settings = self.settings()
                 authorized = bool(settings and (not self.requires_code() or self.live_code(settings)))
                 result["canStart"] = bool(result["canStart"] and authorized)
-                if result["state"] == "ready" and not authorized:
+                if (result["state"] == "ready" or result.get("reason") == "cooldown") and not authorized:
                     result["reason"] = "no_code"
+                    result.pop("retryAfterSeconds", None)
                 if self._run_allowed(settings):
                     g = self.end_grant
                     if self.end_enabled():

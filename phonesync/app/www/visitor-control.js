@@ -27,8 +27,8 @@
     if(skipDialog&&skipDialog.open){if(typeof skipDialog.close==="function")skipDialog.close();else skipDialog.removeAttribute("open");}
   }
   function showSkipNotice(msg){skipNotice=msg;skipNoticeUntil=Date.now()+10000;}
-  let busy=false, unavailable=false, pending=null, lastPoll=0, status=null, lastStatusAt=0, wasEligible=false;
-  function eligible(){return !fm||!fm.hidden;}
+  let busy=false, retryAfter=0, pending=null, lastPoll=0, status=null, lastStatusAt=0, wasEligible=false, suspended=false;
+  function eligible(){return !suspended&&(!fm||!fm.hidden);}
   function listening(){return !!fm||!!(window.phonesync&&window.phonesync.listening);}
   function calibrating(){return !fm&&!!(window.phonesync&&window.phonesync.calibrating);}
   function hide(){card.hidden=true;form.hidden=true;pin.disabled=true;button.disabled=true;pin.value="";note.hidden=true;if(codePrompt)codePrompt.hidden=true;if(end){end.hidden=true;end.disabled=true;}if(endNote)endNote.hidden=true;if(skip){skip.hidden=true;skip.disabled=true;}if(skipNote)skipNote.hidden=true;if(actions)actions.hidden=true;closeEndDialog();closeSkipDialog();}
@@ -71,10 +71,12 @@
     if(!eligible()||!status||!status.enabled){hide();if(eligible()&&!status)renderActions(false);return;}
     card.hidden=false;
     const fresh=Date.now()-lastStatusAt<10000, ready=fresh&&status.canStart===true;
+    const cooling=fresh&&!ready&&status.reason==="cooldown"&&Number.isFinite(status.retryAfterSeconds);
+    const wait=cooling?Math.max(0,Math.ceil(status.retryAfterSeconds-(Date.now()-lastStatusAt)/1000)):0;
     const requireCode=status.requireCode!==false;
     const listeningNow=listening(), calibratingNow=calibrating();
     const allowed=ready&&listeningNow&&!calibratingNow&&!busy;
-    form.hidden=!ready;
+    form.hidden=!(ready||cooling);
     const promptNeeded=!!codePrompt&&ready&&requireCode&&!listeningNow&&!fm&&!busy&&!calibratingNow;
     if(codePrompt)codePrompt.hidden=!promptNeeded;
     pin.hidden=!requireCode||promptNeeded;
@@ -82,9 +84,9 @@
     pin.disabled=!allowed||!requireCode;
     button.disabled=!allowed;
     if(!ready||!requireCode||!listeningNow)pin.value="";
-    const hint=ready?(requireCode?"Enter the temporary code from the show owner.":"No access code is required for this show."):!fresh?"Show status unavailable.":status.state==="running"?"Show running — enjoy the show!":status.state==="busy"?"A show start is pending or playback is busy.":status.state==="unavailable"?"Show status unavailable.":status.reason==="no_code"?"Show start is not available. Ask the show owner for access.":"Checking show access…";
+    const hint=ready?(requireCode?"Enter your access code to start the show.":"No access code is required for this show."):!fresh?"Show status unavailable. Reconnecting…":cooling?(wait>0?"Start available again in "+wait+"s.":"Checking if the show is ready…"):status.reason==="no_code"?"Show start is not available. Ask the show owner for access.":status.state==="running"?"Show running — enjoy the show!":status.state==="busy"?"Waiting for the show to finish or start.":status.state==="unavailable"?"Show status unavailable. Reconnecting…":"Checking show access…";
     if($("visitorhint").textContent!==hint)$("visitorhint").textContent=hint;
-    const title=$("visitortitle"), heading=ready?"Start the Show":"Show Status";
+    const title=$("visitortitle"), heading=ready||cooling?"Start the Show":"Show Status";
     if(title&&title.textContent!==heading)title.textContent=heading;
     note.hidden=!ready||!!fm;
     const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
@@ -94,23 +96,36 @@
     if(status.state==="running")$("visitormessage").textContent="";
     renderActions(fresh);
   }
+  function cancelPoll(){
+    if(pending){const old=pending;pending=null;old.abort();}
+  }
   async function poll(force){
     const e=eligible();
-    if(!e){if(wasEligible){status=null;hide();}wasEligible=false;return;}
+    if(!e){if(wasEligible){cancelPoll();status=null;hide();}wasEligible=false;return;}
     if(!wasEligible){wasEligible=true;force=true;}
+    // Never let a stalled/aborted fetch permanently hold the poll lock.
+    // A superseded reply cannot affect the page or enable any controls.
+    if(pending&&Date.now()-lastPoll>=5000){cancelPoll();lastStatusAt=0;force=true;}
     render();
-    if(unavailable&&!force)return;
-    if(pending||busy||(!force&&Date.now()-lastPoll<4000))return;
+    if(pending||busy||(!force&&(Date.now()<retryAfter||Date.now()-lastPoll<4000)))return;
     lastPoll=Date.now();
     if(typeof AbortController!=="function")return;
     const c=pending=new AbortController(), timer=setTimeout(()=>c.abort(),3500);
     try{
       const r=await fetch("/visitor/status",{cache:"no-store",signal:c.signal});
       if(pending!==c||!eligible()||busy)return;
-      if(!r.ok){if(r.status===404||r.status===405)unavailable=true;status=null;render();return;}
+      if(!r.ok){
+        // Missing endpoints can be transient during an add-on restart/update.
+        // Back off rather than permanently disabling status until page refresh.
+        retryAfter=Date.now()+(r.status===404||r.status===405?15000:4000);
+        status=null;lastStatusAt=0;render();return;
+      }
       const s=await r.json();
       if(pending!==c||!eligible()||busy)return;
-      status=s;lastStatusAt=Date.now();if(s.endState||!s.canEnd)endNotice="";render();
+      const rearmed=!!(status&&status.canStart!==true&&s.canStart===true);
+      status=s;lastStatusAt=Date.now();retryAfter=0;
+      if(rearmed){$("visitormessage").textContent="";endNotice="";skipNotice="";skipNoticeUntil=0;}
+      if(s.endState||!s.canEnd)endNotice="";render();
     }catch(e){
       if(pending===c){lastStatusAt=0;if(status)status={enabled:status.enabled,state:"unavailable",canStart:false,requireCode:status.requireCode};render();}
     }finally{clearTimeout(timer);if(pending===c)pending=null;}
@@ -221,7 +236,13 @@
     finally{clearTimeout(timer);busy=false;render();if(skipDialog.open&&skipPin&&typeof skipPin.focus==="function")skipPin.focus();poll(true);}
   });
   setInterval(()=>poll(false),250);
-  window.addEventListener("pagehide",()=>{if(pending)pending.abort();pending=null;status=null;hide();});
-  window.addEventListener("pageshow",()=>poll(true));
+  window.addEventListener("pagehide",()=>{suspended=true;cancelPoll();status=null;hide();});
+  window.addEventListener("pageshow",()=>{suspended=false;poll(true);});
+  // Mobile browsers may pause timers while the screen is locked or another app
+  // is foregrounded. Recheck immediately on return, without reloading audio.
+  if(typeof document.addEventListener==="function")
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")poll(true);});
+  window.addEventListener("online",()=>poll(true));
+  window.addEventListener("focus",()=>poll(true));
   poll(true);
 })();
