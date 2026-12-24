@@ -5,6 +5,7 @@ import json
 import threading
 import copy
 from urllib.request import Request, urlopen
+from urllib.parse import urlencode
 from urllib.error import HTTPError
 from unittest.mock import patch
 from pathlib import Path
@@ -303,6 +304,7 @@ class Tests(unittest.TestCase):
                 result,data=call("/visitor/start",{"code":code})
                 self.assertEqual(result,200)
                 self.assertEqual(set(data),{"message"})
+                self.assertEqual(call("/visitor/activity")[0],404)
                 status=state("playing","Show","both","a.mp3")
                 identity.update(name="Show",startTime=21)
                 c.refresh()
@@ -394,8 +396,8 @@ class SkipTests(unittest.TestCase):
         self.final_status=None
         self.fail_command=False
         self.c=m.VisitorControl(self.opts,Path(self.tmp.name)/"code.json",Path(self.tmp.name)/"import.json",self.fake)
-        self.code=self.c.generate()
-        self.other=self.c.generate()
+        self.code=self.c.generate("Neighbor")
+        self.other=self.c.generate("Other")
         self.assertNotEqual(self.code,self.other)
 
     def fake(self, host, endpoint, payload=None):
@@ -435,6 +437,103 @@ class SkipTests(unittest.TestCase):
         self.assertEqual(info["skipNextSong"],"b.mp3")
         self.assertNotIn(self.code,str(info))
         return info["skipRunId"],info["skipTrackId"]
+
+    def test_activity_persistence_and_privacy(self):
+        run,track=self.start()
+        self.assertEqual(self.c.skip(self.other,run,track)[0],403)
+        self.assertEqual(self.c.skip(self.code,run,track)[0],200)
+        self.play(2)
+        self.assertEqual(self.c.stop(self.code,run)[0],200)
+        self.assertEqual(self.c.stop(self.code,run)[0],409)
+        entries=self.c.admin_activity()["entries"]
+        self.assertEqual([e["action"] for e in entries],["end","skip","start"])
+        self.assertTrue(all(e["result"]=="acknowledged" and e["label"]=="Neighbor" for e in entries))
+        self.assertEqual({e["key"] for e in entries},{self.c.admin_codes()[0]["activity_key"]})
+        self.assertTrue(all(set(e)=={"time","label","key","action","result"} for e in entries))
+        self.assertEqual(self.c.activity_path.stat().st_mode & 0o777,0o600)
+        self.assertNotIn("visitorActivity",self.c.status())
+        self.assertNotIn("Neighbor",json.dumps(self.c.status()))
+        self.c.revoke()
+        restored=m.VisitorControl(self.opts,self.c.path,self.c.import_path,self.fake)
+        self.assertEqual(restored.admin_codes(),[])
+        self.assertEqual(restored.admin_activity()["entries"],entries)
+        restored.clear_activity()
+        again=m.VisitorControl(self.opts,self.c.path,self.c.import_path,self.fake)
+        self.assertEqual(again.admin_activity(),{"entries":[],"storageWarning":False})
+
+    def test_activity_unconfirmed_and_bounded(self):
+        with patch.object(m,"MAX_ACTIVITY",2):
+            run,track=self.start()
+            self.fail_command=True
+            self.assertEqual(self.c.skip(self.code,run,track)[0],503)
+            self.assertEqual(self.c.admin_activity()["entries"][0]["result"],"unconfirmed")
+            self.fail_command=False
+            self.play(2)
+            self.assertEqual(self.c.stop(self.code,run)[0],200)
+            entries=self.c.admin_activity()["entries"]
+            self.assertEqual([(e["action"],e["result"]) for e in entries],
+                             [("end","acknowledged"),("skip","unconfirmed")])
+            restored=m.VisitorControl(self.opts,self.c.path,self.c.import_path,self.fake)
+            self.assertEqual(restored.admin_activity()["entries"],entries)
+
+    def test_activity_storage_error_does_not_change_command_result(self):
+        with patch.object(m,"atomic_json",side_effect=OSError("disk full")):
+            self.assertEqual(self.c.start(self.code)[0],200)
+            self.assertTrue(self.c.admin_activity()["storageWarning"])
+            self.assertEqual(self.c.admin_activity()["entries"][0]["result"],"acknowledged")
+            with self.assertRaises(ValueError):
+                self.c.clear_activity()
+            self.assertEqual(len(self.c.admin_activity()["entries"]),1)
+        self.c.clear_activity()
+        self.assertEqual(self.c.admin_activity(),{"entries":[],"storageWarning":False})
+        self.assertTrue(self.c.live_code(self.c.settings()))
+
+    def test_activity_public_start_without_code(self):
+        self.opts["visitor_start_require_code"]=False
+        self.assertEqual(self.c.start("")[0],200)
+        entry=self.c.admin_activity()["entries"][0]
+        self.assertEqual((entry["label"],entry["key"],entry["action"]),("Public (no code)","","start"))
+
+    def test_admin_activity_ingress_and_csrf(self):
+        self.start()
+        importer_spec=importlib.util.spec_from_file_location("importer",Path(__file__).resolve().parents[1]/"phonesync/rootfs/usr/local/bin/playlist-import.py")
+        importer=importlib.util.module_from_spec(importer_spec)
+        importer_spec.loader.exec_module(importer)
+        app=importer.App(self.tmp.name,Path(self.tmp.name)/"state.json")
+        app.visitor=self.c
+        server=importer.ThreadingHTTPServer(("127.0.0.1",0),importer.handler(app))
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        base="http://127.0.0.1:"+str(server.server_port)
+        def get_status():
+            with urlopen(base+"/?status=1",timeout=3) as response:
+                return json.load(response)
+        def clear(csrf):
+            req=Request(base+"/",data=urlencode({"action":"visitor-clear-activity","csrf":csrf}).encode())
+            with urlopen(req,timeout=3) as response:
+                return response.read().decode()
+        try:
+            # Direct non-Supervisor requests must not see the log.
+            with self.assertRaises(HTTPError) as denied:
+                get_status()
+            self.assertEqual(denied.exception.code,403)
+            with patch.object(importer,"SUPERVISOR","127.0.0.1"):
+                self.assertEqual(get_status()["visitorActivity"]["entries"][0]["label"],"Neighbor")
+                with urlopen(base+"/",timeout=3) as response:
+                    page=response.read().decode()
+                self.assertIn("Visitor Activity",page)
+                self.assertIn("Key ref:",page)
+                with self.assertRaises(HTTPError) as denied:
+                    clear("wrong")
+                self.assertEqual(denied.exception.code,403)
+                self.assertEqual(len(get_status()["visitorActivity"]["entries"]),1)
+                self.assertIn("Visitor Activity",clear(app.token))
+                self.assertEqual(get_status()["visitorActivity"]["entries"],[])
+                self.assertEqual(len(self.c.admin_codes()),2)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
 
     def test_authorized_next_and_stale_tokens(self):
         run,track=self.start()

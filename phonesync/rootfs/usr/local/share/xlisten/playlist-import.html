@@ -33,6 +33,15 @@ button:disabled{opacity:.5;cursor:not-allowed}
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 a{color:var(--blue)}
 .code-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
+.activity-list{max-height:380px;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:0 12px;margin:10px 0}
+.activity-row{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.activity-row:last-child{border:0}
+.activity-person{flex:1;min-width:120px}
+.activity-person small,.activity-action small{display:block}
+.activity-action{text-align:right}
+.activity-action strong{display:block}
+.activity-action .acknowledged{color:var(--green)}
+.activity-action .unconfirmed{color:var(--yellow)}
 .visitor-pin{font:700 1.45rem/1.5 ui-monospace,monospace;color:var(--green);user-select:all}
 .choices{display:grid;gap:8px}
 .choice{display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:44px;background:var(--bg);border:1px solid var(--border);border-radius:10px;cursor:pointer;overflow-wrap:anywhere}
@@ -123,7 +132,44 @@ const byId=id=>document.getElementById(id);
 const status=byId("import-status"), state=byId("import-state"), progress=byId("import-progress"), note=byId("poll-note");
 const fileResults=byId("file-results"), message=byId("status-message"), raw=byId("raw-details");
 const labels={"Imported":"count-imported","Updated":"count-updated","Unchanged":"count-unchanged","Already on HA":"count-existing"};
-let lastMessage=null;
+let lastMessage=null, lastActivity=null;
+const activityForm=byId("activity-clear-form");
+if(activityForm)activityForm.addEventListener("submit",event=>{
+  if(!window.confirm("Clear all visitor activity history? Access codes will not be changed."))event.preventDefault();
+});
+function renderActivity(data){
+  const list=byId("activity-list");
+  if(!list||!data)return;
+  const entries=Array.isArray(data.entries)?data.entries:[];
+  const warning=data.storageWarning===true;
+  const error=byId("activity-error");
+  error.hidden=!warning;
+  error.textContent=warning?"Activity history may not be saved on disk. Check add-on storage.":"";
+  byId("activity-clear").disabled=!entries.length&&!warning;
+  byId("activity-count").textContent=String(entries.length)+" recorded";
+  const snapshot=JSON.stringify(entries);
+  if(lastActivity===snapshot)return;
+  lastActivity=snapshot;
+  list.replaceChildren();
+  const actions={start:"Start Show",end:"End Show",skip:"Skip Song"};
+  for(const entry of entries){
+    const row=document.createElement("div"), person=document.createElement("div"), action=document.createElement("div");
+    const label=document.createElement("strong"), time=document.createElement("small"), ref=document.createElement("small");
+    const name=document.createElement("strong"), result=document.createElement("small");
+    row.className="activity-row";person.className="activity-person";action.className="activity-action";
+    label.textContent=entry.label||"Visitor";
+    time.textContent=new Date(entry.time*1000).toLocaleString();
+    ref.textContent=entry.key?"Key ref: "+entry.key:"";
+    name.textContent=actions[entry.action]||"Show request";
+    result.className=entry.result==="acknowledged"?"acknowledged":"unconfirmed";
+    result.textContent=entry.result==="acknowledged"?"FPP acknowledged":"Not confirmed";
+    person.append(label,time,ref);action.append(name,result);row.append(person,action);list.append(row);
+  }
+  list.hidden=!entries.length;
+  const empty=byId("activity-empty");
+  empty.hidden=!!entries.length;
+  empty.textContent="No visitor activity yet.";
+}
 function renderConnection(c){
   c=c||{};const el=byId("connection-state"), available=c.available===true, relay=available&&c.active==="relay", multi=available&&c.active==="multisync";
   el.dataset.kind=!available?"error":relay?"done":"waiting";
@@ -139,6 +185,8 @@ function renderConnection(c){
 function render(data){
   renderConnection(data.connection);
   const visitorEnd=byId("visitor-end-status");if(visitorEnd)visitorEnd.textContent=data.visitorEnd||"Unavailable";
+  const visitorSkip=byId("visitor-skip-status");if(visitorSkip)visitorSkip.textContent=data.visitorSkip||"Unavailable";
+  renderActivity(data.visitorActivity);
   const missing=byId("missing-audio");
   missing.hidden=!data.missing_audio;
   missing.textContent=data.missing_audio?"Show audio unavailable: "+data.missing_audio+" — import the correct playlist when FPP is idle.":"";

@@ -20,6 +20,7 @@ CODE_TTL = 8 * 3600
 CODE_DURATIONS = {"1h": 3600, "8h": CODE_TTL, "24h": 86400,
                   "7d": 7 * 86400, "30d": 30 * 86400, "never": None}
 MAX_ACTIVE_CODES = 10
+MAX_ACTIVITY = 200
 SKIP_MIN_REMAINING = 8  # Leave time for fresh checks and avoid racing a natural transition.
 SKIP_COOLDOWN = 8
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac", ".oga", ".opus"}
@@ -196,6 +197,10 @@ class VisitorControl:
         self.cooldown_until = 0
         self.cached = {"enabled": False, "state": "disabled", "canStart": False}
         self.records = []
+        self.activity_path = self.path.with_name("visitor-activity.json")
+        self.activity = []
+        self.activity_error = False
+        self._load_activity()
         # Memory-only run binding for End and Skip: never transfer permission to a later show or across an HA restart.
         self.end_grant = None
         self.end_available = False
@@ -212,6 +217,72 @@ class VisitorControl:
                     self.records = [dict(stored, id=secrets.token_hex(12), label="Legacy code")]
             except (OSError, ValueError):
                 self.records = []
+
+    def _load_activity(self):
+        if not self.activity_path.exists():
+            return
+        try:
+            os.chmod(self.activity_path, 0o600)
+            stored = json.loads(self.activity_path.read_text())
+            entries = stored["entries"]
+            if not isinstance(entries, list):
+                raise ValueError("Invalid visitor activity")
+            for entry in entries[:MAX_ACTIVITY]:
+                if (not isinstance(entry, dict)
+                        or entry.get("action") not in ("start", "end", "skip")
+                        or entry.get("result") not in ("acknowledged", "unconfirmed")
+                        or type(entry.get("time")) is not int or entry["time"] < 0
+                        or not isinstance(entry.get("label"), str)
+                        or not isinstance(entry.get("key"), str)):
+                    raise ValueError("Invalid visitor activity")
+                # Only these non-secret fields leave the private activity store.
+                self.activity.append({k: entry[k] for k in ("time", "label", "key", "action", "result")})
+        except (OSError, ValueError, TypeError, KeyError):
+            self.activity = []
+            self.activity_error = True
+
+    @staticmethod
+    def activity_key(record):
+        # This is a reference to a random database ID, NOT the six-digit PIN.
+        return record["id"][-8:] if record else ""
+
+    def _save_activity(self, entries):
+        atomic_json(self.activity_path, {"version": 1, "entries": entries})
+        self.activity_error = False
+
+    def admin_activity(self):
+        with self.lock:
+            return {"entries": [dict(entry) for entry in self.activity], "storageWarning": self.activity_error}
+
+    def clear_activity(self):
+        with self.lock:
+            try:
+                self._save_activity([])
+            except OSError:
+                self.activity_error = True
+                raise ValueError("Could not clear visitor activity on disk. Check add-on storage.") from None
+            self.activity = []
+
+    def _send_activity_command(self, host, payload, action, record):
+        """Log only a validated, dispatched command, not guesses or rejected requests.
+        HTTP 200 acknowledges the command; it does not prove playback completed.
+        Logging is independent of the actual command and must not change its result.
+        """
+        entry = {"time": int(time.time()), "label": (record.get("label") or "Visitor") if record else "Public (no code)",
+                 "key": self.activity_key(record), "action": action, "result": "unconfirmed"}
+        try:
+            result = self.fpp(host, "/api/command", payload)
+            if result == 200:
+                entry["result"] = "acknowledged"
+            return result
+        finally:
+            self.activity = ([entry] + self.activity)[:MAX_ACTIVITY]
+            try:
+                self._save_activity(self.activity)
+            except OSError:
+                # Retain the in-memory log and expose a warning to the administrator.
+                # A logging failure must never turn an accepted command into a retry.
+                self.activity_error = True
 
     def settings(self):
         if self.options.get("visitor_start_enabled") is not True:
@@ -454,7 +525,8 @@ class VisitorControl:
                 self.end_grant["phase"] = "requested"
                 self.end_grant["deadline"] = time.monotonic() + 15
                 self.end_available = False
-                result = self.fpp(settings[0], "/api/command", {"command": "Stop Gracefully", "args": ["false"]})
+                record = next(r for r in self.records if r["id"] == self.end_grant["code_id"])
+                result = self._send_activity_command(settings[0], {"command": "Stop Gracefully", "args": ["false"]}, "end", record)
                 if result != 200:
                     return 503, "Stop request not confirmed. Check FPP status."
                 return 200, "Stop requested. Waiting for FPP to confirm."
@@ -496,7 +568,8 @@ class VisitorControl:
                 self.end_available = False
                 self.skip_notice = ""
                 # A timeout is ambiguous: do not send another request for this item.
-                result = self.fpp(host, "/api/command", {"command": "Next Playlist Item", "args": []})
+                record = next(r for r in self.records if r["id"] == self.end_grant["code_id"])
+                result = self._send_activity_command(host, {"command": "Next Playlist Item", "args": []}, "skip", record)
                 if result != 200:
                     return 503, "Skip request not confirmed. Check the show."
                 return 200, "Skip requested — waiting for the next song."
@@ -591,6 +664,7 @@ class VisitorControl:
                 if not settings:
                     return []
                 return [{"id": r["id"], "label": r.get("label") or "Visitor", "code": r.get("code", ""),
+                         "activity_key": self.activity_key(r),
                          "expires": "Never expires" if r["expires"] is None else datetime.fromtimestamp(r["expires"]).astimezone().strftime("%Y-%m-%d %H:%M %Z"),
                          "permanent": r["expires"] is None}
                         for r in self.active_codes(settings)]
@@ -729,7 +803,7 @@ class VisitorControl:
                 self.end_grant = None
                 self.end_available = False
                 self._reset_skip()
-                result = self.fpp(host, "/api/command", payload)
+                result = self._send_activity_command(host, payload, "start", matched)
                 if result != 200:
                     return 503, "FPP did not confirm the request. Check show status."
                 if expected and before is not None and matched and self.run_enabled():

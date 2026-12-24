@@ -232,6 +232,12 @@ Enable visitor show start in the HA app configuration, choose the action (playli
 
 <img src="../docs/images/current/visitor-start-code.png" width="340" alt="Visitor Start Show">
 
+### Visitor Activity
+
+Open **xListen setup** in the Home Assistant sidebar, then scroll below Visitor Start Show to **Visitor Activity**. The newest 200 dispatched show-start, graceful-end and skip requests update automatically. Each entry shows the date/time in your browser's local timezone, the original assigned code label, a non-secret key reference (also shown alongside the active code), and the command result. Open starts are marked Public (no code). An FPP acknowledgement means the command request returned success; it does not prove the lights, playback or lead-out completed. Unconfirmed means FPP did not acknowledge the request; check the actual show before taking further action.
+
+The history survives add-on restarts and code expiration/revocation in private add-on data. It contains no PINs, visitor IP addresses or rejected guesses, and is not exposed to the visitor site. **Clear history** removes the history after confirmation, without revoking access codes. Only activity after updating is recorded.
+
 ### Visitor listening flow
 
 The QR welcome page offers FM, Phone Speaker and Car Audio / Bluetooth. Android phone-speaker visitors need no mandatory Auto-sync; car audio retains Quick Auto-sync. Optional visitor show start and code management are configured in the authenticated HA setup UI. Standalone Safari research labs are local-only. Non-Safari iOS browsers receive a Safari recommendation with copy-link and Continue options. See the release acceptance checklist for outstanding physical tests.

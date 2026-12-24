@@ -231,8 +231,12 @@ class App:
     def status(self):
         with self.lock:
             result = {"busy": self.busy, "message": self.message, "completed": self.completed, "total": self.total, "counts": dict(self.counts)}
-        if self.visitor is not None and self.visitor.end_enabled():
-            result["visitorEnd"] = self.visitor.admin_end_status()
+        if self.visitor is not None:
+            if self.visitor.end_enabled():
+                result["visitorEnd"] = self.visitor.admin_end_status()
+            if self.visitor.skip_enabled():
+                result["visitorSkip"] = self.visitor.admin_skip_status()
+            result["visitorActivity"] = self.visitor.admin_activity()
         result["connection"] = {"available": False, "fpp_address": self.fpp_address or self.state.get("host", ""), "relay_port": self.relay_port}
         # Read the local timing server only; do not contact FPP or start an import here.
         # The admin page can show the missing current song even before a playlist is selected.
@@ -330,11 +334,12 @@ def handler(app):
                 codes = app.visitor.admin_codes()
                 for r in codes:
                     display = esc(r["code"]) if r["code"] else "Legacy PIN (not recoverable)"
-                    visitor_section += '<div class="code-row"><div><strong>' + esc(r["label"]) + '</strong><div class="visitor-pin">' + display + '</div><small>' + ("" if r["permanent"] else "Expires ") + esc(r["expires"]) + '</small></div><form method="post" action="./">' + form + '<input type="hidden" name="code_id" value="' + esc(r["id"]) + '"><button name="action" value="visitor-revoke">Revoke</button></form></div>'
+                    visitor_section += '<div class="code-row"><div><strong>' + esc(r["label"]) + '</strong><div class="visitor-pin">' + display + '</div><small>' + ("" if r["permanent"] else "Expires ") + esc(r["expires"]) + '</small><div><small>Key ref: ' + esc(r["activity_key"]) + '</small></div></div><form method="post" action="./">' + form + '<input type="hidden" name="code_id" value="' + esc(r["id"]) + '"><button name="action" value="visitor-revoke">Revoke</button></form></div>'
                 visitor_section += '<form method="post" action="./">' + form + '<label class="field" for="visitor-label">Name / label (optional)</label><div class="row"><input id="visitor-label" name="visitor_label" type="text" maxlength="80" placeholder="e.g. Family or neighbor" autocomplete="off"></div><div class="visitor-expiration"><label class="field" for="visitor-expiration">Expiration</label><select id="visitor-expiration" name="visitor_expiration"><option value="1h">1 hour</option><option value="8h" selected>8 hours (default)</option><option value="24h">24 hours (1 day)</option><option value="7d">7 days</option><option value="30d">30 days</option><option value="never">Never expires</option></select></div><button class="primary wide" name="action" value="visitor-generate">Generate code</button></form>'
                 if codes:
                     visitor_section += '<form method="post" action="./">' + form + '<button class="wide" name="action" value="visitor-revoke-all">Revoke all codes</button></form>'
                 visitor_section += '<p class="hint">Codes remain visible here until expiry or revocation. Never-expiring codes can be revoked at any time. Share only with people you authorize to start the show. Reload this page to update the expiry list.</p></section>'
+                visitor_section += '<section class="card" id="visitor-activity"><div class="status-head"><h2>Visitor Activity</h2><span class="state" id="activity-count"></span></div><p class="hint">Latest 200 visitor show requests. Key labels are saved with each entry.</p><p id="activity-error" class="error" role="status" hidden></p><p id="activity-empty" class="hint">Loading history…</p><div id="activity-list" class="activity-list" hidden></div><form id="activity-clear-form" method="post" action="./">' + form + '<button class="wide" id="activity-clear" name="action" value="visitor-clear-activity" disabled>Clear history</button></form><p class="hint">FPP acknowledged means the command was accepted, not that playback or shutdown completed.</p></section>'
             body = template.substitute(visitor_section=visitor_section, csrf=form, host=esc(host), error='<p class="error" role="alert">' + esc(error) + '</p>' if error else "", playlist_section=playlist_section, state_text="Working…" if busy else "Ready", message=esc(message), music_dir=esc(app.music))
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -368,7 +373,7 @@ def handler(app):
                     self.send_error(403)
                     return
                 action = data.get("action", [""])[0]
-                if action in ("visitor-generate", "visitor-revoke", "visitor-revoke-all"):
+                if action in ("visitor-generate", "visitor-revoke", "visitor-revoke-all", "visitor-clear-activity"):
                     if app.visitor is None:
                         raise ValueError("Visitor control is unavailable.")
                     if action == "visitor-generate":
@@ -378,11 +383,13 @@ def handler(app):
                         if not code_id:
                             raise ValueError("Select a code to revoke.")
                         app.visitor.revoke(code_id)
+                    elif action == "visitor-clear-activity":
+                        app.visitor.clear_activity()
                     else:
                         app.visitor.revoke()
                     # POST/redirect/GET: refreshing the admin page must not create another code.
                     self.send_response(303)
-                    self.send_header("Location", "./")
+                    self.send_header("Location", "./#visitor-activity" if action == "visitor-clear-activity" else "./")
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("Content-Length", "0")
                     self.end_headers()

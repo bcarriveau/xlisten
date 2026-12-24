@@ -1,3 +1,8 @@
+## 0.7.25 — Visitor Activity in admin
+
+- View the latest 200 dispatched visitor Start Show, End Show and Skip Song requests in authenticated HA setup, including date/time, code label, non-secret key reference and whether FPP acknowledged the command. Automatically updates without a page refresh.
+- Keep activity in private add-on data across restarts and code expiry/revocation. Clear the history separately from access codes. No PINs, IP addresses or rejected code guesses are recorded; no new visitor endpoints or changes to timing or permissions.
+
 ## 0.7.24 — Automatically re-arm Start Show
 
 - Restore the Start Show form when FPP becomes eligible again after a natural ending or graceful stop, without reloading the page or losing the listener's timing. Show the disabled form and remaining start cooldown when appropriate.
